@@ -66,6 +66,7 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 | `docs/shop-report.md` | Regional scorecard | On `dustin-1210` |
 | `docs/touchpoint-import.md` | Touchpoint reports | Timecards on `dustin-1210`; sales next |
 | `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
+| `docs/orders.md` | Warehouse orders and transfers between shops | Not started; needs Robby's OK |
 
 ---
 
@@ -103,6 +104,7 @@ Suggested order. Each one says what it needs first.
 | 9 | `feature/shop-report` **(built on `dustin-1210`; sales trend and report card scores show "No data" until their sources exist)** | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
 | 10 | `feature/regional-overview` | CLAUDE.md feature 9 | 7 | Sales and labor per store |
 | 11 | `feature/auto-schedule` | auto-schedule.md | 2, 5, 7, 8 + Robby's OK | Needs hours, promos, sales and skill scores to work well |
+| 12 | `feature/orders` | orders.md | Robby's OK, product list, order email address | Store managers and assistant managers send warehouse orders by email and record product transfers between shops (the receiving manager confirms); costs added later |
 
 Items 1, 2 and 4 don't depend on each other and could be built in parallel by different people.
 
@@ -152,5 +154,6 @@ Once the features are final, make a video that simulates a real week in Crew and
 | Dec 10, 2026 | Promo days: admins can pick any stores; promos can be edited (managers get an "updated" alert); optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept | Dustin | promos.md, CLAUDE.md feature 12 |
 | Dec 11, 2026 | Shop layout: each shop sets one or two drive-thru windows and hot bars (Left and Right, set separately) and which of Middle, Line Buster and Floater it uses; store managers, regionals and admins can change it; the schedule offers only those positions; Left and Right share their base color and preferences; existing shifts keep old positions until edited | Dustin | shop-layout.md, CLAUDE.md feature 3 |
 | Dec 11, 2026 | Build auto-schedule now (moved up from Later ideas). Store managers can change their own store's auto-schedule rules (regionals and admins too); openers start 30 min before opening and closers stay 30 min after closing, adjustable per store; no texts and nothing published by it | Dustin (confirm with Robby) | auto-schedule.md, CLAUDE.md |
+| Dec 15, 2026 | Proposed: internal warehouse orders (emailed to the warehouse, built and delivered from there) and product transfers between shops, confirmed by the receiving manager; managers and assistant managers; costs added later | Dustin (confirm with Robby) | orders.md, ROADMAP #12 |
 | Dec 14, 2026 | Before launch, make a walkthrough video on demo data that simulates using Crew, for ownership and store managers | Dustin | ROADMAP Step 3 |
 | Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |
