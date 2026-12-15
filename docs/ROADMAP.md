@@ -120,6 +120,15 @@ These are CLAUDE.md open questions that block launch, not features:
 - [ ] Robby decides what to do with the store tablet kiosk (remove it or reuse it)
 - [ ] Launch date / When I Work renewal date
 
+### Last step before launch: walkthrough video *(requested by Dustin, Dec 14, 2026)*
+Once the features are final, make a video that simulates a real week in Crew and walks through using it, to present to ownership and the store managers.
+- [ ] Record it on the demo data (a preview or local copy), never real employee names, phone numbers or wages
+- [ ] Ownership and regional view: regional overview, shop report, manager report, payroll report, raise approvals, store calendar and promos
+- [ ] Store manager's week: shop layout, building the schedule (auto-schedule, then edits), publishing before the deadline, time off and availability requests, attendance, timesheets and the payroll deadline, follow-ups and raise checks, admin time
+- [ ] Crew member on a phone: signing in with a text code, My schedule, requesting time off, availability and preferences
+- [ ] Headquarters: clock in and out, time off, Corey approving HQ timesheets
+- [ ] Robby reviews it before it's shown
+
 ---
 
 ## Decisions log
@@ -143,4 +152,5 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 10, 2026 | Promo days: admins can pick any stores; promos can be edited (managers get an "updated" alert); optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept | Dustin | promos.md, CLAUDE.md feature 12 |
 | Dec 11, 2026 | Shop layout: each shop sets one or two drive-thru windows and hot bars (Left and Right, set separately) and which of Middle, Line Buster and Floater it uses; store managers, regionals and admins can change it; the schedule offers only those positions; Left and Right share their base color and preferences; existing shifts keep old positions until edited | Dustin | shop-layout.md, CLAUDE.md feature 3 |
 | Dec 11, 2026 | Build auto-schedule now (moved up from Later ideas). Store managers can change their own store's auto-schedule rules (regionals and admins too); openers start 30 min before opening and closers stay 30 min after closing, adjustable per store; no texts and nothing published by it | Dustin (confirm with Robby) | auto-schedule.md, CLAUDE.md |
+| Dec 14, 2026 | Before launch, make a walkthrough video on demo data that simulates using Crew, for ownership and store managers | Dustin | ROADMAP Step 3 |
 | Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |
