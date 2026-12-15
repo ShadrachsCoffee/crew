@@ -1,0 +1,55 @@
+# Internal orders and product transfers
+
+**Status:** proposed by Dustin Laster, Dec 15, 2026. Not built. Confirm scope with Robby before building.
+
+Two things in one place for store managers and assistant managers:
+
+1. **Warehouse orders:** build an order of product for their shop. It's emailed to the warehouse, which builds and delivers it.
+2. **Transfers between shops:** shops already trade product to help each other out. The sending manager records what they gave; the receiving shop's manager confirms it arrived.
+
+Costs come later: Dustin will add a cost per item, and then orders and transfers can show dollar amounts per store. Build so cost is an optional field from the start (integer cents, per CLAUDE.md).
+
+---
+
+## 1. Who can use it
+
+| Who | Can |
+|---|---|
+| Store Manager, Assistant Manager | Their store: build and send orders, record transfers out, confirm transfers in |
+| Regional Manager | Their stores: see everything, and do anything a store manager can |
+| Admin | Everything, plus the product list and the order email |
+| Crew (including Shift Leaders) | Nothing |
+
+Assistant Managers have Crew access everywhere else (CLAUDE.md open question 8). This would be their first manager-level permission, so it should be a separate permission check, not a change to their access level.
+
+## 2. Warehouse orders
+
+- Pick items from a **product list** (name, unit such as case/bag/each, optional category, optional cost later), with a quantity for each. Optional note.
+- Save as a draft, then **Send**. Sending emails the order to the warehouse address (an admin setting, e.g. `settings.orders.email`) with the store, who ordered, the items and the note.
+- The order keeps a status: Draft, Sent, then **Delivered** (marked by the store when it arrives, or by the warehouse later if they get access).
+- History per store; reorder from a past order.
+- Audit-log sends and changes after sending.
+
+## 3. Transfers between shops
+
+- The sending manager records: the shop it went to, items and quantities, date, optional note.
+- The receiving shop's manager (or assistant manager) sees it waiting and **Confirms**, or marks it **Doesn't match** with a note (wrong items or quantities). A mismatch goes to the Regional Manager to sort out.
+- Unconfirmed transfers show as a count in the nav for the receiving shop.
+- Once costs exist, transfers move that cost from one shop to the other in reports.
+- Audit-log every transfer, confirmation and mismatch.
+
+## 4. Open questions (ask Robby / Dustin)
+
+1. **Product list:** where it comes from (a spreadsheet from the warehouse?) and who keeps it current.
+2. **Order email address**, and whether the warehouse wants a CSV or PDF attached as well as the email.
+3. **Order days and cutoffs:** can shops order any day, or is there a weekly cutoff and delivery day?
+4. **Approval:** does an order need a regional's OK before it goes to the warehouse, or does it go straight out?
+5. **Transfers:** should items be limited to the product list, or allow free text for odd items?
+6. **Costs:** a single cost per item, or does it change over time (keep history)?
+7. Should the warehouse get its own sign-in later to mark orders built and delivered?
+
+## 5. Rough build
+
+- Tables: `products`, `orders` + `order_items`, `transfers` + `transfer_items`; `settings.orders` for the email.
+- Email sending: needs a provider on Cloudflare (for example Cloudflare Email Routing/Email Workers or a service like Postmark/Resend) and a Wrangler secret for its key.
+- Pages: **Orders** (build, send, history) and **Transfers** (send, waiting to confirm, history) under the store's menu; admin page for the product list.

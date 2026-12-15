@@ -34,7 +34,7 @@ This file answers three questions: **what's done, what's waiting on Robby, and w
 ### Merged to `main`
 - [x] `test-dustin` (Dec 9, 2026): branch previews, weather, paid time off for Store Managers and above, Headquarters (self clock-in, day notes, time off, HQ timesheets), access changes, pay periods and the payroll deadline/report, crew see who's working, availability and preferences, the specs
 
-### On `dustin-1210` (pull request into `main`, waiting for Robby's review)
+### Merged to `main` from `dustin-1210` (Dec 11, 2026)
 Each item's decisions are in its spec and in the decisions log below, marked "confirm with Robby".
 - [x] Store calendar: regular hours, holidays, special hours, alerts (`store-calendar.md`)
 - [x] Touchpoint Timecard Audit Log import: store hours now come from Touchpoint (`touchpoint-import.md`, timecards part)
@@ -47,7 +47,13 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Attendance: late and no clock-in flags, the Attendance page, the attendance record (`attendance.md`)
 - [x] Manager admin time with weekly regional approval and payroll (`manager-admin-time.md`)
 - [x] Regional Managers are never texted
-- Migrations **0005 to 0012** are applied to the preview database, **not the live one yet**.
+- Migrations 0005 to 0012 are on the live database. The deploy applied them a minute after the merge, so merging no longer needs a manual `db:migrate:remote`.
+
+### On `dustin-1211`
+- [x] Schedule fits the screen: all six days without sideways scrolling on 1024 px and wider, day headers pinned while scrolling, full width with the side menu shrunk to icons, one-line deadline notices
+- [x] Side menu can be collapsed or expanded on any page, remembered per device (Schedule starts collapsed). New pattern beyond the design system's fixed 17rem sidebar: **needs Robby's OK**
+- [x] Shop layout (Store settings → Shop layout): each shop picks one or two drive-thru windows and hot bars (Left and Right) and which of Middle, Line Buster and Floater it uses; the schedule offers only those positions (`shop-layout.md`). Migration 0013
+- [x] Auto-schedule (`auto-schedule.md`): per-store on/off and Rules on the Schedule page, **Generate this week** (fill the gaps or replace), Draft ready summary with Undo, Auto marker on shifts. Store managers can change their own store's rules. Openers start 30 min before opening and closers stay 30 min after closing (adjustable). Works from availability, time off, preferences, store hours, promos and the shop layout; skill scores, busy days and the labor target wait for Touchpoint sales. Migration 0014. Demo: on at Caraway Road
 
 ### Specs still waiting for Robby's OK on scope
 | Spec | What it is | Built? |
@@ -59,21 +65,16 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 | `docs/manager-admin-time.md` | Managers' time away from the shop | On `dustin-1210` (4 open questions use defaults) |
 | `docs/shop-report.md` | Regional scorecard | On `dustin-1210` |
 | `docs/touchpoint-import.md` | Touchpoint reports | Timecards on `dustin-1210`; sales next |
-| `docs/auto-schedule.md` | Draft-week generator | Not started; needs Robby's OK |
+| `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
+| `docs/orders.md` | Warehouse orders and transfers between shops | Not started; needs Robby's OK |
 
 ---
 
 ## Pick up here (Dec 11, 2026)
 
-**When Robby merges the `dustin-1210` pull request:**
-- [ ] Apply the new migrations to the live database: `npm run db:migrate:remote` (0005 to 0012). Check the live site afterwards.
-- [ ] Start the next branch from the new `main`:
-  ```bash
-  git checkout main && git pull && git checkout -b dustin-1211 && git push -u origin dustin-1211
-  ```
+`dustin-1210` is merged and `dustin-1211` is started (see "On `dustin-1211`" above).
+- [ ] Each store manager sets their shop layout once (Store settings → Shop layout). Until they do, a shop uses the default: one Window, one Hot Bar, Middle, Line Buster and Floater.
 - [ ] The `dustin-1211` preview uses the same `crew-preview-db`. Reload its demo data **once**, early in the day (one reload is about 42,000 of the 100,000 free daily D1 row writes; the limit resets at midnight UTC, 6 PM Central). See README "Previews" for pointing Wrangler at `crew-preview-db`.
-
-**If Robby asks for changes first:** make them on `dustin-1210` and push; the pull request updates itself.
 
 **Next to build on `dustin-1211`:** Touchpoint sales (#7 below: Gross Revenue, All Options, bulk import, workload). **Needs the real Touchpoint export files from Dustin**, given directly and never committed (the repo is public). It unblocks report cards (#8), the regional overview's sales (#10), the shop report's sales trend and report card scores, and auto-schedule (#11).
 
@@ -103,6 +104,7 @@ Suggested order. Each one says what it needs first.
 | 9 | `feature/shop-report` **(built on `dustin-1210`; sales trend and report card scores show "No data" until their sources exist)** | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
 | 10 | `feature/regional-overview` | CLAUDE.md feature 9 | 7 | Sales and labor per store |
 | 11 | `feature/auto-schedule` | auto-schedule.md | 2, 5, 7, 8 + Robby's OK | Needs hours, promos, sales and skill scores to work well |
+| 12 | `feature/orders` | orders.md | Robby's OK, product list, order email address | Store managers and assistant managers send warehouse orders by email and record product transfers between shops (the receiving manager confirms); costs added later |
 
 Items 1, 2 and 4 don't depend on each other and could be built in parallel by different people.
 
@@ -119,6 +121,15 @@ These are CLAUDE.md open questions that block launch, not features:
 - [ ] Touchpoint timecard import running on a regular schedule (who imports, how often) so payroll has every day
 - [ ] Robby decides what to do with the store tablet kiosk (remove it or reuse it)
 - [ ] Launch date / When I Work renewal date
+
+### Last step before launch: walkthrough video *(requested by Dustin, Dec 14, 2026)*
+Once the features are final, make a video that simulates a real week in Crew and walks through using it, to present to ownership and the store managers.
+- [ ] Record it on the demo data (a preview or local copy), never real employee names, phone numbers or wages
+- [ ] Ownership and regional view: regional overview, shop report, manager report, payroll report, raise approvals, store calendar and promos
+- [ ] Store manager's week: shop layout, building the schedule (auto-schedule, then edits), publishing before the deadline, time off and availability requests, attendance, timesheets and the payroll deadline, follow-ups and raise checks, admin time
+- [ ] Crew member on a phone: signing in with a text code, My schedule, requesting time off, availability and preferences
+- [ ] Headquarters: clock in and out, time off, Corey approving HQ timesheets
+- [ ] Robby reviews it before it's shown
 
 ---
 
@@ -141,3 +152,8 @@ These are CLAUDE.md open questions that block launch, not features:
 | Dec 10, 2026 | Attendance: 5-minute grace, no text for a no clock-in, crew don't see their record in v1, records kept for good (90 days shown), early clock-outs and break returns not flagged yet. Attendance page built; migration 0011 | Dustin | attendance.md, CLAUDE.md feature 2 |
 | Dec 10, 2026 | Schedule deadlines: every store publishes each week by Saturday 7 PM, 9 days before it starts; a late week is logged and reported, with no text to the regional (the store manager still gets a reminder 24 hours before); publishing is never blocked | Dustin | schedule-deadlines.md, CLAUDE.md feature 3 |
 | Dec 10, 2026 | Promo days: admins can pick any stores; promos can be edited (managers get an "updated" alert); optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept | Dustin | promos.md, CLAUDE.md feature 12 |
+| Dec 11, 2026 | Shop layout: each shop sets one or two drive-thru windows and hot bars (Left and Right, set separately) and which of Middle, Line Buster and Floater it uses; store managers, regionals and admins can change it; the schedule offers only those positions; Left and Right share their base color and preferences; existing shifts keep old positions until edited | Dustin | shop-layout.md, CLAUDE.md feature 3 |
+| Dec 11, 2026 | Build auto-schedule now (moved up from Later ideas). Store managers can change their own store's auto-schedule rules (regionals and admins too); openers start 30 min before opening and closers stay 30 min after closing, adjustable per store; no texts and nothing published by it | Dustin (confirm with Robby) | auto-schedule.md, CLAUDE.md |
+| Dec 15, 2026 | Proposed: internal warehouse orders (emailed to the warehouse, built and delivered from there) and product transfers between shops, confirmed by the receiving manager; managers and assistant managers; costs added later | Dustin (confirm with Robby) | orders.md, ROADMAP #12 |
+| Dec 14, 2026 | Before launch, make a walkthrough video on demo data that simulates using Crew, for ownership and store managers | Dustin | ROADMAP Step 3 |
+| Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |
