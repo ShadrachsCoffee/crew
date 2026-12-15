@@ -67,6 +67,8 @@ export interface Me {
   hq: { member: boolean; approver: boolean; canSeeTimesheets: boolean }
   canSeeReportCards: boolean
   adminTime: boolean
+  transfersWaiting: number
+  transferIssues: number
   orderStoreIds: number[] // stores this person can order for (docs/orders.md)
   authMode: 'demo' | 'twilio'
 }

@@ -1,6 +1,6 @@
 # Internal orders and product transfers
 
-**Status:** proposed by Dustin Laster, Dec 15, 2026. **Warehouse orders built Dec 15, 2026** on `dustin-1215` (decisions below); transfers are next. Confirm with Robby.
+**Status:** proposed by Dustin Laster, Dec 15, 2026. **Warehouse orders and transfers built Dec 15, 2026** on `dustin-1215` (decisions below). Confirm with Robby.
 
 ### Decided by Dustin, Dec 15, 2026
 - **Menu:** an **Orders** drop-down in the side menu with **Place order** and **Transfer product** (Products for admins). Regionals and admins also get **Order report** under their stores. The drop-down is a new menu pattern; get Robby's OK on the look.
@@ -23,7 +23,8 @@
 - **Delivery days** (Dustin, Dec 15, 2026): Admins move, cancel or add a delivery day on the Warehouse page. Every ordering shop gets a Got it alert (like special hours; no text), the day shows on Place order with the reason, and orders already sent move with it (a day with orders can't be cancelled, only moved). A moved day's deadline is noon the day before (Saturday for a Monday). Undo before the day puts it back. Days a shop is closed on its store calendar (Christmas, New Year's) are already skipped for that shop.
 - **Delivered** (Dustin, Dec 15, 2026): orders are marked delivered automatically the day after their delivery day; there's no button.
 - **Order report** (Regional Managers: their stores; Admins: all): on time, late, how late on average, no order, on-time rate, orders changed by the shop, last order; click a shop for its last 10 orders (late by how long, who sent it, items, changes). Totals across the shops at the top.
-- **Still to come:** costs per product, then transfers between shops.
+- **Transfers between shops** (built Dec 15, 2026; see §3): Orders → **Transfer product**.
+- **Still to come:** costs per product (then dollar amounts on orders and transfers).
 - Code: `shared/orders.ts` (deadlines, stats, email), `worker/src/routes/orders.ts`, `web/src/pages/Orders.tsx`, migration `0016_orders`.
 
 Two things in one place for store managers and assistant managers:
@@ -55,6 +56,8 @@ Assistant Managers have Crew access everywhere else (CLAUDE.md open question 8).
 - Audit-log sends and changes after sending.
 
 ## 3. Transfers between shops
+
+**Built Dec 15, 2026.** Defaults chosen while building (confirm with Robby): products from the list only, odd items in the note (same as orders); dated today or up to 14 days back, never a Sunday; the sender can cancel until the other shop answers; unconfirmed after 3 days shows as late to the receiving shop and on the report; no texts (counts in the menu instead). Who: the same people who place the shop's warehouse orders. "Doesn't match" asks what actually arrived per item plus a note, and goes to the Regional Manager (either shop's) or an Admin, who marks it **Sorted out** with a note on the Order report. Code: `shared/transfers.ts`, `worker/src/routes/transfers.ts`, `web/src/pages/Transfers.tsx`, migration `0020_transfers`.
 
 - The sending manager records: the shop it went to, items and quantities, date, optional note.
 - The receiving shop's manager (or assistant manager) sees it waiting and **Confirms**, or marks it **Doesn't match** with a note (wrong items or quantities). A mismatch goes to the Regional Manager to sort out.

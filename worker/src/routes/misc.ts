@@ -21,6 +21,7 @@ import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, we
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 import { orderStoreIds } from './orders'
+import { transferIssues, transfersWaiting } from './transfers'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
@@ -54,6 +55,9 @@ meRoutes.get('/', async (c) => {
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
     orderStoreIds: await orderStoreIds(db, user),
+    // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
+    transfersWaiting: await transfersWaiting(db, user),
+    transferIssues: await transferIssues(db, user),
     authMode: c.env.AUTH_MODE,
   })
 })

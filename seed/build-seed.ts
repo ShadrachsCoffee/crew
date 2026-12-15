@@ -26,7 +26,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -601,6 +601,32 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
     }
     orderId++
   }
+
+  // Transfers between shops (docs/orders.md §3): a few weeks of confirmed ones, one waiting at Caraway (store 1) for
+  // 4 days, one just sent to Caraway, and one that doesn't match for the regional to sort out.
+  const shops = stores.filter((s) => storeTeams.has(s.id) && s.name !== 'Conway')
+  let transferId = 1
+  let lineId = 1
+  const transfer = (from: (typeof stores)[number], to: (typeof stores)[number], date: string, status: string, ks: number[], extra: Record<string, unknown> = {}) => {
+    const by = storeTeams.get(from.id)![0]
+    const createdAt = zonedToUtc(date, 15 * 60, TZ)
+    const answered = status === 'sent' ? null : storeTeams.get(to.id)![0].id
+    insert('transfers', { id: transferId, from_store_id: from.id, to_store_id: to.id, status, transfer_date: date, note: null, created_by: by.id, created_at: createdAt, answered_by: answered, answered_at: answered ? createdAt + 20 * 3_600_000 : null, mismatch_note: null, resolved_by: null, resolved_at: null, resolve_note: null, cancelled_at: null, ...extra })
+    ks.forEach((k, i) => {
+      const [category, name, unit] = list[k]
+      insert('transfer_items', { id: lineId++, transfer_id: transferId, product_id: k + 1, quantity: 1 + ((transferId + i) % 4), received_quantity: status === 'mismatch' && i === 0 ? (transferId % 4) : status === 'mismatch' ? 1 + ((transferId + i) % 4) : null, name, unit, category, cost_cents: null })
+    })
+    transferId++
+  }
+  for (let w = 1; w <= 7; w++) {
+    const a = shops[(w * 3) % shops.length]
+    const b = shops[(w * 5 + 1) % shops.length]
+    if (a.id !== b.id) transfer(a, b, addDays(today, -w * 7 + 2), 'confirmed', [3 + (w % 4), 44])
+  }
+  const caraway = shops.find((s) => s.id === 1)!
+  transfer(shops[3], caraway, addDays(today, -4), 'sent', [3, 7])
+  transfer(shops[5], caraway, today, 'sent', [21], { note: 'Also 2 sleeves of 16 oz cups' })
+  transfer(shops[6], shops[8], addDays(today, -3), 'mismatch', [3, 25], { mismatch_note: 'Only got 1 bag of Colombian, not 3.' })
 }
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')

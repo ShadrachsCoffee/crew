@@ -728,3 +728,57 @@ export const deliveryChanges = sqliteTable(
   },
   (t) => [index('delivery_changes_from').on(t.fromDate), index('delivery_changes_to').on(t.toDate)],
 )
+
+/**
+ * Product one shop gave another (docs/orders.md §3; built Dec 15, 2026). The sending shop records it; the receiving
+ * shop confirms it arrived or marks it doesn't match (what arrived + a note), which goes to the Regional Manager to
+ * sort out. Lines keep their own copy of the product (and cost, once costs exist) like order lines.
+ */
+export const transfers = sqliteTable(
+  'transfers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fromStoreId: integer('from_store_id')
+      .notNull()
+      .references(() => stores.id),
+    toStoreId: integer('to_store_id')
+      .notNull()
+      .references(() => stores.id),
+    // sent → confirmed, or sent → mismatch → resolved; cancelled by the sender before it's confirmed.
+    status: text('status', { enum: ['sent', 'confirmed', 'mismatch', 'resolved', 'cancelled'] }).notNull().default('sent'),
+    transferDate: text('transfer_date').notNull(), // the day it went (store date)
+    note: text('note'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    answeredBy: integer('answered_by').references(() => users.id), // receiving shop: confirmed or doesn't match
+    answeredAt: integer('answered_at'),
+    mismatchNote: text('mismatch_note'),
+    resolvedBy: integer('resolved_by').references(() => users.id), // Regional Manager or Admin
+    resolvedAt: integer('resolved_at'),
+    resolveNote: text('resolve_note'),
+    cancelledAt: integer('cancelled_at'),
+  },
+  (t) => [index('transfers_from_idx').on(t.fromStoreId, t.status), index('transfers_to_idx').on(t.toStoreId, t.status)],
+)
+
+export const transferItems = sqliteTable(
+  'transfer_items',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    transferId: integer('transfer_id')
+      .notNull()
+      .references(() => transfers.id),
+    productId: integer('product_id')
+      .notNull()
+      .references(() => products.id),
+    quantity: integer('quantity').notNull(), // what the sending shop says it sent
+    receivedQuantity: integer('received_quantity'), // what arrived, when the receiving shop says it doesn't match
+    name: text('name').notNull(),
+    unit: text('unit').notNull(),
+    category: text('category'),
+    costCents: integer('cost_cents'),
+  },
+  (t) => [index('transfer_items_transfer_idx').on(t.transferId)],
+)

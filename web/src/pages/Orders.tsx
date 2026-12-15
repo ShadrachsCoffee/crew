@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { fmtDate, fmtMoney, fmtTimeIn, utcToZoned } from '../../../shared/dates'
 import { describeChange, fmtDeadline, fmtLateBy, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption } from '../../../shared/orders'
 import { useApp } from '../App'
+import { TransferReport } from './Transfers'
 import { api, useAction, useApi } from '../lib/api'
 import { Button, Checkbox, cx, Empty, ErrorNote, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Stat, Textarea, toast } from '../ui/kit'
 
@@ -594,7 +595,7 @@ export function OrderReportPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Order report"
-        subtitle="Warehouse orders: Monday 12 PM for Tuesday, Thursday 12 PM for Friday"
+        subtitle="Warehouse orders (due Monday 12 PM for Tuesday, Thursday 12 PM for Friday) and transfers between shops"
         actions={
           <Select aria-label="Period" className="w-36" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
             {[4, 8, 13].map((w) => (
@@ -680,22 +681,12 @@ export function OrderReportPage() {
         </>
       )}
       <p className="mt-2 text-[12px] text-faint">Each delivery counts once, by the first order sent for it. "No order" means nothing was sent for that delivery; shops don't always need one. Late orders are still delivered. Click a store for its recent orders.</p>
+      {q.data && <TransferReport weeks={weeks} />}
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-
-export function TransfersPage() {
-  return (
-    <div className="animate-fade-in">
-      <PageHeader title="Transfer product" subtitle="Product you gave another shop" />
-      <Empty title="Coming next" icon="store">
-        Record product you sent to another shop; their manager confirms it arrived. This is the next thing being built (docs/orders.md).
-      </Empty>
-    </div>
-  )
-}
 
 // ---------------------------------------------------------------------------
 // Warehouse (Admins, view only): every shop's order for one delivery and the pick list

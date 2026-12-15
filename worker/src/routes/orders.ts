@@ -35,7 +35,7 @@ export async function orderStoreIds(db: DB, user: CurrentUser): Promise<number[]
   return me?.active && canPlaceOrders(me) ? [store.id] : []
 }
 
-async function requireOrderStore(db: DB, user: CurrentUser, storeId: number) {
+export async function requireOrderStore(db: DB, user: CurrentUser, storeId: number) {
   if (!(await orderStoreIds(db, user)).includes(storeId)) fail(403, "You can't order for that store.")
   return (await allStores(db)).find((s) => s.id === storeId)!
 }
@@ -57,7 +57,7 @@ async function loadAdjust(db: DB): Promise<DeliveryAdjust> {
   return deliveryAdjust(await db.select().from(schema.deliveryChanges))
 }
 
-async function loadOrderSettings(db: DB): Promise<OrderSettings> {
+export async function loadOrderSettings(db: DB): Promise<OrderSettings> {
   const row = await db.query.settings.findFirst({ where: eq(schema.settings.key, 'orders') })
   return orderSettings(row?.value)
 }
@@ -166,7 +166,7 @@ orderRoutes.get('/', async (c) => {
 })
 
 /** Check the lines of an order against the active product list. */
-async function parseItems(db: DB, items: unknown) {
+export async function parseItems(db: DB, items: unknown) {
   if (!Array.isArray(items)) fail(422, 'Add at least one item.')
   const wanted = new Map<number, number>()
   for (const it of items as { productId: number; quantity: number }[]) {

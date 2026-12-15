@@ -17,7 +17,8 @@ import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
 import { ManagerReportPage } from './pages/ManagerReport'
 import { ShopReportPage } from './pages/ShopReport'
-import { OrderReportPage, PlaceOrderPage, ProductsPage, TransfersPage, WarehousePage } from './pages/Orders'
+import { OrderReportPage, PlaceOrderPage, ProductsPage, WarehousePage } from './pages/Orders'
+import { TransfersPage } from './pages/Transfers'
 import { AttendancePage } from './pages/Attendance'
 import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
@@ -171,7 +172,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
         { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
         { href: '/shop-report', label: 'Shop report', icon: 'check' },
-        { href: '/orders/report', label: 'Order report', icon: 'package' },
+        { href: '/orders/report', label: 'Order report', icon: 'package', count: me.transferIssues },
         { href: '/manager-report', label: 'Manager report', icon: 'users' },
       ],
     })
@@ -210,7 +211,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
           label: 'Orders',
           icon: 'package',
           children: [
-            ...(me.orderStoreIds.length ? [{ href: '/orders', label: 'Place order', icon: 'send' }, { href: '/transfers', label: 'Transfer product', icon: 'transfer' }] : []),
+            ...(me.orderStoreIds.length ? [{ href: '/orders', label: 'Place order', icon: 'send' }, { href: '/transfers', label: 'Transfer product', icon: 'transfer', count: me.transfersWaiting }] : []),
             ...(me.user.access === 'admin' ? [{ href: '/orders/warehouse', label: 'Warehouse', icon: 'package' }, { href: '/orders/products', label: 'Products', icon: 'file' }] : []),
           ],
         },
@@ -334,6 +335,7 @@ function Shell({ children }: { children: ReactNode }) {
                     <Icon name={it.icon} className="h-[18px] w-[18px]" />
                   </span>
                   <span className="flex-1">{it.label}</span>
+                  {!open && <CountBadge n={it.children.reduce((a, ch) => a + (ch.count ?? 0), 0)} />}
                   <Icon name={open ? 'chevronDown' : 'chevronRight'} className="h-3.5 w-3.5 text-faint" />
                 </button>
                 {open && it.children.map((ch) => navLink(ch, true))}
