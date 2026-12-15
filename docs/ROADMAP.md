@@ -151,6 +151,13 @@ Short guides people can keep, starting with ordering. Write them once the featur
 - [ ] Crew guide (phone): signing in, My schedule, time off, availability
 - [ ] Regional and admin guides: reports, store calendar and promos, products and delivery days
 
+### Before launch: review the regional reports and export options *(requested by Dustin, Dec 15, 2026)*
+Once the features are final, go through every report a Regional Manager sees, with real-looking data, and decide what needs changing and what should be exportable.
+- [ ] Look over each report: regional overview, shop report, manager report, payroll report, order report (warehouse orders and transfers between shops, all shops and one shop), raise approvals
+- [ ] Check the numbers make sense to a regional, and that "all shops" and "one shop" views exist where they're useful
+- [ ] Exporting options: today the payroll report and transfers download CSV. Decide which other reports need a download, and in what form (CSV for spreadsheets, PDF to print or send), and whether any should be emailed on a schedule
+- [ ] Robby's OK on the changes
+
 ### Last step before launch: walkthrough video *(requested by Dustin, Dec 14, 2026)*
 Once the features are final, make a video that simulates a real week in Crew and walks through using it, to present to ownership and the store managers.
 - [ ] Record it on the demo data (a preview or local copy), never real employee names, phone numbers or wages
