@@ -20,6 +20,7 @@ import { DEFAULT_SETTINGS, ROLES, type Role } from '../../../shared/constants'
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
+import { orderStoreIds } from './orders'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
@@ -51,6 +52,8 @@ meRoutes.get('/', async (c) => {
     canSeeReportCards: canSeeReportCards(user, settings),
     // Store managers log admin time (docs/manager-admin-time.md).
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
+    // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
+    orderStoreIds: await orderStoreIds(db, user),
     authMode: c.env.AUTH_MODE,
   })
 })

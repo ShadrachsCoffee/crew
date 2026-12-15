@@ -643,3 +643,59 @@ export const storeManagers = sqliteTable(
   },
   (t) => [index('store_managers_store').on(t.storeId)],
 )
+
+// ---------------------------------------------------------------------------
+// Warehouse orders (docs/orders.md). Admins keep the product list; store managers and assistant managers
+// (regionals and admins too) order for Tuesday and Friday deliveries. Cost is optional until Dustin adds prices.
+// ---------------------------------------------------------------------------
+
+export const products = sqliteTable('products', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  unit: text('unit').notNull(), // case, bag, sleeve, each, …
+  category: text('category'),
+  costCents: integer('cost_cents'),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at'),
+})
+
+export const orders = sqliteTable(
+  'orders',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    deliveryDate: text('delivery_date').notNull(),
+    status: text('status', { enum: ['draft', 'sent', 'delivered'] }).notNull().default('draft'),
+    note: text('note'),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+    sentBy: integer('sent_by').references(() => users.id),
+    sentAt: integer('sent_at'),
+    deadlineAt: integer('deadline_at'), // the deadline for its delivery, kept with the order
+    late: integer('late', { mode: 'boolean' }),
+    emailTo: text('email_to'),
+    emailStatus: text('email_status', { enum: ['sent', 'not_configured', 'failed'] }),
+    deliveredBy: integer('delivered_by').references(() => users.id),
+    deliveredAt: integer('delivered_at'),
+  },
+  (t) => [index('orders_store_delivery_idx').on(t.storeId, t.deliveryDate), index('orders_store_status_idx').on(t.storeId, t.status)],
+)
+
+/** Lines keep the product's name and unit as they were when sent, so later edits to the list don't change old orders. */
+export const orderItems = sqliteTable(
+  'order_items',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    orderId: integer('order_id').notNull().references(() => orders.id),
+    productId: integer('product_id').notNull().references(() => products.id),
+    quantity: integer('quantity').notNull(),
+    name: text('name').notNull(),
+    unit: text('unit').notNull(),
+    category: text('category'),
+    costCents: integer('cost_cents'),
+  },
+  (t) => [index('order_items_order_idx').on(t.orderId)],
+)

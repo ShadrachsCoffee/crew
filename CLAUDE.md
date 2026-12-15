@@ -184,6 +184,10 @@ The original tablet design, kept for reference:
 - **Payroll report:** Corey (accountant) and admins see every location's status and hours per person per week and export all locations as one CSV. Regionals see their stores; managers see a banner on their dashboard.
 - Export approved hours per pay period. The payroll provider and format are TBD. Build the export so the format can be added later without reworking timesheets.
 
+### 13. Warehouse orders *(decided by Dustin, Dec 15, 2026; `docs/orders.md`)*
+- An **Orders** drop-down in the side menu: **Place order**, **Transfer product** (next), and **Products** for admins. Store Managers and Assistant Managers order for their store (Assistant Managers' only manager-level permission, checked on the server); Regional Managers and Admins for their stores.
+- Orders go straight to the warehouse by email (address and email service set later). Deliveries **Tuesday and Friday**, due **Monday / Thursday 12 PM**. Late orders are allowed, marked late, and shown on the **Order report** for Regional Managers (their stores) and Admins.
+
 ### 12. Promo days *(proposed by Dustin, confirm scope with Robby)*
 - Regional Managers enter promo days for their stores (Admins: any stores). Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.
 - *Decided by Dustin, Dec 10, 2026:* promos can be edited; optional rush window and extra-staff fields; no texts to crew; past and removed promos are kept.

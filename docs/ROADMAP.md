@@ -62,6 +62,8 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Auto-schedule fix: a crew longer than 8 hours (short-day shops like Downtown, 6:30a–2p plus prep) now gets a leader at 8 hours instead of none
 - [x] Auto-schedule tuning: Saturday and promo days filled first; rush/midday extras retried at 4 hours; pending time off −80; 3 Saturdays in a row stays a store setting but never bends when it's on; days in a row in one position bends when no one else can take a shift (shown on the shift and in the summary)
 - [x] Fixed: looking up more than 100 people at once failed (D1's 100-value limit); `usersByIds` now splits the list
+- [x] Warehouse orders (`docs/orders.md`, Dustin Dec 15): Orders drop-down in the side menu (Place order, Transfer product, Products for admins); Tuesday/Friday deliveries due Monday/Thursday 12 PM; late allowed and shown on the new Order report for regionals; email waits on an address and `RESEND_API_KEY`/`EMAIL_FROM`
+- [ ] Transfers between shops (next): Transfer product is a placeholder page for now
 
 ### Specs still waiting for Robby's OK on scope
 | Spec | What it is | Built? |
@@ -74,7 +76,7 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 | `docs/shop-report.md` | Regional scorecard | On `dustin-1210` |
 | `docs/touchpoint-import.md` | Touchpoint reports | Timecards on `dustin-1210`; sales next |
 | `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
-| `docs/orders.md` | Warehouse orders and transfers between shops | Not started; needs Robby's OK |
+| `docs/orders.md` | Warehouse orders and transfers between shops | Orders built on `dustin-1215` (Dustin, Dec 15); transfers next; confirm with Robby |
 
 ---
 

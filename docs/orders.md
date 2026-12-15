@@ -1,6 +1,16 @@
 # Internal orders and product transfers
 
-**Status:** proposed by Dustin Laster, Dec 15, 2026. Not built. Confirm scope with Robby before building.
+**Status:** proposed by Dustin Laster, Dec 15, 2026. **Warehouse orders built Dec 15, 2026** on `dustin-1215` (decisions below); transfers are next. Confirm with Robby.
+
+### Decided by Dustin, Dec 15, 2026
+- **Menu:** an **Orders** drop-down in the side menu with **Place order** and **Transfer product** (Products for admins). Regionals and admins also get **Order report** under their stores. The drop-down is a new menu pattern; get Robby's OK on the look.
+- **Product list:** admins keep it in Crew (Orders → Products): name, unit, category, optional cost. Retiring a product hides it from new orders; past orders keep their own copy of each line.
+- **Approval:** none. Orders go straight to the warehouse.
+- **Order email:** set later by an admin (Orders → Products). Sending also needs `RESEND_API_KEY` and `EMAIL_FROM` as Wrangler secrets. Until both are set, Send saves the order as sent and shows the email it would have sent.
+- **Delivery days:** **Tuesday and Friday.** Orders are due **Monday 12 PM** for Tuesday and **Thursday 12 PM** for Friday (store time). Settings `orders.deliveryWeekdays`, `deadlineDaysBefore`, `deadlineMinutes`. Days the store calendar marks closed aren't offered or counted.
+- **Late orders:** allowed. They're marked late on the order, in the email subject, and on the **Order report** (Regional Managers: their stores; Admins: all): on time, late, no order and on-time rate per store over 4, 8 or 13 weeks. Each delivery counts once, by the first order sent for it; "No order" isn't counted against the rate, since shops don't always need one.
+- One draft per store, saved automatically; once sent an order can't be changed (send another for anything forgotten). The store marks it **Delivered**.
+- Code: `shared/orders.ts` (deadlines, stats, email), `worker/src/routes/orders.ts`, `web/src/pages/Orders.tsx`, migration `0016_orders`.
 
 Two things in one place for store managers and assistant managers:
 

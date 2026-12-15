@@ -18,6 +18,7 @@ import { scheduleDeadlineJob } from './lib/deadlines'
 import { touchpointRoutes } from './routes/touchpoint'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
+import { orderRoutes } from './routes/orders'
 import { adminTimeRoutes } from './routes/adminTime'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
@@ -70,6 +71,7 @@ app.route('/reports', reportRoutes)
 app.route('/attendance', attendanceRoutes)
 app.route('/admin-time', adminTimeRoutes)
 app.route('/auto-schedule', autoScheduleRoutes)
+app.route('/orders', orderRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

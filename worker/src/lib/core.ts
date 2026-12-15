@@ -15,6 +15,9 @@ export interface Env {
   TWILIO_AUTH_TOKEN?: string
   TWILIO_VERIFY_SID?: string
   TWILIO_FROM_NUMBER?: string
+  // Email (orders to the warehouse): a Resend API key and the From address, both Wrangler secrets/vars. Unset = not sent.
+  RESEND_API_KEY?: string
+  EMAIL_FROM?: string
 }
 
 export type DB = DrizzleD1Database<typeof schema>

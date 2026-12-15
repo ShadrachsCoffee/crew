@@ -17,6 +17,7 @@ import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
 import { ManagerReportPage } from './pages/ManagerReport'
 import { ShopReportPage } from './pages/ShopReport'
+import { OrderReportPage, PlaceOrderPage, ProductsPage, TransfersPage } from './pages/Orders'
 import { AttendancePage } from './pages/Attendance'
 import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
@@ -104,6 +105,10 @@ function Authed() {
           {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
           {ctx.isOverseer && <Route path="/manager-report" component={ManagerReportPage} />}
           {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
+          {ctx.isOverseer && <Route path="/orders/report" component={OrderReportPage} />}
+          {ctx.me.user.access === 'admin' && <Route path="/orders/products" component={ProductsPage} />}
+          {ctx.me.orderStoreIds.length > 0 && <Route path="/orders" component={PlaceOrderPage} />}
+          {ctx.me.orderStoreIds.length > 0 && <Route path="/transfers" component={TransfersPage} />}
           {ctx.me.adminTime && <Route path="/admin-time" component={AdminTimePage} />}
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
@@ -148,6 +153,7 @@ interface NavItem {
   icon: string
   count?: number
   mobile?: boolean
+  children?: NavItem[] // a drop-down group (Orders); href is only its key
 }
 
 function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
@@ -164,6 +170,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
         { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
         { href: '/shop-report', label: 'Shop report', icon: 'check' },
+        { href: '/orders/report', label: 'Order report', icon: 'package' },
         { href: '/manager-report', label: 'Manager report', icon: 'users' },
       ],
     })
@@ -190,6 +197,22 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }, { href: '/hq/time-off', label: 'Time off', icon: 'plane', mobile: true }] : []),
         ...(me.hq.canSeeTimesheets ? [{ href: '/hq/timesheets', label: 'HQ timesheets', icon: 'file' }] : []),
         ...(me.hq.approver && !isOverseer ? [{ href: '/payroll-report', label: 'Payroll report', icon: 'download' }] : []),
+      ],
+    })
+  }
+  // Warehouse orders (docs/orders.md): Store Managers, Assistant Managers, Regional Managers and Admins.
+  if (me.orderStoreIds.length || me.user.access === 'admin') {
+    sections.push({
+      items: [
+        {
+          href: 'group:orders',
+          label: 'Orders',
+          icon: 'package',
+          children: [
+            ...(me.orderStoreIds.length ? [{ href: '/orders', label: 'Place order', icon: 'send' }, { href: '/transfers', label: 'Transfer product', icon: 'transfer' }] : []),
+            ...(me.user.access === 'admin' ? [{ href: '/orders/products', label: 'Products', icon: 'file' }] : []),
+          ],
+        },
       ],
     })
   }
@@ -222,7 +245,38 @@ function Shell({ children }: { children: ReactNode }) {
     window.location.href = '/login'
   }
   const mobileItems = sections.flatMap((s) => s.items).filter((i) => i.mobile).slice(0, 4)
-  const active = (href: string) => (href === '/my' || href === '/hq' ? location === href : location === href || location.startsWith(href + '/'))
+  const active = (href: string) => (href === '/my' || href === '/hq' || href === '/orders' ? location === href : location === href || location.startsWith(href + '/'))
+  // Drop-down groups: open when one of their pages is open, or when left open on this device.
+  const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('crew.nav.groups') ?? '{}')
+    } catch {
+      return {}
+    }
+  })
+  const toggleGroup = (key: string, open: boolean) => {
+    const next = { ...groupsOpen, [key]: open }
+    setGroupsOpen(next)
+    localStorage.setItem('crew.nav.groups', JSON.stringify(next))
+  }
+  const navLink = (it: NavItem, indent = false) => (
+    <Link
+      key={it.href}
+      href={it.href}
+      className={cx(
+        'relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-[13.5px] transition-[background-color,color] duration-150',
+        indent && 'pl-9',
+        active(it.href) ? 'bg-hover font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
+      )}
+    >
+      {active(it.href) && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
+      <span className={active(it.href) ? 'text-accent' : ''}>
+        <Icon name={it.icon} className="h-[18px] w-[18px]" />
+      </span>
+      {it.label}
+      <CountBadge n={it.count ?? 0} />
+    </Link>
+  )
   // The schedule builder needs the whole screen: full width, and the side menu starts collapsed there.
   const wide = location === '/schedule'
   // Anyone can collapse or expand the side menu. Remembered on this device, separately for the
@@ -263,23 +317,28 @@ function Shell({ children }: { children: ReactNode }) {
       {sections.map((sec, i) => (
         <div key={i} className="flex flex-col gap-0.5">
           {sec.title && <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{sec.title}</div>}
-          {sec.items.map((it) => (
-            <Link
-              key={it.href}
-              href={it.href}
-              className={cx(
-                'relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-[13.5px] transition-[background-color,color] duration-150',
-                active(it.href) ? 'bg-hover font-medium text-ink' : 'text-muted hover:bg-hover hover:text-ink',
-              )}
-            >
-              {active(it.href) && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-accent" />}
-              <span className={active(it.href) ? 'text-accent' : ''}>
-                <Icon name={it.icon} className="h-[18px] w-[18px]" />
-              </span>
-              {it.label}
-              <CountBadge n={it.count ?? 0} />
-            </Link>
-          ))}
+          {sec.items.map((it) => {
+            if (!it.children) return navLink(it)
+            const inside = it.children.some((ch) => active(ch.href))
+            const open = inside || !!groupsOpen[it.href]
+            return (
+              <div key={it.href} className="flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => toggleGroup(it.href, !open)}
+                  className={cx('flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-[13.5px] transition-[background-color,color] duration-150 hover:bg-hover hover:text-ink', inside ? 'text-ink' : 'text-muted')}
+                >
+                  <span className={inside ? 'text-accent' : ''}>
+                    <Icon name={it.icon} className="h-[18px] w-[18px]" />
+                  </span>
+                  <span className="flex-1">{it.label}</span>
+                  <Icon name={open ? 'chevronDown' : 'chevronRight'} className="h-3.5 w-3.5 text-faint" />
+                </button>
+                {open && it.children.map((ch) => navLink(ch, true))}
+              </div>
+            )
+          })}
         </div>
       ))}
       <div className="mt-auto flex items-center gap-2 border-t border-line px-2 pt-3">
@@ -302,7 +361,7 @@ function Shell({ children }: { children: ReactNode }) {
       </button>
       {sections.map((sec, i) => (
         <div key={i} className="flex flex-col items-center gap-0.5 border-t border-line pt-1.5">
-          {sec.items.map((it) => (
+          {sec.items.flatMap((it) => it.children ?? [it]).map((it) => (
             <Link
               key={it.href}
               href={it.href}
