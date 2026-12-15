@@ -21,6 +21,7 @@ export interface AutoRules {
   prepMinutes: number
   samePosLimitOn: boolean
   samePosLimitDays: number
+  /** When on, never bent, even if the slot stays empty (decided by Dustin, Dec 15, 2026). */
   noThreeSaturdays: boolean
   leaderCapOn: boolean
   leaderCap: number
@@ -80,7 +81,7 @@ export const AUTO_WEIGHTS = {
   ratherNot: -22,
   preferredTime: 16,
   oppositeTime: -22,
-  pendingTimeOff: -35,
+  pendingTimeOff: -80, // asked for the day off, not yet decided: only if no one else fits (Dustin, Dec 15, 2026)
   traineeWindowOrLead: -12,
   manager: -6,
   leaderNewPosition: 24, // Manager/AM on a position they haven't worked this week
@@ -239,6 +240,10 @@ export interface GenSummary {
   unfilled: Unfilled[]
   leaders: { userId: number; name: string; missing: Position[]; floaters: number }[]
   ruleBlocks: Partial<Record<RuleKey, number>>
+  /** Shifts that went past the days-in-a-row limit because no one else could take them. */
+  samePosBent: number
+  /** Rush and midday extras given as 4 hours because no one could work the full length. */
+  shortened: number
   prefs: { favorite: number; ratherNot: number; preferredTime: number }
   belowRequested: { userId: number; name: string; minutes: number; target: number }[]
   noAvailability: { userId: number; name: string }[]
@@ -368,6 +373,23 @@ export function generateWeek(input: GenInput): GenResult {
   const offOn = (list: GenInput['approvedOff'], id: number, date: string) => list.some((t) => t.userId === id && t.startDate <= date && date <= t.endDate)
 
   /** Why someone can't take a slot: 'hard' for always-applied rules, a rule key for store rules, null when they can. */
+  // "Days in a row in one position" bends: a slot nobody else can take is retried without it (decided by Dustin, Dec 15, 2026).
+  let bendSamePos = false
+  let samePosBent = 0
+  /** Run a fill attempt; if it finds no one and the days-in-a-row rule is on, try once more with that rule bent. */
+  function orBend<T>(attempt: () => T | null): { found: T | null; bent: boolean } {
+    const first = attempt()
+    if (first || !rules.samePosLimitOn) return { found: first, bent: false }
+    bendSamePos = true
+    try {
+      const second = attempt()
+      return { found: second, bent: !!second }
+    } finally {
+      bendSamePos = false
+    }
+  }
+  const BENT_NOTE = ' · days in a row (no one else free)'
+
   function blocked(p: GenPerson, date: string, start: number, end: number, pos: ShiftPosition, kind: SlotKind): 'hard' | RuleKey | null {
     const len = end - start
     const a = p.availability
@@ -379,12 +401,13 @@ export function generateWeek(input: GenInput): GenResult {
     if (len > input.limits.maxShiftMinutes || weekMinutes(p.id) + len > input.limits.weeklyMaxMinutes) return 'hard'
     if (rules.leadersOnly && !isLeader(p.role)) return 'leadersOnly'
     if (p.role === 'trainee' && (rules.traineesOff || (rules.traineesNoOpenClose && (kind === 'open' || kind === 'close')))) return 'trainees'
-    if (rules.samePosLimitOn) {
+    if (rules.samePosLimitOn && !bendSamePos) {
       let run = 1
       for (let x = prevStoreDay(date); worksPos(p.id, x, pos); x = prevStoreDay(x)) run++
       for (let x = nextStoreDay(date); worksPos(p.id, x, pos); x = nextStoreDay(x)) run++
       if (run >= rules.samePosLimitDays) return 'samePos'
     }
+    // When on, never bent.
     if (rules.noThreeSaturdays && weekdayIndex(date) === 5 && onDay(p.id, addDays(date, -7)) && onDay(p.id, addDays(date, -14))) return 'saturdays'
     if (rules.leaderCapOn && isMgr(p.role)) {
       const on = all().filter((s) => s.date === date && isMgr(byId.get(s.userId)?.role ?? null) && overlaps(s, start, end)).length
@@ -449,45 +472,70 @@ export function generateWeek(input: GenInput): GenResult {
   const unfilled: Unfilled[] = []
   /** Try the slot as given; a slot over 8 hours that nobody can take is retried as 8 hours (keeping the open or close end). */
   function fillOne(date: string, start: number, end: number, pos: ShiftPosition, kind: SlotKind, note: string, need?: (p: GenPerson) => boolean, leadSlot = false): GenPerson | null {
-    let p = pick(date, start, end, pos, kind, need, leadSlot)
-    let s = start
-    let e = end
-    if (!p && end - start > 8 * 60) {
-      if (kind === 'close') s = end - 8 * 60
-      else e = start + 8 * 60
-      p = pick(date, s, e, pos, kind, need, leadSlot)
-    }
-    if (p) place(p, date, s, e, pos, note)
-    return p
+    const { found, bent } = orBend(() => {
+      let p = pick(date, start, end, pos, kind, need, leadSlot)
+      let s = start
+      let e = end
+      if (!p && end - start > 8 * 60) {
+        if (kind === 'close') s = end - 8 * 60
+        else e = start + 8 * 60
+        p = pick(date, s, e, pos, kind, need, leadSlot)
+      }
+      return p ? { p, s, e } : null
+    })
+    if (!found) return null
+    if (bent) samePosBent++
+    place(found.p, date, found.s, found.e, pos, note + (bent ? BENT_NOTE : ''))
+    return found.p
   }
 
   // ---- Step 2: fill. Crews first (leader slot first), then promo, morning rush, midday; by date and time ----
-  for (const g of groups.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)) {
+  // Hardest days first, so people still have hours left for them: Saturdays and promo days, then the rest by date
+  // (decided by Dustin, Dec 15, 2026).
+  const promoDates = new Set(input.days.filter((d) => d.promos.length).map((d) => d.date))
+  const hardFirst = (date: string) => (weekdayIndex(date) === 5 || promoDates.has(date) ? 0 : 1)
+  for (const g of groups.sort((a, b) => hardFirst(a.date) - hardFirst(b.date) || a.date.localeCompare(b.date) || a.start - b.start)) {
     const note = SLOT_NOTE[g.kind]
     const open = [...g.positions]
-    // The leader takes whichever crew position suits them best.
-    let leader: GenPerson | null = null
-    let leaderPos: ShiftPosition | null = null
-    let bestScore = -Infinity
-    for (const pos of new Set(open)) {
-      for (const p of people) {
-        if (!isLeader(p.role)) continue
-        const why = blocked(p, g.date, g.start, g.end, pos, g.kind)
-        if (why === 'hard') continue
-        if (why) {
-          block(why, p.id, g.date)
-          continue
-        }
-        const sc = score(p, g.date, g.start, g.end, pos, true)
-        if (sc > bestScore) {
-          leader = p
-          leaderPos = pos
-          bestScore = sc
+    // The leader takes whichever crew position suits them best. Like other slots, a crew over 8 hours that no leader
+    // can work is retried as 8 hours, keeping the opening or closing end.
+    const findLeader = (start: number, end: number) => {
+      let best: { p: GenPerson; pos: ShiftPosition } | null = null
+      let bestScore = -Infinity
+      for (const pos of new Set(open)) {
+        for (const p of people) {
+          if (!isLeader(p.role)) continue
+          const why = blocked(p, g.date, start, end, pos, g.kind)
+          if (why === 'hard') continue
+          if (why) {
+            block(why, p.id, g.date)
+            continue
+          }
+          const sc = score(p, g.date, start, end, pos, true)
+          if (sc > bestScore) {
+            best = { p, pos }
+            bestScore = sc
+          }
         }
       }
+      return best
     }
-    if (leader && leaderPos) {
-      place(leader, g.date, g.start, g.end, leaderPos, `${note} · leads the crew`)
+    const lead = orBend(() => {
+      let ls = g.start
+      let le = g.end
+      let f = findLeader(ls, le)
+      if (!f && le - ls > 8 * 60) {
+        if (g.kind === 'close') ls = le - 8 * 60
+        else le = ls + 8 * 60
+        f = findLeader(ls, le)
+      }
+      return f ? { ...f, ls, le } : null
+    })
+    const leader = lead.found?.p ?? null
+    const leaderPos = lead.found?.pos ?? null
+    if (lead.found && leader && leaderPos) {
+      if (lead.bent) samePosBent++
+      place(leader, g.date, lead.found.ls, lead.found.le, leaderPos, `${note} · leads the crew${lead.bent ? BENT_NOTE : ''}`)
       open.splice(open.indexOf(leaderPos), 1)
     } else if (open.length) {
       // No leader available: the crew is one short and the manager fills it.
@@ -512,8 +560,16 @@ export function generateWeek(input: GenInput): GenResult {
     for (const pos of missing) unfilled.push({ date: g.date, startMin: g.start, endMin: g.end, position: pos, needLeader: false, kind: g.kind, leftForCrew: rules.leadersOnly })
   }
   const order: SlotKind[] = ['promo', 'rush', 'midday']
-  for (const s of singles.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.date.localeCompare(b.date) || a.start - b.start)) {
-    if (!fillOne(s.date, s.start, s.end, s.position, s.kind, s.note)) unfilled.push({ date: s.date, startMin: s.start, endMin: s.end, position: s.position, needLeader: false, kind: s.kind, leftForCrew: rules.leadersOnly })
+  const SHORT_EXTRA = 4 * 60
+  let shortened = 0
+  for (const s of singles.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || hardFirst(a.date) - hardFirst(b.date) || a.date.localeCompare(b.date) || a.start - b.start)) {
+    if (fillOne(s.date, s.start, s.end, s.position, s.kind, s.note)) continue
+    // A rush or midday extra nobody can work is retried as 4 hours from the same start (decided by Dustin, Dec 15, 2026).
+    if ((s.kind === 'rush' || s.kind === 'midday') && s.end - s.start > SHORT_EXTRA && fillOne(s.date, s.start, s.start + SHORT_EXTRA, s.position, s.kind, `${s.note} · shortened to 4 h`)) {
+      shortened++
+      continue
+    }
+    unfilled.push({ date: s.date, startMin: s.start, endMin: s.end, position: s.position, needLeader: false, kind: s.kind, leftForCrew: rules.leadersOnly })
   }
 
   // ---- Summary ----
@@ -550,6 +606,8 @@ export function generateWeek(input: GenInput): GenResult {
       unfilled: unfilled.sort((a, b) => a.date.localeCompare(b.date) || a.startMin - b.startMin),
       leaders,
       ruleBlocks: Object.fromEntries(Object.entries(ruleBlocks).map(([k, v]) => [k, v!.size])),
+      samePosBent,
+      shortened,
       prefs,
       belowRequested,
       noAvailability: people.filter((p) => !p.availability).map((p) => ({ userId: p.id, name: p.name })),

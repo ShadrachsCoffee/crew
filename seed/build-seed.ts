@@ -539,7 +539,7 @@ for (const s of stores) {
       insert('promo_stores', { promo_id: p.id, store_id: storeId })
       const acked = p.id === 1 && storeId % 2 === 1
       const manager = storeTeams.get(storeId)![0]
-      insert('store_alerts', { id: alertId++, store_id: storeId, kind: 'promo', text: promoAlertText(p), related_date: p.startDate, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
+      insert('store_alerts', { id: alertId++, store_id: storeId, kind: 'promo', text: promoAlertText(p), related_date: p.startDate, promo_id: p.id, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
     }
   }
   // A shift already built on Christmas Eve that runs past the special hours, so the "fix before publishing" flag has something to show.

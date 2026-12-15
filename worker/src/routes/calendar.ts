@@ -90,10 +90,10 @@ async function storeManagerIds(db: DB, storeIds: number[]) {
   return rows
 }
 
-export async function sendAlerts(c: Ctx, db: DB, user: CurrentUser, storeIds: number[], kind: AlertKind, text: string, relatedDate: string | null, textManagers: boolean) {
+export async function sendAlerts(c: Ctx, db: DB, user: CurrentUser, storeIds: number[], kind: AlertKind, text: string, relatedDate: string | null, textManagers: boolean, promoId: number | null = null) {
   if (!storeIds.length) return
   const now = Date.now()
-  await db.insert(schema.storeAlerts).values(storeIds.map((storeId) => ({ storeId, kind, text, relatedDate, createdBy: user.id, createdAt: now })))
+  await db.insert(schema.storeAlerts).values(storeIds.map((storeId) => ({ storeId, kind, text, relatedDate, createdBy: user.id, createdAt: now, promoId })))
   // Decided Dec 10, 2026: closures and special hours (and their removal) also text the store managers.
   if (textManagers) {
     const managers = await storeManagerIds(db, storeIds)

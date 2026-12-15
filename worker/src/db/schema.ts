@@ -432,8 +432,10 @@ export const storeAlerts = sqliteTable(
     createdAt: integer('created_at').notNull(),
     acknowledgedBy: integer('acknowledged_by').references(() => users.id),
     acknowledgedAt: integer('acknowledged_at'),
+    // The promo a 'promo' alert is about, so the Promos list can show which stores have seen it. Older alerts have none.
+    promoId: integer('promo_id'),
   },
-  (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt)],
+  (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt), index('store_alerts_promo').on(t.promoId)],
 )
 
 /** Promo days (docs/promos.md). Removed promos keep deletedAt; past promos are kept for later sales comparisons. */

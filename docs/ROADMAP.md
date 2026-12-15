@@ -1,7 +1,7 @@
 # Crew roadmap: from the prototype to the real app
 
 **Owner of this file:** Dustin Laster. **Approver:** Robby Myers.
-**Last updated:** December 10, 2026
+**Last updated:** December 15, 2026
 
 This file answers three questions: **what's done, what's waiting on Robby, and what comes next.** Update it whenever a branch is merged or a decision is made.
 
@@ -55,6 +55,14 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Shop layout (Store settings → Shop layout): each shop picks one or two drive-thru windows and hot bars (Left and Right) and which of Middle, Line Buster and Floater it uses; the schedule offers only those positions (`shop-layout.md`). Migration 0013
 - [x] Auto-schedule (`auto-schedule.md`): per-store on/off and Rules on the Schedule page, **Generate this week** (fill the gaps or replace), Draft ready summary with Undo, Auto marker on shifts. Store managers can change their own store's rules. Openers start 30 min before opening and closers stay 30 min after closing (adjustable). Works from availability, time off, preferences, store hours, promos and the shop layout; skill scores, busy days and the labor target wait for Touchpoint sales. Migration 0014. Demo: on at Caraway Road
 
+### On `dustin-1215` (started from `dustin-1211` because PR #5 wasn't merged yet)
+- [x] Promo acknowledgements: each promo in Promo days shows "Seen by N of M store managers" with who and when; alerts are linked to their promo (migration 0015)
+- [x] Regional overview: loads every store's numbers with a few queries instead of several per store (15 stores in about 50 ms locally); shows each store's unacknowledged updates and average time to acknowledge
+- [x] Store Timesheets show a manager's admin time read-only (approved, or waiting for the regional)
+- [x] Auto-schedule fix: a crew longer than 8 hours (short-day shops like Downtown, 6:30a–2p plus prep) now gets a leader at 8 hours instead of none
+- [x] Auto-schedule tuning: Saturday and promo days filled first; rush/midday extras retried at 4 hours; pending time off −80; 3 Saturdays in a row stays a store setting but never bends when it's on; days in a row in one position bends when no one else can take a shift (shown on the shift and in the summary)
+- [x] Fixed: looking up more than 100 people at once failed (D1's 100-value limit); `usersByIds` now splits the list
+
 ### Specs still waiting for Robby's OK on scope
 | Spec | What it is | Built? |
 |---|---|---|
@@ -79,11 +87,17 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 **Next to build on `dustin-1211`:** Touchpoint sales (#7 below: Gross Revenue, All Options, bulk import, workload). **Needs the real Touchpoint export files from Dustin**, given directly and never committed (the repo is public). It unblocks report cards (#8), the regional overview's sales (#10), the shop report's sales trend and report card scores, and auto-schedule (#11).
 
 **Small leftovers:**
-- [ ] Store Timesheets don't show a manager's admin time (only the payroll report does). Decide whether they should.
-- [ ] Promos: acknowledgement stats and auto-schedule use (`promos.md`).
-- [ ] Regional overview loads some numbers one store at a time; batch them if it gets slow with 15 stores.
-- [ ] Fine-tune the auto-schedule hard rules and weighted preferences (`auto-schedule.md`); check its guardrails match how managers really schedule.
-- [ ] Review the manager dashboard and note what it still needs.
+- [x] Store Timesheets show a manager's admin time, read-only (decided Dec 15)
+- [x] Promos: acknowledgement stats (Dec 15) and auto-schedule use (Dec 11)
+- [x] Regional overview batched (Dec 15)
+- [ ] Fine-tune the auto-schedule hard rules and weighted preferences (`auto-schedule.md`). Done Dec 15: 3 Saturdays in a row (a store setting) never bends when on; days in a row bends when no one else is free. Also done Dec 15: Saturday and promo days filled first; unfilled rush/midday extras retried at 4 hours; pending time-off penalty −35 → −80. Found next: people with split availability (for example students free 5:30–10a and after 1p) fit no slot, so they get almost no shifts; extras could be fitted inside their blocks.
+- [x] Reviewed the manager dashboard (Dec 15). What it still needs:
+  - [ ] Put "Needs your attention" (missed punches, time off, follow-ups) above the store calendar; today it's at the bottom of a long page
+  - [ ] Attendance to review is a count tile only; add it to "Needs your attention"
+  - [ ] The count tiles repeat the list below them; make each tile jump to its section (or drop them)
+  - [ ] "Next schedule due · Build it" could offer **Generate draft** when auto-schedule is on
+  - [ ] The manager's own admin time (clocked in now, this week's hours, waiting for approval) isn't on the dashboard
+  - [ ] "Today · On the clock" comes from the tablet kiosk, which isn't the store clock (Touchpoint is, imported after the fact). Hide it or relabel it until Robby decides on the kiosk
 
 **Waiting on Robby (answers, not code):** the open questions in each spec, the admin time defaults (`manager-admin-time.md`), every decision below marked "confirm with Robby", and the Step 3 launch questions.
 
@@ -155,5 +169,8 @@ Once the features are final, make a video that simulates a real week in Crew and
 | Dec 11, 2026 | Shop layout: each shop sets one or two drive-thru windows and hot bars (Left and Right, set separately) and which of Middle, Line Buster and Floater it uses; store managers, regionals and admins can change it; the schedule offers only those positions; Left and Right share their base color and preferences; existing shifts keep old positions until edited | Dustin | shop-layout.md, CLAUDE.md feature 3 |
 | Dec 11, 2026 | Build auto-schedule now (moved up from Later ideas). Store managers can change their own store's auto-schedule rules (regionals and admins too); openers start 30 min before opening and closers stay 30 min after closing, adjustable per store; no texts and nothing published by it | Dustin (confirm with Robby) | auto-schedule.md, CLAUDE.md |
 | Dec 15, 2026 | Proposed: internal warehouse orders (emailed to the warehouse, built and delivered from there) and product transfers between shops, confirmed by the receiving manager; managers and assistant managers; costs added later | Dustin (confirm with Robby) | orders.md, ROADMAP #12 |
+| Dec 15, 2026 | Auto-schedule tuning: fill Saturdays and promo days first; retry rush/midday extras at 4 hours; requested-but-undecided day off penalty −80 | Dustin | auto-schedule.md |
+| Dec 15, 2026 | Auto-schedule: "no 3 Saturdays in a row" stays a store checkbox, and when on it never bends; "days in a row in one position" bends when no one else can take the shift. The draft stays fully editable by the manager before publishing | Dustin | auto-schedule.md |
+| Dec 15, 2026 | Store Timesheets show a manager's admin time read-only (approved or waiting); approval stays on the Admin time page and payroll adds approved minutes | Dustin | manager-admin-time.md |
 | Dec 14, 2026 | Before launch, make a walkthrough video on demo data that simulates using Crew, for ownership and store managers | Dustin | ROADMAP Step 3 |
 | Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |

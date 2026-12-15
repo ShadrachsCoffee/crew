@@ -28,6 +28,8 @@ interface StoreOverview {
   raiseRequests: number
   followUpsDue: number
   missedPunches: number
+  updatesUnread: number
+  updatesAckHours: number | null
 }
 
 export function RegionalPage() {
@@ -56,6 +58,7 @@ export function RegionalPage() {
               [s.reviewsDue, 'reviews due', 'pending'],
               [s.raisesDue, 'raise checks due', 'pending'],
               [s.followUpsDue, 'follow-ups due', 'pending'],
+              [s.updatesUnread, s.updatesUnread === 1 ? 'update not acknowledged' : 'updates not acknowledged', 'pending'],
             ]
             return (
               <section key={s.id} className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
@@ -65,6 +68,11 @@ export function RegionalPage() {
                     <div className="text-[12.5px] text-muted">
                       {s.manager ?? 'No manager'} · {s.teamSize} people
                     </div>
+                    {s.updatesAckHours != null && (
+                      <div className="text-[12px] text-faint" title="Average time to tap Got it on your updates (hours, holidays, promos), last 30 days">
+                        Acknowledges updates in {s.updatesAckHours < 1 ? 'under an hour' : s.updatesAckHours < 48 ? `${Math.round(s.updatesAckHours)} hr` : `${Math.round(s.updatesAckHours / 24)} days`} on average
+                      </div>
+                    )}
                   </div>
                   <Button
                     size="sm"

@@ -15,6 +15,7 @@ interface TS {
   timezone: string
   overtimeThreshold: number
   missed: MissedPunch[]
+  admin: { userId: number; approvedMinutes: number; waitingMinutes: number }[]
 }
 
 export function TimesheetsPage() {
@@ -124,6 +125,7 @@ export function TimesheetsPage() {
                   <td className="px-2 py-2.5 text-right tabular-nums">
                     <div className="text-[14px] font-medium">{fmtHours(r.workedMinutes)}</div>
                     {r.scheduledMinutes > 0 && Math.abs(diff) >= 15 && <div className={cx('text-[11px]', diff > 0 ? 'text-accent' : 'text-muted')}>{diff > 0 ? '+' : ''}{fmtDuration(diff)}</div>}
+                    <AdminLine a={d.admin.find((x) => x.userId === r.userId)} />
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="flex flex-wrap gap-1">
@@ -137,9 +139,23 @@ export function TimesheetsPage() {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[12px] text-faint">Top number is hours worked; smaller number is hours scheduled. Unpaid breaks are not counted. Overtime starts after {d.overtimeThreshold / 60} hours.</p>
+      <p className="mt-2 text-[12px] text-faint">
+        Top number is hours worked; smaller number is hours scheduled. Unpaid breaks are not counted. Overtime starts after {d.overtimeThreshold / 60} hours.
+        {d.admin.length > 0 && ' Admin time is the manager’s work away from the shop: the regional approves it on the Admin time page, and approved hours are added on the payroll report.'}
+      </p>
 
-      {person && <PunchEditor userId={person.userId} week={week} row={d.rows.find((r) => r.userId === person.userId) ?? null} days={d.days} timezone={d.timezone} onClose={() => setPerson(null)} onReopen={(id) => approve.mutate({ userIds: [id], reopen: true }, { onSuccess: () => toast('Week reopened for edits.') })} />}
+      {person && <PunchEditor userId={person.userId} week={week} row={d.rows.find((r) => r.userId === person.userId) ?? null} admin={d.admin.find((x) => x.userId === person.userId)} days={d.days} timezone={d.timezone} onClose={() => setPerson(null)} onReopen={(id) => approve.mutate({ userIds: [id], reopen: true }, { onSuccess: () => toast('Week reopened for edits.') })} />}
+    </div>
+  )
+}
+
+/** Read-only admin time under a manager's worked hours. */
+function AdminLine({ a }: { a?: TS['admin'][number] }) {
+  if (!a) return null
+  return (
+    <div className="text-[11px] text-muted" title="Work away from the shop, logged in Crew. The regional approves it; approved hours are added on the payroll report.">
+      {a.approvedMinutes > 0 && <div>+{fmtHours(a.approvedMinutes)} admin</div>}
+      {a.waitingMinutes > 0 && <div className="text-faint">{fmtHours(a.waitingMinutes)} admin waiting</div>}
     </div>
   )
 }
@@ -148,7 +164,7 @@ export function TimesheetsPage() {
 // Punch editor: every add / change / delete needs a reason (audit-logged).
 // ---------------------------------------------------------------------------
 
-function PunchEditor({ userId, week, row, days, timezone, onClose, onReopen }: { userId: number; week: string; row: TimesheetRow | null; days: string[]; timezone: string; onClose: () => void; onReopen: (id: number) => void }) {
+function PunchEditor({ userId, week, row, admin, days, timezone, onClose, onReopen }: { userId: number; week: string; row: TimesheetRow | null; admin?: TS['admin'][number]; days: string[]; timezone: string; onClose: () => void; onReopen: (id: number) => void }) {
   const q = useApi<{ name: string; punches: Punch[] }>(`/timesheets/punches?userId=${userId}&week=${week}`)
   const [edit, setEdit] = useState<Partial<Punch> & { mode: 'add' | 'edit' | 'delete' } | null>(null)
   const locked = !!row?.approved
@@ -159,11 +175,12 @@ function PunchEditor({ userId, week, row, days, timezone, onClose, onReopen }: {
       ) : (
         <div className="flex flex-col gap-4">
           {row && (
-            <div className="grid grid-cols-3 gap-2 text-center">
+            <div className={cx('grid gap-2 text-center', admin && (admin.approvedMinutes || admin.waitingMinutes) ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
               {[
                 ['Scheduled', fmtDuration(row.scheduledMinutes)],
                 ['Worked', fmtDuration(row.workedMinutes)],
                 ['Unpaid breaks', fmtDuration(row.sessions.reduce((a, s) => a + s.unpaidBreakMinutes, 0))],
+                ...(admin && (admin.approvedMinutes || admin.waitingMinutes) ? [[admin.approvedMinutes ? 'Admin time (approved)' : 'Admin time (waiting)', fmtDuration(admin.approvedMinutes || admin.waitingMinutes)]] : []),
               ].map(([l, v]) => (
                 <div key={l} className="rounded-xl border border-line bg-surface p-2.5">
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{l}</div>

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
-import { and, asc, eq, gte, inArray, isNull } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, isNull, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { auditRow, body, fail, intParam, myManagedStoreIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { auditRow, body, displayName, fail, intParam, myManagedStoreIds, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
 import { promoOut } from '../lib/promos'
 import { todayIn } from '../../../shared/dates'
 import { canOverseeStore } from '../../../shared/rules'
@@ -65,13 +65,29 @@ promoRoutes.get('/manage', async (c) => {
     byId.set(r.p.id, x)
   }
   const mine = new Set(stores.map((s) => s.id))
-  const promos = [...byId.values()]
-    .filter((x) => x.storeIds.some((s) => mine.has(s)))
+  const shown = [...byId.values()].filter((x) => x.storeIds.some((s) => mine.has(s)))
+  // Which of the viewer's stores have seen each promo: the latest alert about it per store, acknowledged or not.
+  // Alerts sent before promo_id existed are matched by store, kind and start date.
+  const alerts = shown.length && ids.length
+    ? await db
+        .select()
+        .from(schema.storeAlerts)
+        .where(and(inArray(schema.storeAlerts.storeId, ids), eq(schema.storeAlerts.kind, 'promo'), or(inArray(schema.storeAlerts.promoId, shown.map((x) => x.p.id)), and(isNull(schema.storeAlerts.promoId), inArray(schema.storeAlerts.relatedDate, [...new Set(shown.map((x) => x.p.startDate))])))))
+        .orderBy(asc(schema.storeAlerts.createdAt))
+    : []
+  const ackers = new Map((await usersByIds(db, [...new Set(alerts.map((a) => a.acknowledgedBy).filter((x): x is number => x != null))])).map((u) => [u.id, displayName(u)]))
+  const acksFor = (p: (typeof shown)[number]['p'], storeIds: number[]) =>
+    storeIds.map((storeId) => {
+      const a = alerts.filter((x) => x.storeId === storeId && (x.promoId === p.id || (x.promoId == null && x.relatedDate === p.startDate))).at(-1)
+      return { storeId, sentAt: a?.createdAt ?? null, acknowledgedAt: a?.acknowledgedAt ?? null, acknowledgedBy: a?.acknowledgedBy ? (ackers.get(a.acknowledgedBy) ?? '?') : null }
+    })
+  const promos = shown
     .map(({ p, storeIds }) => ({
       ...promoOut(p),
       storeIds: storeIds.filter((s) => mine.has(s)),
       otherStores: storeIds.filter((s) => !mine.has(s)).length,
       canEdit: storeIds.every((s) => canOverseeStore(user, s)),
+      acks: acksFor(p, storeIds.filter((s) => mine.has(s))),
     }))
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.name.localeCompare(b.name))
   return c.json({ stores, today, promos })
@@ -97,7 +113,7 @@ promoRoutes.post('/', async (c) => {
     db.insert(schema.promoStores).values(storeIds.map((storeId) => ({ promoId: row.id, storeId }))),
     db.insert(schema.auditLog).values(storeIds.map((storeId) => auditRow(user, { action: 'create', entity: 'promo', entityId: row.id, storeId, after: { ...p, storeIds } }))),
   ])
-  await sendAlerts(c, db, user, storeIds, 'promo', promoAlertText(p), p.startDate, false)
+  await sendAlerts(c, db, user, storeIds, 'promo', promoAlertText(p), p.startDate, false, row.id)
   return c.json({ ok: true, id: row.id })
 })
 
@@ -132,8 +148,8 @@ promoRoutes.put('/:id', async (c) => {
     db.insert(schema.promoStores).values(storeIds.map((storeId) => ({ promoId: id, storeId }))),
     db.insert(schema.auditLog).values([...new Set([...oldStores, ...storeIds])].map((storeId) => auditRow(user, { action: 'update', entity: 'promo', entityId: id, storeId, before: { ...before, storeIds: oldStores }, after: { ...p, storeIds } }))),
   ])
-  if (updatedText) await sendAlerts(c, db, user, kept, 'promo', updatedText, p.startDate, false)
-  await sendAlerts(c, db, user, added, 'promo', promoAlertText(p), p.startDate, false)
+  if (updatedText) await sendAlerts(c, db, user, kept, 'promo', updatedText, p.startDate, false, id)
+  await sendAlerts(c, db, user, added, 'promo', promoAlertText(p), p.startDate, false, id)
   await sendAlerts(c, db, user, dropped, 'removed', promoCancelledText(before), before.startDate, false)
   return c.json({ ok: true, changed: true })
 })
