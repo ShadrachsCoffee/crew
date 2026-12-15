@@ -682,10 +682,6 @@ export const orders = sqliteTable(
     deliveredAt: integer('delivered_at'),
     changedAt: integer('changed_at'), // last change after sending (allowed until the deadline)
     changedBy: integer('changed_by').references(() => users.id),
-    // The warehouse (an admin) changed the items, any time (Dustin, Dec 15, 2026); what changed is kept for the shop to see.
-    warehouseChangedAt: integer('warehouse_changed_at'),
-    warehouseChangedBy: integer('warehouse_changed_by').references(() => users.id),
-    warehouseChanges: text('warehouse_changes', { mode: 'json' }).$type<{ name: string; unit: string; from: number; to: number }[]>(),
   },
   (t) => [index('orders_store_delivery_idx').on(t.storeId, t.deliveryDate), index('orders_store_status_idx').on(t.storeId, t.status)],
 )

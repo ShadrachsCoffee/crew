@@ -564,7 +564,6 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
   const list = PRODUCTS.map((p) => [p.category, p.name, p.unit] as const)
   PRODUCTS.forEach((p, i) => insert('products', { id: i + 1, name: p.name, unit: p.unit, category: p.category, cost_cents: null, active: 1, sort_order: p.sortOrder, created_at: now, updated_at: null }))
   let orderId = 1
-  const warehouseAdmin = people.find((p) => p.first === 'Dustin')!
   let itemId = 1
   for (const st of stores) {
     const team = storeTeams.get(st.id)
@@ -579,10 +578,8 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
       const late = st.id !== 1 && (st.id % 4 === 0 ? n % 2 === 0 : n % 7 === 0)
       const sentAt = deadline + (late ? (2 + (n % 5)) * 3_600_000 : -(3 + (n % 20)) * 3_600_000)
       insert('orders', { id: orderId, store_id: st.id, delivery_date: d, status: 'delivered', note: null, created_by: manager.id, created_at: sentAt - 600_000, updated_at: null, sent_by: manager.id, sent_at: sentAt, deadline_at: deadline, late: late ? 1 : 0, email_to: null, email_status: 'not_configured', delivered_by: manager.id, delivered_at: zonedToUtc(d, 9 * 60, TZ),
-        // Some orders changed by the shop before the deadline, and a few by the warehouse (out of something).
-        changed_at: !late && n % 5 === 0 ? sentAt + 3_600_000 : null, changed_by: !late && n % 5 === 0 ? manager.id : null,
-        warehouse_changed_at: n % 11 === 0 ? deadline + 20 * 3_600_000 : null, warehouse_changed_by: n % 11 === 0 ? warehouseAdmin.id : null,
-        warehouse_changes: n % 11 === 0 ? JSON.stringify([{ name: list[3][1], unit: list[3][2], from: 1 + ((n + 3) % 6), to: Math.max(0, (n + 3) % 6 - 1) }]) : null })
+        // Some orders changed by the shop before the deadline.
+        changed_at: !late && n % 5 === 0 ? sentAt + 3_600_000 : null, changed_by: !late && n % 5 === 0 ? manager.id : null })
       for (const k of [3, 7, 21, 25, 44, 52, (n % 8) + 26]) {
         const [category, name, unit] = list[k]
         insert('order_items', { id: itemId++, order_id: orderId, product_id: k + 1, quantity: 1 + ((n + k) % 6), name, unit, category, cost_cents: null })

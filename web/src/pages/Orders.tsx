@@ -29,9 +29,6 @@ interface OrderOut {
   changedAt: number | null
   changedBy: string | null
   changeable: boolean // sent, and its deadline hasn't passed
-  warehouseChangedAt: number | null
-  warehouseChangedBy: string | null
-  warehouseChanges: { name: string; unit: string; from: number; to: number }[]
   items: Line[]
 }
 interface OrderPage {
@@ -338,7 +335,6 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                   {fmtDate(o.deliveryDate, true)}
                   {o.late && <Pill status="accent">Late</Pill>}
                   {o.status === 'delivered' ? <Pill status="success">Delivered</Pill> : <Pill status="info">Sent</Pill>}
-                  {o.warehouseChanges.length > 0 && <Pill status="pending">Changed by warehouse</Pill>}
                 </span>
               }
               meta={`${o.items.length} item${o.items.length === 1 ? '' : 's'} · ${o.sentBy} · ${when(o.sentAt!, d.store.timezone)}${o.changedAt ? ` · changed ${when(o.changedAt, d.store.timezone)}` : ''}`}
@@ -358,7 +354,6 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                       {i.quantity} × {i.name} <span className="text-faint">({i.unit})</span>
                     </div>
                   ))}
-                  {o.warehouseChanges.length > 0 && <div className="text-accent">The warehouse changed: {o.warehouseChanges.map(describeChange).join('; ')}</div>}
                   {o.note && <div className="text-muted">Note: {o.note}</div>}
                   {o.emailStatus !== 'sent' && <div className="text-faint">{o.emailStatus === 'failed' ? 'The email failed to send.' : 'No email sent (not set up yet).'}</div>}
                   {o.status === 'sent' ? (
@@ -545,8 +540,7 @@ interface ReportRow {
   lastSentAt: number | null
   orders: number
   changedByShop: number
-  changedByWarehouse: number
-  recent: { id: number; deliveryDate: string; status: string; sentAt: number; sentBy: string; deadlineAt: number; late: boolean; items: number; changedAt: number | null; warehouseChanges: { name: string; unit: string; from: number; to: number }[] }[]
+  recent: { id: number; deliveryDate: string; status: string; sentAt: number; sentBy: string; deadlineAt: number; late: boolean; items: number; changedAt: number | null }[]
 }
 
 export function OrderReportPage() {
@@ -597,7 +591,6 @@ export function OrderReportPage() {
                     <th className="px-2 py-2 text-right font-medium">No order</th>
                     <th className="px-2 py-2 text-right font-medium">On-time rate</th>
                     <th className="hidden px-2 py-2 text-right font-medium xl:table-cell">Changed by shop</th>
-                    <th className="hidden px-2 py-2 text-right font-medium xl:table-cell">Changed by warehouse</th>
                     <th className="hidden px-3 py-2 font-medium xl:table-cell">Last order</th>
                   </tr>
                 </thead>
@@ -619,12 +612,11 @@ export function OrderReportPage() {
                           {r.onTimeRate == null ? <span className="text-faint">No orders</span> : <Pill status={r.onTimeRate >= 0.9 ? 'success' : r.onTimeRate >= 0.75 ? 'pending' : 'accent'}>{Math.round(r.onTimeRate * 100)}%</Pill>}
                         </td>
                         <td className="hidden px-2 py-2.5 text-right tabular-nums text-muted xl:table-cell">{r.changedByShop}</td>
-                        <td className="hidden px-2 py-2.5 text-right tabular-nums text-muted xl:table-cell">{r.changedByWarehouse}</td>
                         <td className="hidden whitespace-nowrap px-3 py-2.5 text-muted xl:table-cell">{r.lastSentAt ? when(r.lastSentAt, r.timezone) : '–'}</td>
                       </tr>
                       {open === r.storeId && (
                         <tr className="border-b border-line bg-sunken">
-                          <td colSpan={9} className="px-3 py-2">
+                          <td colSpan={8} className="px-3 py-2">
                             <div className="mb-1 text-[11.5px] uppercase tracking-wide text-faint">Recent orders</div>
                             <div className="flex flex-col gap-1 text-[12.5px]">
                               {r.recent.map((o) => (
@@ -635,7 +627,6 @@ export function OrderReportPage() {
                                     sent {when(o.sentAt, r.timezone)} by {o.sentBy} · {o.items} item{o.items === 1 ? '' : 's'}
                                     {o.changedAt ? ' · changed by shop' : ''}
                                   </span>
-                                  {o.warehouseChanges.length > 0 && <span className="text-muted">· warehouse: {o.warehouseChanges.map(describeChange).join('; ')}</span>}
                                 </div>
                               ))}
                             </div>
@@ -669,7 +660,7 @@ export function TransfersPage() {
 }
 
 // ---------------------------------------------------------------------------
-// Warehouse (Admins): every shop's order for one delivery, the pick list, and changing items on an order
+// Warehouse (Admins, view only): every shop's order for one delivery and the pick list
 // ---------------------------------------------------------------------------
 
 interface WarehouseOrder extends OrderOut {
@@ -679,7 +670,7 @@ interface WarehouseOrder extends OrderOut {
 
 export function WarehousePage() {
   const [date, setDate] = useState<string | null>(null)
-  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[]; products: OrderPage['products'] }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
+  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[] }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
   const tz = 'America/Chicago'
   if (!q.data) return <Loading />
   const d = q.data
@@ -730,7 +721,7 @@ export function WarehousePage() {
           </Panel>
           <div className="flex flex-col gap-3">
             {d.orders.map((o) => (
-              <WarehouseOrderPanel key={o.id} o={o} tz={tz} products={d.products} />
+              <WarehouseOrderPanel key={o.id} o={o} tz={tz} />
             ))}
           </div>
         </div>
@@ -739,15 +730,7 @@ export function WarehousePage() {
   )
 }
 
-function WarehouseOrderPanel({ o, tz, products }: { o: WarehouseOrder; tz: string; products: OrderPage['products'] }) {
-  const [editing, setEditing] = useState(false)
-  const [qty, setQty] = useState<Record<number, number>>({})
-  const [adding, setAdding] = useState('')
-  const save = useAction(() => api(`/orders/${o.id}/warehouse`, { method: 'PUT', body: { items: Object.entries(qty).map(([id, n]) => ({ productId: Number(id), quantity: n })) } }))
-  const delivered = useAction(() => api(`/orders/${o.id}/delivered`, { method: 'POST' }))
-  const start = () => (setQty(Object.fromEntries(o.items.map((i) => [i.productId, i.quantity]))), setEditing(true))
-  const lineOf = (id: number) => o.items.find((i) => i.productId === id) ?? products.find((p) => p.id === id)
-  const ids = Object.keys(qty).map(Number)
+function WarehouseOrderPanel({ o, tz }: { o: WarehouseOrder; tz: string }) {
   return (
     <Panel
       title={
@@ -755,85 +738,25 @@ function WarehouseOrderPanel({ o, tz, products }: { o: WarehouseOrder; tz: strin
           {o.store}
           {o.late && <Pill status="accent">Late</Pill>}
           {o.changedAt && <Pill status="info">Changed by shop</Pill>}
-          {o.warehouseChangedAt && <Pill status="pending">Changed by warehouse</Pill>}
           {o.status === 'delivered' && <Pill status="success">Delivered</Pill>}
         </span>
-      }
-      actions={
-        editing ? undefined : (
-          <div className="flex gap-1.5">
-            <Button size="sm" variant="ghost" onClick={start}>
-              Change items
-            </Button>
-            {o.status === 'sent' && (
-              <Button size="sm" loading={delivered.isPending} onClick={() => delivered.mutate(undefined, { onSuccess: () => toast(`${o.store} marked delivered.`) })}>
-                Mark delivered
-              </Button>
-            )}
-          </div>
-        )
       }
     >
       <div className="mb-2 text-[12.5px] text-muted">
         Sent by {o.sentBy} · {when(o.sentAt!, tz)}
         {o.changedAt && ` · changed by ${o.changedBy} · ${when(o.changedAt, tz)}`}
-        {o.warehouseChangedAt && ` · warehouse change by ${o.warehouseChangedBy} · ${when(o.warehouseChangedAt, tz)}`}
       </div>
-      {!editing ? (
-        <div className="flex flex-col">
-          {o.items.map((i) => (
-            <div key={i.productId} className="flex items-baseline gap-2 border-b border-line py-1 text-[13px] last:border-b-0">
-              <span className="w-8 text-right font-medium tabular-nums">{i.quantity}</span>
-              <span className="min-w-0 flex-1">
-                {i.name} <span className="text-faint">· {i.unit}</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {ids.map((id) => {
-            const l = lineOf(id)
-            return (
-              <div key={id} className="flex items-center gap-2 text-[13px]">
-                <Input aria-label={`${l?.name} quantity`} inputMode="numeric" className="h-7 w-16 text-right tabular-nums" value={String(qty[id] ?? 0)} onChange={(e) => setQty({ ...qty, [id]: Math.min(MAX_ORDER_QTY, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
-                <span className={cx('min-w-0 flex-1', !qty[id] && 'text-faint line-through')}>
-                  {l?.name} <span className="text-faint">· {l?.unit}</span>
-                </span>
-              </div>
-            )
-          })}
-          <div className="flex items-center gap-2">
-            <Select aria-label="Add a product" className="h-8 flex-1" value={adding} onChange={(e) => setAdding(e.target.value)}>
-              <option value="">Add a product…</option>
-              {products
-                .filter((p) => !ids.includes(p.id))
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.unit})
-                  </option>
-                ))}
-            </Select>
-            <Button size="sm" disabled={!adding} onClick={() => (setQty({ ...qty, [Number(adding)]: 1 }), setAdding(''))}>
-              Add
-            </Button>
+      <div className="flex flex-col">
+        {o.items.map((i) => (
+          <div key={i.productId} className="flex items-baseline gap-2 border-b border-line py-1 text-[13px] last:border-b-0">
+            <span className="w-8 text-right font-medium tabular-nums">{i.quantity}</span>
+            <span className="min-w-0 flex-1">
+              {i.name} <span className="text-faint">· {i.unit}</span>
+            </span>
           </div>
-          <p className="text-[11.5px] text-faint">Set a quantity to 0 to take it off. The shop sees what you changed on its order; no email goes out.</p>
-          <div className="flex justify-end gap-2">
-            <Button size="sm" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-            <Button size="sm" variant="primary" loading={save.isPending} disabled={!Object.values(qty).some((n) => n > 0)} onClick={() => save.mutate(undefined, { onSuccess: () => (setEditing(false), toast(`${o.store}'s order changed.`)) })}>
-              Save changes
-            </Button>
-          </div>
-        </div>
-      )}
-      {o.warehouseChanges.length > 0 && !editing && (
-        <div className="mt-2 text-[12.5px] text-muted">Warehouse changes: {o.warehouseChanges.map(describeChange).join('; ')}</div>
-      )}
+        ))}
+      </div>
       {o.note && <div className="mt-2 text-[12.5px] text-muted">Note: {o.note}</div>}
-      <ErrorNote error={save.error ?? delivered.error} />
     </Panel>
   )
 }
