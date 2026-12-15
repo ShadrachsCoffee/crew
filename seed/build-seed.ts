@@ -12,6 +12,7 @@ import type { ShopLayout } from '../shared/shopLayout'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 import { promoAlertText, type PromoInput } from '../shared/promos'
 import { DEFAULT_ORDER_SETTINGS, isDeliveryDay, orderDeadline } from '../shared/orders'
+import { PRODUCTS } from '../shared/productList'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -556,32 +557,12 @@ sql.push("UPDATE users SET grade_since = NULLIF(MAX(COALESCE(hire_date, ''), COA
 // Auto-schedule is on at Caraway Road (store 1) so it can be tried; other stores start off (docs/auto-schedule.md).
 insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated_by: null, updated_at: null })
 
-// Warehouse orders (docs/orders.md): a made-up product list (admins replace it with the real one) and
+// Warehouse orders (docs/orders.md): the product list and
 // eight weeks of orders so the order report has something to show. Some stores order late or skip deliveries.
 {
-  const list: [string, string, string][] = [
-    ['Coffee', 'Espresso beans, 5 lb', 'bag'],
-    ['Coffee', 'Drip coffee, 5 lb', 'bag'],
-    ['Coffee', 'Decaf beans, 2 lb', 'bag'],
-    ['Dairy', 'Whole milk', 'gallon'],
-    ['Dairy', 'Oat milk', 'carton'],
-    ['Dairy', 'Almond milk', 'carton'],
-    ['Dairy', 'Heavy cream', 'quart'],
-    ['Syrups & sauces', 'Vanilla syrup', 'bottle'],
-    ['Syrups & sauces', 'Caramel sauce', 'bottle'],
-    ['Syrups & sauces', 'Chocolate sauce', 'bottle'],
-    ['Syrups & sauces', 'Peppermint syrup', 'bottle'],
-    ['Cups & lids', 'Hot cups, 12 oz', 'sleeve'],
-    ['Cups & lids', 'Hot cups, 16 oz', 'sleeve'],
-    ['Cups & lids', 'Cold cups, 24 oz', 'sleeve'],
-    ['Cups & lids', 'Hot lids', 'sleeve'],
-    ['Cups & lids', 'Cold lids', 'sleeve'],
-    ['Cups & lids', 'Straws', 'box'],
-    ['Supplies', 'Napkins', 'case'],
-    ['Supplies', 'Drink carriers', 'case'],
-    ['Supplies', 'Sanitizer', 'jug'],
-  ]
-  list.forEach(([category, name, unit], i) => insert('products', { id: i + 1, name, unit, category, cost_cents: null, active: 1, sort_order: i, created_at: now, updated_at: null }))
+  // The real list from the order form (migration 0017 loads it on the live site).
+  const list = PRODUCTS.map((p) => [p.category, p.name, p.unit] as const)
+  PRODUCTS.forEach((p, i) => insert('products', { id: i + 1, name: p.name, unit: p.unit, category: p.category, cost_cents: null, active: 1, sort_order: p.sortOrder, created_at: now, updated_at: null }))
   let orderId = 1
   let itemId = 1
   for (const st of stores) {
@@ -597,7 +578,7 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
       const late = st.id !== 1 && (st.id % 4 === 0 ? n % 2 === 0 : n % 7 === 0)
       const sentAt = deadline + (late ? (2 + (n % 5)) * 3_600_000 : -(3 + (n % 20)) * 3_600_000)
       insert('orders', { id: orderId, store_id: st.id, delivery_date: d, status: 'delivered', note: null, created_by: manager.id, created_at: sentAt - 600_000, updated_at: null, sent_by: manager.id, sent_at: sentAt, deadline_at: deadline, late: late ? 1 : 0, email_to: null, email_status: 'not_configured', delivered_by: manager.id, delivered_at: zonedToUtc(d, 9 * 60, TZ) })
-      for (const k of [0, 3, 11, 12, 14, (n % 6) + 4]) {
+      for (const k of [3, 7, 21, 25, 44, 52, (n % 8) + 26]) {
         const [category, name, unit] = list[k]
         insert('order_items', { id: itemId++, order_id: orderId, product_id: k + 1, quantity: 1 + ((n + k) % 6), name, unit, category, cost_cents: null })
       }
