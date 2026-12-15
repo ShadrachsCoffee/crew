@@ -31,44 +31,88 @@ export function orderSettings(v: unknown): OrderSettings {
 
 export const validEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim()) && s.trim().length <= 200
 
-/** When an order for this delivery date is due (UTC ms). */
+/**
+ * When an order for this delivery date is due (UTC ms): the day before at noon. Shops are closed Sundays, so a
+ * Monday delivery (only after an Admin moves one there) is due Saturday.
+ */
 export function orderDeadline(deliveryDate: string, s: OrderSettings, tz: string): number {
-  return zonedToUtc(addDays(deliveryDate, -s.deadlineDaysBefore), s.deadlineMinutes, tz)
+  let day = addDays(deliveryDate, -s.deadlineDaysBefore)
+  if (weekdayIndex(day) === 6) day = addDays(day, -1)
+  return zonedToUtc(day, s.deadlineMinutes, tz)
 }
 
-export const isDeliveryDay = (date: string, s: OrderSettings) => s.deliveryWeekdays.includes(weekdayIndex(date))
+/**
+ * Delivery days an Admin moved, cancelled or added (delivery_changes; Dustin, Dec 15, 2026). `off`: regular days
+ * that don't happen; `extra`: days that do instead; `notes`: why, shown to shops.
+ */
+export interface DeliveryAdjust {
+  off: Set<string>
+  extra: Set<string>
+  notes: Map<string, string>
+}
+
+export const NO_ADJUST: DeliveryAdjust = { off: new Set(), extra: new Set(), notes: new Map() }
+
+export function deliveryAdjust(changes: { fromDate: string | null; toDate: string | null; note: string | null }[]): DeliveryAdjust {
+  const a: DeliveryAdjust = { off: new Set(), extra: new Set(), notes: new Map() }
+  for (const c of changes) {
+    if (c.fromDate) a.off.add(c.fromDate)
+    if (c.toDate) {
+      a.extra.add(c.toDate)
+      a.notes.set(c.toDate, `${c.fromDate ? `Moved from ${fmtDate(c.fromDate, true)}` : 'Extra delivery'}${c.note ? `: ${c.note}` : ''}`)
+    }
+  }
+  return a
+}
+
+/** How a delivery-day change reads for shops (alerts) and admins. */
+export function describeDeliveryChange(c: { fromDate: string | null; toDate: string | null; note: string | null }, s: OrderSettings, tz: string): string {
+  const due = (d: string) => `order by ${fmtDeadline(orderDeadline(d, s, tz), tz)}`
+  const text = c.fromDate && c.toDate ? `Warehouse delivery moved from ${fmtDate(c.fromDate, true)} to ${fmtDate(c.toDate, true)} (${due(c.toDate)}).` : c.fromDate ? `No warehouse delivery on ${fmtDate(c.fromDate, true)}.` : `Extra warehouse delivery on ${fmtDate(c.toDate!, true)} (${due(c.toDate!)}).`
+  return c.note ? `${text} ${c.note}` : text
+}
+
+export const isDeliveryDay = (date: string, s: OrderSettings, adj: DeliveryAdjust = NO_ADJUST) => adj.extra.has(date) || (s.deliveryWeekdays.includes(weekdayIndex(date)) && !adj.off.has(date))
 
 export interface DeliveryOption {
   date: string
   deadlineAt: number
   late: boolean // its deadline has passed: an order still goes, marked late
+  note?: string // moved or extra delivery
 }
 
 /** Delivery-day dates from `from` to `to` (to check against the store calendar for closures). */
-export function deliveryDatesBetween(from: string, to: string, s: OrderSettings): string[] {
+export function deliveryDatesBetween(from: string, to: string, s: OrderSettings, adj: DeliveryAdjust = NO_ADJUST): string[] {
   const out: string[] = []
-  for (let d = from; d <= to; d = addDays(d, 1)) if (isDeliveryDay(d, s)) out.push(d)
+  for (let d = from; d <= to; d = addDays(d, 1)) if (isDeliveryDay(d, s, adj)) out.push(d)
   return out
 }
 
 /** The next deliveries an order can be for: after today, the soonest first. No delivery on days the store is closed. */
-export function deliveryOptions(now: number, tz: string, s: OrderSettings, count = 4, closed: Set<string> = new Set()): DeliveryOption[] {
+export function deliveryOptions(now: number, tz: string, s: OrderSettings, count = 4, closed: Set<string> = new Set(), adj: DeliveryAdjust = NO_ADJUST): DeliveryOption[] {
   const today = utcToZoned(now, tz).date
   const out: DeliveryOption[] = []
   for (let d = addDays(today, 1); out.length < count && d <= addDays(today, 28); d = addDays(d, 1)) {
-    if (!isDeliveryDay(d, s) || closed.has(d)) continue
+    if (!isDeliveryDay(d, s, adj) || closed.has(d)) continue
     const deadlineAt = orderDeadline(d, s, tz)
-    out.push({ date: d, deadlineAt, late: now > deadlineAt })
+    out.push({ date: d, deadlineAt, late: now > deadlineAt, ...(adj.notes.has(d) ? { note: adj.notes.get(d) } : {}) })
   }
   return out
 }
 
 /** Delivery dates whose deadline has passed, from `from` up to now (for the on-time report). */
-export function pastDeliveries(from: string, now: number, tz: string, s: OrderSettings, closed: Set<string> = new Set()): string[] {
+export function pastDeliveries(from: string, now: number, tz: string, s: OrderSettings, closed: Set<string> = new Set(), adj: DeliveryAdjust = NO_ADJUST): string[] {
   const today = utcToZoned(now, tz).date
   const out: string[] = []
-  for (let d = from; d <= addDays(today, 7); d = addDays(d, 1)) if (isDeliveryDay(d, s) && !closed.has(d) && orderDeadline(d, s, tz) < now) out.push(d)
+  for (let d = from; d <= addDays(today, 7); d = addDays(d, 1)) if (isDeliveryDay(d, s, adj) && !closed.has(d) && orderDeadline(d, s, tz) < now) out.push(d)
   return out
+}
+
+/** Who can place a shop's warehouse orders: its Store Manager always; others by the manager's switch in Team, else Assistant Managers. */
+export function canPlaceOrders(u: { access: string; role: string | null; canOrder: boolean | null }): boolean {
+  if (u.access === 'manager') return true
+  if (u.access !== 'crew') return false
+  return u.canOrder ?? u.role === 'assistant_manager'
 }
 
 export interface StoreOrderStats {

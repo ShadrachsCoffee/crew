@@ -64,8 +64,11 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Fixed: looking up more than 100 people at once failed (D1's 100-value limit); `usersByIds` now splits the list
 - [x] Warehouse orders (`docs/orders.md`, Dustin Dec 15): Orders drop-down in the side menu (Place order, Transfer product, Products for admins); Tuesday/Friday deliveries due Monday/Thursday 12 PM; late allowed and shown on the new Order report for regionals; email waits on an address and `RESEND_API_KEY`/`EMAIL_FROM`
 - [x] Orders, round 2 (Dustin, Dec 15): real product list from the order form (migration 0017); local shops only (Conway off); change a sent order until the deadline; repeat last order; several warehouse addresses; view-only admin Warehouse page with pick list; only shop managers and assistants order; regional order report with lateness detail; pick-list email
+- [x] Orders, round 3 (Dustin, Dec 15): store managers choose in Team who else can order (default: assistant managers); the pick list is a printable PDF attached to every order email, with Print and Resend on the shop's orders and the Warehouse page, and a warning when an email didn't go; replies go to the shop's email; admins move, cancel or add delivery days (shops get a Got it alert, sent orders move with the day); orders are marked delivered automatically the day after delivery (migration 0019)
 - [ ] Transfers between shops (next): Transfer product is a placeholder page for now
-- [ ] Product costs (Dustin adds them later), then cost per shop on orders
+- [ ] **Before the live run (Dustin):** enter product costs and check product units (teas, bagels and sodas are "each" for now) on Orders → Products; then cost per shop on orders
+- [ ] **Before the live run:** verify shadrachscoffee.com with Resend, set `RESEND_API_KEY` and `EMAIL_FROM`, enter the warehouse addresses and each shop's email on Products, and send a test order
+- [ ] Robby's OK on warehouse orders, including the new patterns: the Orders drop-down group in the side menu, the delivery-day dialog and the PDF pick list
 
 ### Specs still waiting for Robby's OK on scope
 | Spec | What it is | Built? |
@@ -140,6 +143,13 @@ These are CLAUDE.md open questions that block launch, not features:
 - [ ] Robby decides what to do with the store tablet kiosk (remove it or reuse it)
 - [ ] Launch date / When I Work renewal date
 
+### Before launch: how-to guides *(requested by Dustin, Dec 15, 2026)*
+Short guides people can keep, starting with ordering. Write them once the features are final.
+- [ ] Ordering from the warehouse (store managers and whoever they turn on): placing, changing before the deadline, repeat last order, late orders, what goes in the note, and that two people editing the same draft at once means the last save wins
+- [ ] Store manager guides: schedule and publishing, time off and availability, attendance, timesheets and payroll, follow-ups and raise checks
+- [ ] Crew guide (phone): signing in, My schedule, time off, availability
+- [ ] Regional and admin guides: reports, store calendar and promos, products and delivery days
+
 ### Last step before launch: walkthrough video *(requested by Dustin, Dec 14, 2026)*
 Once the features are final, make a video that simulates a real week in Crew and walks through using it, to present to ownership and the store managers.
 - [ ] Record it on the demo data (a preview or local copy), never real employee names, phone numbers or wages
@@ -173,6 +183,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 | Dec 11, 2026 | Shop layout: each shop sets one or two drive-thru windows and hot bars (Left and Right, set separately) and which of Middle, Line Buster and Floater it uses; store managers, regionals and admins can change it; the schedule offers only those positions; Left and Right share their base color and preferences; existing shifts keep old positions until edited | Dustin | shop-layout.md, CLAUDE.md feature 3 |
 | Dec 11, 2026 | Build auto-schedule now (moved up from Later ideas). Store managers can change their own store's auto-schedule rules (regionals and admins too); openers start 30 min before opening and closers stay 30 min after closing, adjustable per store; no texts and nothing published by it | Dustin (confirm with Robby) | auto-schedule.md, CLAUDE.md |
 | Dec 15, 2026 | Proposed: internal warehouse orders (emailed to the warehouse, built and delivered from there) and product transfers between shops, confirmed by the receiving manager; managers and assistant managers; costs added later | Dustin (confirm with Robby) | orders.md, ROADMAP #12 |
+| Dec 15, 2026 | Orders: the store manager turns ordering on or off per person in Team (assistant managers on by default); the pick list is a printable PDF attached to the order email (dustin@ and order@); admins can move delivery days and shops get an alert; orders are marked delivered automatically; replies go to the shop; admins don't change shops' orders, only the product list; guides before launch, starting with ordering | Dustin | orders.md, ROADMAP |
 | Dec 15, 2026 | Auto-schedule tuning: fill Saturdays and promo days first; retry rush/midday extras at 4 hours; requested-but-undecided day off penalty −80 | Dustin | auto-schedule.md |
 | Dec 15, 2026 | Auto-schedule: "no 3 Saturdays in a row" stays a store checkbox, and when on it never bends; "days in a row in one position" bends when no one else can take the shift. The draft stays fully editable by the manager before publishing | Dustin | auto-schedule.md |
 | Dec 15, 2026 | Store Timesheets show a manager's admin time read-only (approved or waiting); approval stays on the Admin time page and payroll adds approved minutes | Dustin | manager-admin-time.md |

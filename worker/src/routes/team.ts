@@ -37,6 +37,7 @@ import {
   shiftMinutes,
 } from '../../../shared/rules'
 import { hqStore } from './hq'
+import { canPlaceOrders } from '../../../shared/orders'
 
 type UserRow = typeof schema.users.$inferSelect
 
@@ -56,6 +57,9 @@ export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, set
     lastRaiseDate: wages ? u.lastRaiseDate : null,
     wageCents: wages ? u.wageCents : null,
     hasPin: !!u.pinHash,
+    // Warehouse orders: the manager's switch (null = by role) and what it comes to.
+    canOrder: u.canOrder,
+    orders: canPlaceOrders(u),
     active: u.active,
     ...(wages ? growthSchedule(u, settings, today) : {}),
   }
@@ -159,7 +163,7 @@ teamRoutes.patch('/:id', async (c) => {
   const user = c.get('user')
   const u = await getPerson(db, intParam(c.req.param('id')))
   requireCanManagePerson(user, u)
-  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; leftDate: string; leftReason: string; leftNote: string }>>(c)
+  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; canOrder: boolean | null; leftDate: string; leftReason: string; leftNote: string }>>(c)
   const settings = await loadSettings(db)
   const patch: Partial<UserRow> = {}
   if (b.firstName !== undefined) patch.firstName = String(b.firstName).trim() || fail(422, 'First name is required.')
@@ -170,6 +174,11 @@ teamRoutes.patch('/:id', async (c) => {
     const other = await db.query.users.findFirst({ where: eq(schema.users.phone, p) })
     if (other && other.id !== u.id) fail(409, `That phone number already belongs to ${displayName(other)}.`)
     patch.phone = p
+  }
+  if (b.canOrder !== undefined) {
+    // Who can place the shop's warehouse orders (Dustin, Dec 15, 2026): the store manager's call, per person.
+    if (u.access !== 'crew' || u.storeId == null) fail(422, 'Only shop crew are switched on or off; the Store Manager can always order.')
+    patch.canOrder = b.canOrder === null ? null : !!b.canOrder
   }
   if (b.hireDate !== undefined) {
     if (!isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')

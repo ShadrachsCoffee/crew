@@ -3,7 +3,7 @@ import { fmtDate, fmtMoney, fmtTimeIn, utcToZoned } from '../../../shared/dates'
 import { describeChange, fmtDeadline, fmtLateBy, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption } from '../../../shared/orders'
 import { useApp } from '../App'
 import { api, useAction, useApi } from '../lib/api'
-import { Button, Checkbox, cx, Empty, ErrorNote, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Stat, Textarea, toast } from '../ui/kit'
+import { Button, Checkbox, cx, Empty, ErrorNote, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Stat, Textarea, toast } from '../ui/kit'
 
 /** Warehouse orders (docs/orders.md): Place order, Products (admins), Order report (regionals and admins), Transfers (next). */
 
@@ -26,6 +26,8 @@ interface OrderOut {
   deliveredAt: number | null
   deliveredBy: string | null
   emailStatus: 'sent' | 'not_configured' | 'failed' | null
+  emailError: string | null
+  emailSentAt: number | null
   changedAt: number | null
   changedBy: string | null
   changeable: boolean // sent, and its deadline hasn't passed
@@ -41,6 +43,30 @@ interface OrderPage {
 }
 
 const when = (ms: number, tz: string) => `${fmtDate(utcToZoned(ms, tz).date, true)}, ${fmtTimeIn(ms, tz, true)}`
+
+/** Open the printable pick list (PDF) in a new tab. */
+const pdfHref = (id: number) => `/api/orders/${id}/pdf`
+
+/** Did the pick list reach the warehouse? With Resend for the shop that placed it and for Admins. */
+function EmailState({ o, tz }: { o: OrderOut; tz: string }) {
+  const resend = useAction(() => api(`/orders/${o.id}/resend`, { method: 'POST' }))
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+      {o.emailStatus === 'sent' ? (
+        <span className="text-muted">Emailed to the warehouse{o.emailSentAt ? ` ${when(o.emailSentAt, tz)}` : ''}</span>
+      ) : (
+        <span className="font-medium text-accent">{o.emailStatus === 'failed' ? `The email didn’t go${o.emailError ? ` (${o.emailError})` : ''}.` : 'Not emailed: email isn’t set up yet.'}</span>
+      )}
+      <a href={pdfHref(o.id)} target="_blank" rel="noreferrer" className="text-accent hover:underline" onClick={(e) => e.stopPropagation()}>
+        Print pick list
+      </a>
+      <Button size="sm" variant="ghost" loading={resend.isPending} onClick={(e) => (e.stopPropagation(), resend.mutate(undefined, { onSuccess: () => toast('Pick list emailed again.') }))}>
+        {o.emailStatus === 'sent' ? 'Email again' : 'Resend email'}
+      </Button>
+      <ErrorNote error={resend.error} />
+    </div>
+  )
+}
 
 /** The store this person orders for: the store picked in the menu when they can order for it, else their first. */
 function useOrderStore() {
@@ -188,6 +214,7 @@ function OrderBuilder({ d, editing, onEdit, onEmail }: { d: OrderPage; editing?:
                     {d.deliveries.map((x) => (
                       <option key={x.date} value={x.date}>
                         {fmtDate(x.date, true)} {x.late ? '(late)' : `· order by ${fmtDeadline(x.deadlineAt, tz)}`}
+                        {x.note ? ` · ${x.note}` : ''}
                       </option>
                     ))}
                   </Select>
@@ -320,7 +347,6 @@ function OrderBuilder({ d, editing, onEdit, onEmail }: { d: OrderPage; editing?:
 
 function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => void }) {
   const [open, setOpen] = useState<number | null>(null)
-  const delivered = useAction((id: number) => api(`/orders/${id}/delivered`, { method: 'POST' }))
   return (
     <Panel title="Sent orders">
       {!d.recent.length ? (
@@ -335,6 +361,7 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                   {fmtDate(o.deliveryDate, true)}
                   {o.late && <Pill status="accent">Late</Pill>}
                   {o.status === 'delivered' ? <Pill status="success">Delivered</Pill> : <Pill status="info">Sent</Pill>}
+                  {o.emailStatus !== 'sent' && <Pill status="warning">Not emailed</Pill>}
                 </span>
               }
               meta={`${o.items.length} item${o.items.length === 1 ? '' : 's'} · ${o.sentBy} · ${when(o.sentAt!, d.store.timezone)}${o.changedAt ? ` · changed ${when(o.changedAt, d.store.timezone)}` : ''}`}
@@ -355,16 +382,8 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                     </div>
                   ))}
                   {o.note && <div className="text-muted">Note: {o.note}</div>}
-                  {o.emailStatus !== 'sent' && <div className="text-faint">{o.emailStatus === 'failed' ? 'The email failed to send.' : 'No email sent (not set up yet).'}</div>}
-                  {o.status === 'sent' ? (
-                    <div>
-                      <Button size="sm" loading={delivered.isPending} onClick={(e) => (e.stopPropagation(), delivered.mutate(o.id, { onSuccess: () => toast('Marked delivered.') }))}>
-                        Mark delivered
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="text-faint">Delivered {o.deliveredAt ? when(o.deliveredAt, d.store.timezone) : ''} · {o.deliveredBy}</div>
-                  )}
+                  <EmailState o={o} tz={d.store.timezone} />
+                  {o.status === 'delivered' && <div className="text-faint">Delivered {fmtDate(o.deliveryDate, true)}</div>}
                 </div>
               )}
             </Row>
@@ -390,7 +409,7 @@ interface Product {
 }
 
 export function ProductsPage() {
-  const q = useApi<{ products: Product[]; settings: { emails: string[]; storeIdsOff: number[] }; stores: { id: number; name: string }[]; emailReady: boolean }>('/orders/products')
+  const q = useApi<{ products: Product[]; settings: { emails: string[]; storeIdsOff: number[] }; stores: { id: number; name: string; email: string | null }[]; emailReady: boolean }>('/orders/products')
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [email, setEmail] = useState<string | null>(null)
   const saveEmail = useAction(() => api('/orders/settings', { method: 'PUT', body: { emails: splitEmails(email ?? '') } }))
@@ -423,15 +442,10 @@ export function ProductsPage() {
         <ErrorNote error={saveEmail.error} />
       </Panel>
       <Panel title="Shops that order from the warehouse" className="mb-4">
-        <p className="mb-2 text-[12.5px] text-muted">Untick a shop (a franchise, for example) to hide Orders there and leave it off the order report.</p>
-        <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+        <p className="mb-2 text-[12.5px] text-muted">Untick a shop (a franchise, for example) to hide Orders there and leave it off the order report. The shop’s email is where the warehouse’s replies to its pick lists go.</p>
+        <div className="flex flex-col">
           {d.stores.map((st) => (
-            <Checkbox
-              key={st.id}
-              checked={!d.settings.storeIdsOff.includes(st.id)}
-              onChange={(on) => saveOff.mutate(on ? d.settings.storeIdsOff.filter((x) => x !== st.id) : [...d.settings.storeIdsOff, st.id])}
-              label={st.name}
-            />
+            <ShopRow key={st.id} st={st} on={!d.settings.storeIdsOff.includes(st.id)} onToggle={(on) => saveOff.mutate(on ? d.settings.storeIdsOff.filter((x) => x !== st.id) : [...d.settings.storeIdsOff, st.id])} />
           ))}
         </div>
         <ErrorNote error={saveOff.error} />
@@ -470,6 +484,30 @@ export function ProductsPage() {
         </div>
       )}
       {editing && <ProductModal product={editing === 'new' ? null : editing} categories={cats.filter((c) => c !== 'Other')} onClose={() => setEditing(null)} />}
+    </div>
+  )
+}
+
+function ShopRow({ st, on, onToggle }: { st: { id: number; name: string; email: string | null }; on: boolean; onToggle: (on: boolean) => void }) {
+  const [email, setEmail] = useState(st.email ?? '')
+  const save = useAction(() => api(`/orders/stores/${st.id}/email`, { method: 'PUT', body: { email } }))
+  const dirty = email.trim().toLowerCase() !== (st.email ?? '')
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b border-line py-1.5 last:border-b-0">
+      <div className="w-48 shrink-0">
+        <Checkbox checked={on} onChange={onToggle} label={st.name} />
+      </div>
+      {on && (
+        <>
+          <Input aria-label={`${st.name} email`} className="h-8 min-w-[12rem] flex-1 text-[13px]" placeholder="Shop email for replies (optional)" value={email} onChange={(e) => setEmail(e.target.value)} />
+          {dirty && (
+            <Button size="sm" loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => toast('Saved.') })}>
+              Save
+            </Button>
+          )}
+        </>
+      )}
+      <ErrorNote error={save.error} />
     </div>
   )
 }
@@ -670,7 +708,7 @@ interface WarehouseOrder extends OrderOut {
 
 export function WarehousePage() {
   const [date, setDate] = useState<string | null>(null)
-  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[] }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
+  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[]; deliveryNote: string | null; emailFailed: number }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
   const tz = 'America/Chicago'
   if (!q.data) return <Loading />
   const d = q.data
@@ -690,7 +728,13 @@ export function WarehousePage() {
           </Select>
         }
       />
+      {d.emailFailed > 0 && (
+        <div className="mb-3 rounded-[10px] border border-accent px-3 py-2 text-[13px] font-medium text-accent">
+          {d.emailFailed} pick list{d.emailFailed === 1 ? '' : 's'} for this delivery didn’t reach the warehouse by email. Resend {d.emailFailed === 1 ? 'it' : 'them'} below, or print from here.
+        </div>
+      )}
       <div className="mb-3 text-[13px] text-muted">
+        {d.deliveryNote && <span className="font-medium text-ink">{d.deliveryNote} · </span>}
         {d.orders.length} order{d.orders.length === 1 ? '' : 's'}
         {d.noOrder.length > 0 && ` · no order from ${d.noOrder.join(', ')}`}
         {Date.now() < d.deadlineAt && ' · shops can still change their orders until the deadline'}
@@ -726,6 +770,7 @@ export function WarehousePage() {
           </div>
         </div>
       )}
+      <DeliveryDaysPanel />
     </div>
   )
 }
@@ -757,6 +802,126 @@ function WarehouseOrderPanel({ o, tz }: { o: WarehouseOrder; tz: string }) {
         ))}
       </div>
       {o.note && <div className="mt-2 text-[12.5px] text-muted">Note: {o.note}</div>}
+      <div className="mt-2 border-t border-line pt-2">
+        <EmailState o={o} tz={tz} />
+      </div>
     </Panel>
+  )
+}
+
+// Delivery days (Admins): move, cancel or add one. Every ordering shop gets an alert (Got it), like special hours.
+
+interface DeliveryChange {
+  id: number
+  fromDate: string | null
+  toDate: string | null
+  note: string | null
+  by: string
+  text: string
+  past: boolean
+}
+
+function DeliveryDaysPanel() {
+  const q = useApi<{ upcoming: { date: string; deadlineAt: number; orders: number; note: string | null }[]; changes: DeliveryChange[] }>('/orders/deliveries')
+  const [open, setOpen] = useState(false)
+  const undo = useAction((id: number) => api(`/orders/deliveries/${id}`, { method: 'DELETE' }))
+  if (!q.data) return null
+  const d = q.data
+  return (
+    <Panel
+      title="Delivery days"
+      className="mt-5"
+      actions={
+        <Button size="sm" icon="calendar" onClick={() => setOpen(true)}>
+          Change a delivery day
+        </Button>
+      }
+    >
+      <p className="mb-2 text-[12.5px] text-muted">Deliveries are Tuesday and Friday. Move, cancel or add one here (a holiday, a truck problem); every shop gets an alert, and orders already sent move with the day.</p>
+      {!d.changes.length ? (
+        <div className="text-[13px] text-muted">No changes coming up.</div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {d.changes.map((x) => (
+            <Row
+              key={x.id}
+              title={<span className={cx(x.past && 'text-faint')}>{x.text}</span>}
+              meta={`By ${x.by}`}
+              actions={
+                !x.past ? (
+                  <Button size="sm" variant="ghost" loading={undo.isPending && undo.variables === x.id} onClick={() => undo.mutate(x.id, { onSuccess: () => toast('Undone. Shops were told.') })}>
+                    Undo
+                  </Button>
+                ) : undefined
+              }
+            />
+          ))}
+        </div>
+      )}
+      <ErrorNote error={undo.error} />
+      {open && <DeliveryChangeModal upcoming={d.upcoming} onClose={() => setOpen(false)} />}
+    </Panel>
+  )
+}
+
+function DeliveryChangeModal({ upcoming, onClose }: { upcoming: { date: string; orders: number; note: string | null }[]; onClose: () => void }) {
+  const [kind, setKind] = useState<'move' | 'cancel' | 'add'>('move')
+  const [from, setFrom] = useState(upcoming[0]?.date ?? '')
+  const [to, setTo] = useState('')
+  const [note, setNote] = useState('')
+  const save = useAction(() => api<{ text: string; ordersMoved: number }>('/orders/deliveries', { body: { fromDate: kind === 'add' ? null : from, toDate: kind === 'cancel' ? null : to, note } }))
+  const picked = upcoming.find((x) => x.date === from)
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Change a delivery day"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={save.isPending}
+            disabled={(kind !== 'add' && !from) || (kind !== 'cancel' && !to)}
+            onClick={() => save.mutate(undefined, { onSuccess: (r) => (toast(r.ordersMoved ? `Saved. ${r.ordersMoved} order${r.ordersMoved === 1 ? '' : 's'} moved; shops were told.` : 'Saved. Shops were told.'), onClose()) })}
+          >
+            Save and tell shops
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <Segmented
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'move', label: 'Move a day' },
+            { value: 'cancel', label: 'Cancel a day' },
+            { value: 'add', label: 'Add a day' },
+          ]}
+        />
+        {kind !== 'add' && (
+          <Field label="Delivery day" hint={picked?.orders ? `${picked.orders} shop${picked.orders === 1 ? ' has' : 's have'} ordered for it.${kind === 'cancel' ? ' Move it instead, so their orders go with it.' : ' Their orders move with it.'}` : undefined}>
+            <Select value={from} onChange={(e) => setFrom(e.target.value)}>
+              {upcoming.map((x) => (
+                <option key={x.date} value={x.date}>
+                  {fmtDate(x.date, true)}
+                  {x.note ? ` · ${x.note}` : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {kind !== 'cancel' && (
+          <Field label={kind === 'move' ? 'Deliver instead on' : 'Extra delivery on'} hint="Orders are due by noon the day before (Saturday for a Monday).">
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+        )}
+        <Field label="Note for shops (optional)">
+          <Input value={note} maxLength={200} placeholder="e.g. Christmas Day" onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <ErrorNote error={save.error} />
+      </div>
+    </Modal>
   )
 }

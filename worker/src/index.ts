@@ -18,7 +18,7 @@ import { scheduleDeadlineJob } from './lib/deadlines'
 import { touchpointRoutes } from './routes/touchpoint'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
-import { orderRoutes } from './routes/orders'
+import { orderDeliveredJob, orderRoutes } from './routes/orders'
 import { adminTimeRoutes } from './routes/adminTime'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
@@ -84,6 +84,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = makeDb(env)
-    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db)]))
+    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db), orderDeliveredJob(db)]))
   },
 } satisfies ExportedHandler<Env>

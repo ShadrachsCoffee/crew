@@ -131,6 +131,8 @@ export interface Person {
   wageCents: number | null
   hasPin: boolean
   active: boolean
+  canOrder: boolean | null // warehouse orders: the manager's switch (null = by role)
+  orders: boolean // can place warehouse orders
   nextReview?: string | null
   nextRaise?: string | null
   reviewDue?: 'overdue' | 'due' | null

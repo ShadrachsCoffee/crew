@@ -19,6 +19,8 @@ export const stores = sqliteTable('stores', {
   kind: text('kind', { enum: ['store', 'hq'] }).notNull().default('store'),
   // Shop layout (one or two drive-thru lanes, which other positions are used). Null = default. shared/shopLayout.ts
   layout: text('layout', { mode: 'json' }).$type<import('../../../shared/shopLayout').ShopLayout>(),
+  // The shop's own email (e.g. caraway@…): the warehouse's replies to a pick list go here (docs/orders.md).
+  email: text('email'),
 })
 
 export const users = sqliteTable(
@@ -40,6 +42,9 @@ export const users = sqliteTable(
     // The day they started at their current role and wage (hire, last raise or last promotion): raise checks count from it.
     gradeSince: text('grade_since'),
     pinHash: text('pin_hash'),
+    // Warehouse orders: null = by role (Store Managers and Assistant Managers can order); true/false = set by the
+    // store manager in Team (Dustin, Dec 15, 2026). Store Managers can always order.
+    canOrder: integer('can_order', { mode: 'boolean' }),
     // Name as Touchpoint writes it ("First Last"), when it differs from the Crew name. Used to match timecards.
     touchpointName: text('touchpoint_name'),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
@@ -425,7 +430,7 @@ export const storeAlerts = sqliteTable(
     storeId: integer('store_id')
       .notNull()
       .references(() => stores.id),
-    kind: text('kind', { enum: ['hours', 'closed', 'special', 'promo', 'removed'] }).notNull(),
+    kind: text('kind', { enum: ['hours', 'closed', 'special', 'promo', 'removed', 'delivery'] }).notNull(),
     text: text('text').notNull(),
     relatedDate: text('related_date'),
     createdBy: integer('created_by').references(() => users.id),
@@ -678,6 +683,9 @@ export const orders = sqliteTable(
     late: integer('late', { mode: 'boolean' }),
     emailTo: text('email_to'),
     emailStatus: text('email_status', { enum: ['sent', 'not_configured', 'failed'] }),
+    // Why the last pick-list email failed, and when the last one went (Warehouse page: resend).
+    emailError: text('email_error'),
+    emailSentAt: integer('email_sent_at'),
     deliveredBy: integer('delivered_by').references(() => users.id),
     deliveredAt: integer('delivered_at'),
     changedAt: integer('changed_at'), // last change after sending (allowed until the deadline)
@@ -700,4 +708,23 @@ export const orderItems = sqliteTable(
     costCents: integer('cost_cents'),
   },
   (t) => [index('order_items_order_idx').on(t.orderId)],
+)
+
+/**
+ * Warehouse delivery days moved, cancelled or added by an Admin (docs/orders.md). fromDate = a regular delivery day
+ * that no longer happens (null when a day is added); toDate = the day it happens instead (null when cancelled).
+ */
+export const deliveryChanges = sqliteTable(
+  'delivery_changes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fromDate: text('from_date'),
+    toDate: text('to_date'),
+    note: text('note'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('delivery_changes_from').on(t.fromDate), index('delivery_changes_to').on(t.toDate)],
 )

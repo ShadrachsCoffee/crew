@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { zonedToUtc } from '../shared/dates'
-import { DEFAULT_ORDER_SETTINGS as S, describeChange, deliveryOptions, orderChanges, splitEmails, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail } from '../shared/orders'
+import { pickListPdf } from '../worker/src/lib/pickListPdf'
+import { DEFAULT_ORDER_SETTINGS as S, canPlaceOrders, deliveryAdjust, deliveryDatesBetween, describeDeliveryChange, describeChange, deliveryOptions, fmtDeadline, orderChanges, splitEmails, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail } from '../shared/orders'
 
 const TZ = 'America/Chicago'
 const at = (date: string, h: number, m = 0) => zonedToUtc(date, h * 60 + m, TZ)
@@ -89,5 +90,39 @@ describe('changing a sent order', () => {
     expect(m.subject).toBe('Updated pick list: Hilltop for Fri, Dec 18')
     expect(m.body).toContain('changed by Sam Lee')
     expect(m.body).toContain('CHANGES\n  Colombian (bag): 4 → 6')
+  })
+})
+
+describe('delivery-day changes and who can order (Dustin, Dec 15, 2026)', () => {
+  const s = orderSettings({})
+  it('moves, cancels and adds delivery days', () => {
+    const adj = deliveryAdjust([
+      { fromDate: '2026-12-25', toDate: '2026-12-24', note: 'Christmas' },
+      { fromDate: '2027-01-01', toDate: null, note: null },
+      { fromDate: null, toDate: '2026-12-30', note: 'Extra for New Year' },
+    ])
+    expect(deliveryDatesBetween('2026-12-21', '2027-01-02', s, adj)).toEqual(['2026-12-22', '2026-12-24', '2026-12-29', '2026-12-30'])
+    expect(adj.notes.get('2026-12-24')).toBe('Moved from Fri, Dec 25: Christmas')
+    expect(adj.notes.get('2026-12-30')).toBe('Extra delivery: Extra for New Year')
+  })
+  it('a Monday delivery is due Saturday (no Sundays)', () => {
+    expect(fmtDeadline(orderDeadline('2026-12-21', s, TZ), TZ)).toBe('Sat, Dec 19 12:00 PM')
+    expect(fmtDeadline(orderDeadline('2026-12-24', s, TZ), TZ)).toBe('Wed, Dec 23 12:00 PM')
+  })
+  it('describes a change for shops', () => {
+    expect(describeDeliveryChange({ fromDate: '2026-12-25', toDate: '2026-12-24', note: 'Christmas' }, s, TZ)).toBe('Warehouse delivery moved from Fri, Dec 25 to Thu, Dec 24 (order by Wed, Dec 23 12:00 PM). Christmas')
+    expect(describeDeliveryChange({ fromDate: '2027-01-01', toDate: null, note: null }, s, TZ)).toBe('No warehouse delivery on Fri, Jan 1.')
+  })
+  it('store managers always order; others by the switch, else assistant managers', () => {
+    expect(canPlaceOrders({ access: 'manager', role: 'manager', canOrder: false })).toBe(true)
+    expect(canPlaceOrders({ access: 'crew', role: 'assistant_manager', canOrder: null })).toBe(true)
+    expect(canPlaceOrders({ access: 'crew', role: 'assistant_manager', canOrder: false })).toBe(false)
+    expect(canPlaceOrders({ access: 'crew', role: 'shift_leader', canOrder: null })).toBe(false)
+    expect(canPlaceOrders({ access: 'crew', role: 'shift_leader', canOrder: true })).toBe(true)
+    expect(canPlaceOrders({ access: 'regional', role: null, canOrder: true })).toBe(false)
+  })
+  it('builds a printable pick list PDF', async () => {
+    const bytes = await pickListPdf({ orderId: 1, storeName: 'Caraway Road', deliveryDate: '2026-12-22', sentBy: 'Ethan M', sentAt: Date.UTC(2026, 11, 21, 15), late: true, deadlineAt: Date.UTC(2026, 11, 21, 18), note: 'Peppermint → please', lines: [{ name: 'Colombian', unit: '14 oz bag', category: '14 oz bags', quantity: 6 }] }, TZ)
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
   })
 })
