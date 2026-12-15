@@ -1,16 +1,15 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { fmtDate, fmtMoney, fmtTimeIn, utcToZoned } from '../../../shared/dates'
-import { describeChange, fmtDeadline, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption } from '../../../shared/orders'
+import { describeChange, fmtDeadline, fmtLateBy, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption } from '../../../shared/orders'
 import { useApp } from '../App'
 import { api, useAction, useApi } from '../lib/api'
-import { Button, Checkbox, cx, Empty, ErrorNote, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Textarea, toast } from '../ui/kit'
+import { Button, Checkbox, cx, Empty, ErrorNote, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Stat, Textarea, toast } from '../ui/kit'
 
 /** Warehouse orders (docs/orders.md): Place order, Products (admins), Order report (regionals and admins), Transfers (next). */
 
 interface Line {
   productId: number
   quantity: number
-  shippedQuantity?: number | null // the warehouse sent fewer (short)
   name: string
   unit: string
   category: string | null
@@ -30,6 +29,9 @@ interface OrderOut {
   changedAt: number | null
   changedBy: string | null
   changeable: boolean // sent, and its deadline hasn't passed
+  warehouseChangedAt: number | null
+  warehouseChangedBy: string | null
+  warehouseChanges: { name: string; unit: string; from: number; to: number }[]
   items: Line[]
 }
 interface OrderPage {
@@ -336,7 +338,7 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                   {fmtDate(o.deliveryDate, true)}
                   {o.late && <Pill status="accent">Late</Pill>}
                   {o.status === 'delivered' ? <Pill status="success">Delivered</Pill> : <Pill status="info">Sent</Pill>}
-                  {o.items.some((i) => i.shippedQuantity != null) && <Pill status="pending">Short</Pill>}
+                  {o.warehouseChanges.length > 0 && <Pill status="pending">Changed by warehouse</Pill>}
                 </span>
               }
               meta={`${o.items.length} item${o.items.length === 1 ? '' : 's'} · ${o.sentBy} · ${when(o.sentAt!, d.store.timezone)}${o.changedAt ? ` · changed ${when(o.changedAt, d.store.timezone)}` : ''}`}
@@ -354,9 +356,9 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                   {o.items.map((i) => (
                     <div key={i.productId}>
                       {i.quantity} × {i.name} <span className="text-faint">({i.unit})</span>
-                      {i.shippedQuantity != null && <span className="text-accent"> · warehouse sent {i.shippedQuantity}</span>}
                     </div>
                   ))}
+                  {o.warehouseChanges.length > 0 && <div className="text-accent">The warehouse changed: {o.warehouseChanges.map(describeChange).join('; ')}</div>}
                   {o.note && <div className="text-muted">Note: {o.note}</div>}
                   {o.emailStatus !== 'sent' && <div className="text-faint">{o.emailStatus === 'failed' ? 'The email failed to send.' : 'No email sent (not set up yet).'}</div>}
                   {o.status === 'sent' ? (
@@ -539,19 +541,28 @@ interface ReportRow {
   late: number
   none: number
   onTimeRate: number | null
+  avgMinutesLate: number | null
   lastSentAt: number | null
-  lateOrders: { id: number; deliveryDate: string; sentAt: number; deadlineAt: number }[]
+  orders: number
+  changedByShop: number
+  changedByWarehouse: number
+  recent: { id: number; deliveryDate: string; status: string; sentAt: number; sentBy: string; deadlineAt: number; late: boolean; items: number; changedAt: number | null; warehouseChanges: { name: string; unit: string; from: number; to: number }[] }[]
 }
 
 export function OrderReportPage() {
   const [weeks, setWeeks] = useState(8)
   const q = useApi<{ weeks: number; from: string; rows: ReportRow[] }>(`/orders/report?weeks=${weeks}`)
   const [open, setOpen] = useState<number | null>(null)
+  const rows = q.data?.rows ?? []
+  const total = rows.reduce((a, r) => ({ onTime: a.onTime + r.onTime, late: a.late + r.late, none: a.none + r.none }), { onTime: 0, late: 0, none: 0 })
+  const worst = rows.filter((r) => r.late > 0).slice(0, 3)
+  const lateRows = rows.filter((r) => r.avgMinutesLate != null)
+  const avgLate = lateRows.length ? lateRows.reduce((a, r) => a + r.avgMinutesLate! * r.late, 0) / lateRows.reduce((a, r) => a + r.late, 0) : null
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="Order report"
-        subtitle="Who orders on time: Monday 12 PM for Tuesday, Thursday 12 PM for Friday"
+        subtitle="Warehouse orders: Monday 12 PM for Tuesday, Thursday 12 PM for Friday"
         actions={
           <Select aria-label="Period" className="w-36" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
             {[4, 8, 13].map((w) => (
@@ -564,57 +575,82 @@ export function OrderReportPage() {
       />
       {!q.data ? (
         <Loading />
-      ) : !q.data.rows.length ? (
+      ) : !rows.length ? (
         <Empty title="No stores" icon="store" />
       ) : (
-        <Panel pad={false}>
-          <table className="w-full text-[13px]">
-            <thead>
-              <tr className="border-b border-line text-left text-[11.5px] uppercase tracking-wide text-faint">
-                <th className="px-3 py-2 font-medium">Store</th>
-                <th className="px-2 py-2 text-right font-medium">On time</th>
-                <th className="px-2 py-2 text-right font-medium">Late</th>
-                <th className="px-2 py-2 text-right font-medium">No order</th>
-                <th className="px-2 py-2 text-right font-medium">On-time rate</th>
-                <th className="hidden px-3 py-2 font-medium sm:table-cell">Last order</th>
-              </tr>
-            </thead>
-            <tbody>
-              {q.data.rows.map((r) => (
-                <Fragment key={r.storeId}>
-                  <tr className={cx('border-b border-line last:border-b-0', r.lateOrders.length > 0 && 'cursor-pointer hover:bg-hover')} onClick={() => r.lateOrders.length && setOpen(open === r.storeId ? null : r.storeId)}>
-                    <td className="px-3 py-2.5 font-medium">
-                      <span className="inline-flex items-center gap-1">
-                        {r.lateOrders.length > 0 && <Icon name={open === r.storeId ? 'chevronDown' : 'chevronRight'} className="h-3.5 w-3.5 text-faint" />}
-                        {r.store}
-                      </span>
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums">{r.onTime}</td>
-                    <td className={cx('px-2 py-2.5 text-right tabular-nums', r.late > 0 && 'text-accent')}>{r.late}</td>
-                    <td className="px-2 py-2.5 text-right tabular-nums text-muted">{r.none}</td>
-                    <td className="px-2 py-2.5 text-right">
-                      {r.onTimeRate == null ? <span className="text-faint">No orders</span> : <Pill status={r.onTimeRate >= 0.9 ? 'success' : r.onTimeRate >= 0.75 ? 'pending' : 'accent'}>{Math.round(r.onTimeRate * 100)}%</Pill>}
-                    </td>
-                    <td className="hidden px-3 py-2.5 text-muted sm:table-cell">{r.lastSentAt ? when(r.lastSentAt, r.timezone) : '–'}</td>
+        <>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="On time" value={total.onTime + total.late ? `${Math.round((total.onTime / (total.onTime + total.late)) * 100)}%` : '–'} />
+            <Stat label="Late orders" value={String(total.late)} />
+            <Stat label="Deliveries with no order" value={String(total.none)} />
+            <Stat label="Late by, on average" value={avgLate != null ? fmtLateBy(avgLate) : '–'} sub={worst.length ? `Most late: ${worst.map((r) => r.store).join(', ')}` : undefined} />
+          </div>
+          <Panel pad={false}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="border-b border-line text-left text-[11.5px] uppercase tracking-wide text-faint">
+                    <th className="px-3 py-2 font-medium">Store</th>
+                    <th className="px-2 py-2 text-right font-medium">On time</th>
+                    <th className="px-2 py-2 text-right font-medium">Late</th>
+                    <th className="whitespace-nowrap px-2 py-2 text-right font-medium">Late by</th>
+                    <th className="px-2 py-2 text-right font-medium">No order</th>
+                    <th className="px-2 py-2 text-right font-medium">On-time rate</th>
+                    <th className="hidden px-2 py-2 text-right font-medium xl:table-cell">Changed by shop</th>
+                    <th className="hidden px-2 py-2 text-right font-medium xl:table-cell">Changed by warehouse</th>
+                    <th className="hidden px-3 py-2 font-medium xl:table-cell">Last order</th>
                   </tr>
-                  {open === r.storeId && (
-                    <tr className="border-b border-line bg-sunken">
-                      <td colSpan={6} className="px-3 py-2 text-[12.5px] text-muted">
-                        {r.lateOrders.map((o) => (
-                          <div key={o.id}>
-                            Late for {fmtDate(o.deliveryDate, true)}: sent {when(o.sentAt, r.timezone)}, deadline {when(o.deadlineAt, r.timezone)}
-                          </div>
-                        ))}
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </Panel>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <Fragment key={r.storeId}>
+                      <tr className={cx('border-b border-line last:border-b-0', r.recent.length > 0 && 'cursor-pointer hover:bg-hover')} onClick={() => r.recent.length && setOpen(open === r.storeId ? null : r.storeId)}>
+                        <td className="px-3 py-2.5 font-medium">
+                          <span className="inline-flex items-center gap-1">
+                            {r.recent.length > 0 && <Icon name={open === r.storeId ? 'chevronDown' : 'chevronRight'} className="h-3.5 w-3.5 text-faint" />}
+                            {r.store}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{r.onTime}</td>
+                        <td className={cx('px-2 py-2.5 text-right tabular-nums', r.late > 0 && 'text-accent')}>{r.late}</td>
+                        <td className="whitespace-nowrap px-2 py-2.5 text-right text-muted">{r.avgMinutesLate != null ? fmtLateBy(r.avgMinutesLate) : '–'}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums text-muted">{r.none}</td>
+                        <td className="px-2 py-2.5 text-right">
+                          {r.onTimeRate == null ? <span className="text-faint">No orders</span> : <Pill status={r.onTimeRate >= 0.9 ? 'success' : r.onTimeRate >= 0.75 ? 'pending' : 'accent'}>{Math.round(r.onTimeRate * 100)}%</Pill>}
+                        </td>
+                        <td className="hidden px-2 py-2.5 text-right tabular-nums text-muted xl:table-cell">{r.changedByShop}</td>
+                        <td className="hidden px-2 py-2.5 text-right tabular-nums text-muted xl:table-cell">{r.changedByWarehouse}</td>
+                        <td className="hidden whitespace-nowrap px-3 py-2.5 text-muted xl:table-cell">{r.lastSentAt ? when(r.lastSentAt, r.timezone) : '–'}</td>
+                      </tr>
+                      {open === r.storeId && (
+                        <tr className="border-b border-line bg-sunken">
+                          <td colSpan={9} className="px-3 py-2">
+                            <div className="mb-1 text-[11.5px] uppercase tracking-wide text-faint">Recent orders</div>
+                            <div className="flex flex-col gap-1 text-[12.5px]">
+                              {r.recent.map((o) => (
+                                <div key={o.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="w-24 font-medium">{fmtDate(o.deliveryDate, true)}</span>
+                                  {o.late ? <Pill status="accent">Late by {fmtLateBy((o.sentAt - o.deadlineAt) / 60_000)}</Pill> : <Pill status="success">On time</Pill>}
+                                  <span className="text-muted">
+                                    sent {when(o.sentAt, r.timezone)} by {o.sentBy} · {o.items} item{o.items === 1 ? '' : 's'}
+                                    {o.changedAt ? ' · changed by shop' : ''}
+                                  </span>
+                                  {o.warehouseChanges.length > 0 && <span className="text-muted">· warehouse: {o.warehouseChanges.map(describeChange).join('; ')}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+        </>
       )}
-      <p className="mt-2 text-[12px] text-faint">Each delivery counts once, by the first order sent for it. "No order" means nothing was sent for that delivery; shops don't always need one. Late orders are still delivered.</p>
+      <p className="mt-2 text-[12px] text-faint">Each delivery counts once, by the first order sent for it. "No order" means nothing was sent for that delivery; shops don't always need one. Late orders are still delivered. Click a store for its recent orders.</p>
     </div>
   )
 }
@@ -633,7 +669,7 @@ export function TransfersPage() {
 }
 
 // ---------------------------------------------------------------------------
-// Warehouse (Admins): every shop's order for one delivery, the pick list, and short items
+// Warehouse (Admins): every shop's order for one delivery, the pick list, and changing items on an order
 // ---------------------------------------------------------------------------
 
 interface WarehouseOrder extends OrderOut {
@@ -643,7 +679,7 @@ interface WarehouseOrder extends OrderOut {
 
 export function WarehousePage() {
   const [date, setDate] = useState<string | null>(null)
-  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[] }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
+  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[]; products: OrderPage['products'] }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
   const tz = 'America/Chicago'
   if (!q.data) return <Loading />
   const d = q.data
@@ -694,7 +730,7 @@ export function WarehousePage() {
           </Panel>
           <div className="flex flex-col gap-3">
             {d.orders.map((o) => (
-              <WarehouseOrderPanel key={o.id} o={o} tz={tz} />
+              <WarehouseOrderPanel key={o.id} o={o} tz={tz} products={d.products} />
             ))}
           </div>
         </div>
@@ -703,61 +739,101 @@ export function WarehousePage() {
   )
 }
 
-function WarehouseOrderPanel({ o, tz }: { o: WarehouseOrder; tz: string }) {
-  const shipped = useAction((v: { productId: number; shipped: number | null }) => api(`/orders/${o.id}/shipped`, { method: 'PUT', body: v }))
+function WarehouseOrderPanel({ o, tz, products }: { o: WarehouseOrder; tz: string; products: OrderPage['products'] }) {
+  const [editing, setEditing] = useState(false)
+  const [qty, setQty] = useState<Record<number, number>>({})
+  const [adding, setAdding] = useState('')
+  const save = useAction(() => api(`/orders/${o.id}/warehouse`, { method: 'PUT', body: { items: Object.entries(qty).map(([id, n]) => ({ productId: Number(id), quantity: n })) } }))
   const delivered = useAction(() => api(`/orders/${o.id}/delivered`, { method: 'POST' }))
+  const start = () => (setQty(Object.fromEntries(o.items.map((i) => [i.productId, i.quantity]))), setEditing(true))
+  const lineOf = (id: number) => o.items.find((i) => i.productId === id) ?? products.find((p) => p.id === id)
+  const ids = Object.keys(qty).map(Number)
   return (
     <Panel
       title={
         <span className="flex flex-wrap items-center gap-1.5">
           {o.store}
           {o.late && <Pill status="accent">Late</Pill>}
-          {o.changedAt && <Pill status="info">Changed</Pill>}
+          {o.changedAt && <Pill status="info">Changed by shop</Pill>}
+          {o.warehouseChangedAt && <Pill status="pending">Changed by warehouse</Pill>}
           {o.status === 'delivered' && <Pill status="success">Delivered</Pill>}
         </span>
       }
       actions={
-        o.status === 'sent' ? (
-          <Button size="sm" loading={delivered.isPending} onClick={() => delivered.mutate(undefined, { onSuccess: () => toast(`${o.store} marked delivered.`) })}>
-            Mark delivered
-          </Button>
-        ) : undefined
+        editing ? undefined : (
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="ghost" onClick={start}>
+              Change items
+            </Button>
+            {o.status === 'sent' && (
+              <Button size="sm" loading={delivered.isPending} onClick={() => delivered.mutate(undefined, { onSuccess: () => toast(`${o.store} marked delivered.`) })}>
+                Mark delivered
+              </Button>
+            )}
+          </div>
+        )
       }
     >
       <div className="mb-2 text-[12.5px] text-muted">
         Sent by {o.sentBy} · {when(o.sentAt!, tz)}
         {o.changedAt && ` · changed by ${o.changedBy} · ${when(o.changedAt, tz)}`}
+        {o.warehouseChangedAt && ` · warehouse change by ${o.warehouseChangedBy} · ${when(o.warehouseChangedAt, tz)}`}
       </div>
-      <div className="flex flex-col">
-        <div className="flex gap-2 pb-1 text-[11.5px] uppercase tracking-wide text-faint">
-          <span className="flex-1">Item</span>
-          <span className="w-14 text-right">Ordered</span>
-          <span className="w-16 text-right">Sent</span>
+      {!editing ? (
+        <div className="flex flex-col">
+          {o.items.map((i) => (
+            <div key={i.productId} className="flex items-baseline gap-2 border-b border-line py-1 text-[13px] last:border-b-0">
+              <span className="w-8 text-right font-medium tabular-nums">{i.quantity}</span>
+              <span className="min-w-0 flex-1">
+                {i.name} <span className="text-faint">· {i.unit}</span>
+              </span>
+            </div>
+          ))}
         </div>
-        {o.items.map((i) => (
-          <div key={i.productId} className="flex items-center gap-2 border-b border-line py-1 text-[13px] last:border-b-0">
-            <span className="min-w-0 flex-1">
-              {i.name} <span className="text-faint">· {i.unit}</span>
-            </span>
-            <span className="w-14 text-right tabular-nums">{i.quantity}</span>
-            <Input
-              aria-label={`${i.name} sent`}
-              inputMode="numeric"
-              className={cx('h-7 w-16 text-right tabular-nums', i.shippedQuantity != null && 'text-accent')}
-              defaultValue={i.shippedQuantity ?? ''}
-              placeholder={String(i.quantity)}
-              onBlur={(e) => {
-                const v = e.target.value.trim()
-                const n = v === '' ? null : Number(v.replace(/\D/g, ''))
-                if (n !== (i.shippedQuantity ?? null)) shipped.mutate({ productId: i.productId, shipped: n }, { onSuccess: () => toast(n == null || n === i.quantity ? 'Back to as ordered.' : `Marked short: sent ${n} of ${i.quantity}.`) })
-              }}
-            />
+      ) : (
+        <div className="flex flex-col gap-2">
+          {ids.map((id) => {
+            const l = lineOf(id)
+            return (
+              <div key={id} className="flex items-center gap-2 text-[13px]">
+                <Input aria-label={`${l?.name} quantity`} inputMode="numeric" className="h-7 w-16 text-right tabular-nums" value={String(qty[id] ?? 0)} onChange={(e) => setQty({ ...qty, [id]: Math.min(MAX_ORDER_QTY, Number(e.target.value.replace(/\D/g, '')) || 0) })} />
+                <span className={cx('min-w-0 flex-1', !qty[id] && 'text-faint line-through')}>
+                  {l?.name} <span className="text-faint">· {l?.unit}</span>
+                </span>
+              </div>
+            )
+          })}
+          <div className="flex items-center gap-2">
+            <Select aria-label="Add a product" className="h-8 flex-1" value={adding} onChange={(e) => setAdding(e.target.value)}>
+              <option value="">Add a product…</option>
+              {products
+                .filter((p) => !ids.includes(p.id))
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.unit})
+                  </option>
+                ))}
+            </Select>
+            <Button size="sm" disabled={!adding} onClick={() => (setQty({ ...qty, [Number(adding)]: 1 }), setAdding(''))}>
+              Add
+            </Button>
           </div>
-        ))}
-      </div>
+          <p className="text-[11.5px] text-faint">Set a quantity to 0 to take it off. The shop sees what you changed on its order; no email goes out.</p>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" loading={save.isPending} disabled={!Object.values(qty).some((n) => n > 0)} onClick={() => save.mutate(undefined, { onSuccess: () => (setEditing(false), toast(`${o.store}'s order changed.`)) })}>
+              Save changes
+            </Button>
+          </div>
+        </div>
+      )}
+      {o.warehouseChanges.length > 0 && !editing && (
+        <div className="mt-2 text-[12.5px] text-muted">Warehouse changes: {o.warehouseChanges.map(describeChange).join('; ')}</div>
+      )}
       {o.note && <div className="mt-2 text-[12.5px] text-muted">Note: {o.note}</div>}
-      <p className="mt-2 text-[11.5px] text-faint">Leave Sent empty when it all went. Type a smaller number when the warehouse is short; the shop sees it on its order.</p>
-      <ErrorNote error={shipped.error ?? delivered.error} />
+      <ErrorNote error={save.error ?? delivered.error} />
     </Panel>
   )
 }

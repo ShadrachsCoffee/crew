@@ -18,7 +18,9 @@
 - **Warehouse email:** up to 5 addresses (order@ and Dustin), entered with commas.
 - **No "other item" line:** odd requests go in the order's note (Dustin, Dec 15, 2026).
 - **No pickup option:** local shops always get delivery (Dustin, Dec 15, 2026).
-- **Warehouse page (Admins):** Orders → Warehouse. Pick a delivery day: every shop's order for it, a pick list totaled across shops, which shops haven't ordered, Changed and Late tags, and a **Sent** number per line when the warehouse is short (the shop sees "warehouse sent N" and a Short tag). Admins can mark orders delivered there.
+- **Who does what** (Dustin, Dec 15, 2026): only a shop's **Store Manager and Assistant Managers** place its orders. **Regional Managers** don't order; they get the **Order report** (their stores). **Admins** (the warehouse) don't place orders; they get the **Warehouse** page and can **change the items on any order** at any time (no email; the shop sees "The warehouse changed: …", and changes add up so it shows the original quantity → what's coming). This replaces the earlier "Sent / short" column.
+- **The order email is the pick list** (Dustin, Dec 15, 2026): sent to dustin@ and order@ (entered once under Orders → Products → Warehouse email; addresses aren't kept in the code). One line per item with a box to tick, grouped by section, the shop's note, and LATE when it's past the deadline. A change before the deadline sends an "Updated pick list" with the changes first.
+- **Order report** (Regional Managers: their stores; Admins: all): on time, late, how late on average, no order, on-time rate, orders changed by the shop and by the warehouse, last order; click a shop for its last 10 orders (late by how long, who sent it, items, changes). Totals across the shops at the top.
 - **Still to come:** costs per product, then transfers between shops.
 - Code: `shared/orders.ts` (deadlines, stats, email), `worker/src/routes/orders.ts`, `web/src/pages/Orders.tsx`, migration `0016_orders`.
 
@@ -36,8 +38,8 @@ Costs come later: Dustin will add a cost per item, and then orders and transfers
 | Who | Can |
 |---|---|
 | Store Manager, Assistant Manager | Their store: build and send orders, record transfers out, confirm transfers in |
-| Regional Manager | Their stores: see everything, and do anything a store manager can |
-| Admin | Everything, plus the product list and the order email |
+| Regional Manager | Their stores: the Order report (no ordering; decided Dec 15, 2026) |
+| Admin | The Warehouse page (every order, change items), the product list and the order email (no ordering) |
 | Crew (including Shift Leaders) | Nothing |
 
 Assistant Managers have Crew access everywhere else (CLAUDE.md open question 8). This would be their first manager-level permission, so it should be a separate permission check, not a change to their access level.

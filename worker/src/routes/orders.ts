@@ -9,25 +9,27 @@ import { canOverseeStore } from '../../../shared/rules'
 import { deliveryDatesBetween, deliveryOptions, isDeliveryDay, MAX_ORDER_QTY, ORDER_NOTE_MAX, orderChanges, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail, type OrderSettings } from '../../../shared/orders'
 
 /**
- * Warehouse orders (docs/orders.md). Store Managers and Assistant Managers order for their store; Regional Managers
- * (their stores) and Admins can order for any of theirs and see the on-time report. Admins keep the product list and
- * the warehouse email. Orders go straight to the warehouse (decided by Dustin, Dec 15, 2026).
+ * Warehouse orders (docs/orders.md). Only a shop's Store Manager and Assistant Managers place its orders. Regional
+ * Managers see the order report for their stores; Admins (the warehouse) keep the product list, see every order and
+ * can change the items on any order. Orders go straight to the warehouse (decided by Dustin, Dec 15, 2026).
  */
 export const orderRoutes = new Hono<AppEnv>()
 
 const TZ = 'America/Chicago'
 type Order = typeof schema.orders.$inferSelect
 
-/** Stores this person can order for. Assistant Managers are Crew access, so their store is added here only. */
+/**
+ * Stores this person can order for: only the Store Manager's or Assistant Manager's own shop (Dustin, Dec 15, 2026).
+ * Regional Managers and Admins don't place orders. Assistant Managers are Crew access, so their role is checked here.
+ */
 export async function orderStoreIds(db: DB, user: CurrentUser): Promise<number[]> {
+  if (!user.storeId || (user.access !== 'manager' && user.access !== 'crew')) return []
   const off = (await loadOrderSettings(db)).storeIdsOff
-  const stores = (await allStores(db)).filter((s) => s.kind === 'store' && !off.includes(s.id))
-  const ids = new Set((await myManagedStoreIds(db, user)).filter((id) => stores.some((s) => s.id === id)))
-  if (user.storeId && stores.some((s) => s.id === user.storeId)) {
-    const me = (await usersByIds(db, [user.id]))[0]
-    if (me?.active && me.role === 'assistant_manager') ids.add(user.storeId)
-  }
-  return [...ids]
+  const store = (await allStores(db)).find((s) => s.id === user.storeId && s.kind === 'store' && !off.includes(s.id))
+  if (!store) return []
+  if (user.access === 'manager') return (await myManagedStoreIds(db, user)).includes(store.id) ? [store.id] : []
+  const me = (await usersByIds(db, [user.id]))[0]
+  return me?.active && me.role === 'assistant_manager' ? [store.id] : []
 }
 
 async function requireOrderStore(db: DB, user: CurrentUser, storeId: number) {
@@ -55,7 +57,7 @@ async function withItems(db: DB, list: Order[]) {
   if (!list.length) return []
   const items = await db.select().from(schema.orderItems).where(inArray(schema.orderItems.orderId, list.map((o) => o.id)))
   const now = Date.now()
-  const people = new Map((await usersByIds(db, list.flatMap((o) => [o.createdBy, o.sentBy, o.deliveredBy, o.changedBy]).filter((x): x is number => x != null))).map((u) => [u.id, displayName(u)]))
+  const people = new Map((await usersByIds(db, list.flatMap((o) => [o.createdBy, o.sentBy, o.deliveredBy, o.changedBy, o.warehouseChangedBy]).filter((x): x is number => x != null))).map((u) => [u.id, displayName(u)]))
   return list.map((o) => ({
     id: o.id,
     storeId: o.storeId,
@@ -71,9 +73,12 @@ async function withItems(db: DB, list: Order[]) {
     emailStatus: o.emailStatus,
     changedAt: o.changedAt,
     changedBy: o.changedBy ? (people.get(o.changedBy) ?? '?') : null,
+    warehouseChangedAt: o.warehouseChangedAt,
+    warehouseChangedBy: o.warehouseChangedBy ? (people.get(o.warehouseChangedBy) ?? '?') : null,
+    warehouseChanges: o.warehouseChanges ?? [],
     // A sent order can be changed as often as needed until its deadline (Dustin, Dec 15, 2026).
     changeable: o.status === 'sent' && !o.late && o.deadlineAt != null && now <= o.deadlineAt,
-    items: items.filter((i) => i.orderId === o.id).map((i) => ({ productId: i.productId, quantity: i.quantity, shippedQuantity: i.shippedQuantity, name: i.name, unit: i.unit, category: i.category })),
+    items: items.filter((i) => i.orderId === o.id).map((i) => ({ productId: i.productId, quantity: i.quantity, name: i.name, unit: i.unit, category: i.category })),
   }))
 }
 
@@ -100,16 +105,17 @@ orderRoutes.get('/', async (c) => {
   })
 })
 
-/** Check the lines of an order against the active product list. */
-async function parseItems(db: DB, items: unknown) {
+/** Check the lines of an order against the active product list (`keep`: products allowed even if retired). */
+async function parseItems(db: DB, items: unknown, keep: number[] = []) {
   if (!Array.isArray(items)) fail(422, 'Add at least one item.')
   const wanted = new Map<number, number>()
   for (const it of items as { productId: number; quantity: number }[]) {
     if (!Number.isInteger(it?.productId) || !Number.isInteger(it?.quantity) || it.quantity < 0 || it.quantity > MAX_ORDER_QTY) fail(422, `Quantities must be whole numbers up to ${MAX_ORDER_QTY}.`)
     if (it.quantity > 0) wanted.set(it.productId, it.quantity)
   }
-  const products = wanted.size ? await db.select().from(schema.products).where(and(inArray(schema.products.id, [...wanted.keys()]), eq(schema.products.active, true))) : []
+  const products = (wanted.size ? await db.select().from(schema.products).where(inArray(schema.products.id, [...wanted.keys()])) : []).filter((p) => p.active || keep.includes(p.id))
   if (products.length !== wanted.size) fail(422, "Some items aren't on the product list anymore. Refresh and try again.")
+  products.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
   return { wanted, products }
 }
 
@@ -156,12 +162,12 @@ orderRoutes.post('/:id/send', async (c) => {
   const s = await loadOrderSettings(db)
   const now = Date.now()
   if (!(await storeDeliveries(db, store, s, now)).some((o) => o.date === order.deliveryDate)) fail(422, "That delivery day has passed or the store is closed. Pick another one.")
-  const items = await db.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, order.id))
+  const items = await db.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, order.id)).orderBy(asc(schema.orderItems.id))
   if (!items.length) fail(422, 'Add at least one item.')
   const deadlineAt = orderDeadline(order.deliveryDate, s, store.timezone)
   const late = now > deadlineAt
   const sentBy = displayName((await usersByIds(db, [user.id]))[0])
-  const mail = orderEmail({ storeName: store.name, deliveryDate: order.deliveryDate, sentBy, late, deadlineAt, note: order.note, lines: items, orderId: order.id }, store.timezone)
+  const mail = orderEmail({ storeName: store.name, deliveryDate: order.deliveryDate, sentBy, sentAt: now, late, deadlineAt, note: order.note, lines: items, orderId: order.id }, store.timezone)
   const result = s.emails.length ? await sendEmail(c.env, s.emails, mail.subject, mail.body) : { status: 'not_configured' as const }
   await db.update(schema.orders).set({ status: 'sent', sentBy: user.id, sentAt: now, deadlineAt, late, emailTo: s.emails.join(', ') || null, emailStatus: result.status }).where(eq(schema.orders.id, order.id))
   await audit(db, user, { action: 'send', entity: 'order', entityId: order.id, storeId: store.id, after: { deliveryDate: order.deliveryDate, late, items: items.length, email: result.status } })
@@ -190,7 +196,7 @@ orderRoutes.put('/:id{[0-9]+}', async (c) => {
   await db.update(schema.orders).set({ note, changedAt: now, changedBy: user.id, updatedAt: now }).where(eq(schema.orders.id, order.id))
   const s = await loadOrderSettings(db)
   const changedBy = displayName((await usersByIds(db, [user.id]))[0])
-  const mail = orderEmail({ storeName: store.name, deliveryDate: order.deliveryDate, sentBy: changedBy, late: false, deadlineAt: order.deadlineAt, note, lines: rows, orderId: order.id, changes, noteChanged }, store.timezone)
+  const mail = orderEmail({ storeName: store.name, deliveryDate: order.deliveryDate, sentBy: changedBy, sentAt: now, late: false, deadlineAt: order.deadlineAt, note, lines: rows, orderId: order.id, changes, noteChanged }, store.timezone)
   const result = s.emails.length ? await sendEmail(c.env, s.emails, mail.subject, mail.body) : { status: 'not_configured' as const }
   await db.update(schema.orders).set({ emailStatus: result.status }).where(eq(schema.orders.id, order.id))
   await audit(db, user, { action: 'change', entity: 'order', entityId: order.id, storeId: store.id, before: { note: order.note, items: before.map((i) => ({ productId: i.productId, quantity: i.quantity })) }, after: { note, items: rows.map((i) => ({ productId: i.productId, quantity: i.quantity })), email: result.status } })
@@ -201,7 +207,7 @@ orderRoutes.post('/:id/delivered', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const order = (await db.query.orders.findFirst({ where: eq(schema.orders.id, intParam(c.req.param('id'), 'order')) })) ?? fail(404, 'Order not found.')
-  await requireOrderStore(db, user, order.storeId)
+  if (user.access !== 'admin') await requireOrderStore(db, user, order.storeId)
   if (order.status !== 'sent') fail(422, order.status === 'delivered' ? 'Already marked delivered.' : 'Send the order first.')
   await db.update(schema.orders).set({ status: 'delivered', deliveredBy: user.id, deliveredAt: Date.now() }).where(eq(schema.orders.id, order.id))
   await audit(db, user, { action: 'delivered', entity: 'order', entityId: order.id, storeId: order.storeId })
@@ -290,12 +296,21 @@ orderRoutes.get('/report', async (c) => {
     ? await db.select().from(schema.orders).where(and(inArray(schema.orders.storeId, stores.map((x) => x.id)), inArray(schema.orders.status, ['sent', 'delivered']), gte(schema.orders.deliveryDate, from)))
     : []
   const closed = await Promise.all(stores.map((st) => closedDeliveryDays(db, st.id, from, todayIn(st.timezone), s)))
+  const people = new Map((await usersByIds(db, [...new Set(sent.map((o) => o.sentBy!).filter(Boolean))])).map((u) => [u.id, displayName(u)]))
+  const itemCount = new Map<number, number>()
+  for (let i = 0; i < sent.length; i += 90) {
+    const ids = sent.slice(i, i + 90).map((o) => o.id)
+    for (const r of await db.select({ orderId: schema.orderItems.orderId }).from(schema.orderItems).where(inArray(schema.orderItems.orderId, ids))) itemCount.set(r.orderId, (itemCount.get(r.orderId) ?? 0) + 1)
+  }
   const rows = stores
     .map((st, i) => {
       const mine = sent.filter((o) => o.storeId === st.id)
-      const stats = orderStats(pastDeliveries(from, now, st.timezone, s, closed[i]), mine.map((o) => ({ deliveryDate: o.deliveryDate, sentAt: o.sentAt!, late: !!o.late })))
-      const lateOrders = mine.filter((o) => o.late).sort((a, b) => b.sentAt! - a.sentAt!).slice(0, 5).map((o) => ({ id: o.id, deliveryDate: o.deliveryDate, sentAt: o.sentAt!, deadlineAt: o.deadlineAt! }))
-      return { storeId: st.id, store: st.name, timezone: st.timezone, ...stats, lateOrders }
+      const stats = orderStats(pastDeliveries(from, now, st.timezone, s, closed[i]), mine.map((o) => ({ deliveryDate: o.deliveryDate, sentAt: o.sentAt!, late: !!o.late, deadlineAt: o.deadlineAt })))
+      const recent = [...mine]
+        .sort((a, b) => b.deliveryDate.localeCompare(a.deliveryDate) || b.sentAt! - a.sentAt!)
+        .slice(0, 10)
+        .map((o) => ({ id: o.id, deliveryDate: o.deliveryDate, status: o.status, sentAt: o.sentAt!, sentBy: people.get(o.sentBy!) ?? '?', deadlineAt: o.deadlineAt!, late: !!o.late, items: itemCount.get(o.id) ?? 0, changedAt: o.changedAt, warehouseChanges: o.warehouseChanges ?? [] }))
+      return { storeId: st.id, store: st.name, timezone: st.timezone, ...stats, orders: mine.length, changedByShop: mine.filter((o) => o.changedAt).length, changedByWarehouse: mine.filter((o) => o.warehouseChangedAt).length, recent }
     })
     .sort((a, b) => (a.onTimeRate ?? 2) - (b.onTimeRate ?? 2) || a.store.localeCompare(b.store))
   return c.json({ weeks, from, rows, settings: { deliveryWeekdays: s.deliveryWeekdays, deadlineDaysBefore: s.deadlineDaysBefore, deadlineMinutes: s.deadlineMinutes } })
@@ -330,21 +345,38 @@ orderRoutes.get('/warehouse', async (c) => {
     orders,
     pickList: [...pick.values()].sort((a, b) => (sort.get(a.productId) ?? 0) - (sort.get(b.productId) ?? 0)),
     noOrder: stores.filter((x) => !orders.some((o) => o.storeId === x.id)).map((x) => x.name),
+    products: (await db.select().from(schema.products).where(eq(schema.products.active, true)).orderBy(asc(schema.products.sortOrder))).map((p) => ({ id: p.id, name: p.name, unit: p.unit, category: p.category })),
   })
 })
 
-/** The warehouse sent fewer than ordered (short). shipped = null puts a line back to "as ordered". */
-orderRoutes.put('/:id/shipped', async (c) => {
+/**
+ * The warehouse (an Admin) changes the items on an order, any time after it's sent: out of something, a substitute,
+ * a quantity fix. No email (the warehouse made the change); the shop sees what changed on its order. Changes add up,
+ * so the shop always sees its original quantity → what's coming.
+ */
+orderRoutes.put('/:id{[0-9]+}/warehouse', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   requireAccess(user, 'admin')
   const order = (await db.query.orders.findFirst({ where: eq(schema.orders.id, intParam(c.req.param('id'), 'order')) })) ?? fail(404, 'Order not found.')
   if (order.status === 'draft') fail(422, 'That order hasn’t been sent.')
-  const b = await body<{ productId: number; shipped: number | null }>(c)
-  const line = (await db.select().from(schema.orderItems).where(and(eq(schema.orderItems.orderId, order.id), eq(schema.orderItems.productId, Number(b.productId)))))[0] ?? fail(404, 'That item isn’t on the order.')
-  const shipped = b.shipped == null || b.shipped === line.quantity ? null : b.shipped
-  if (shipped != null && (!Number.isInteger(shipped) || shipped < 0 || shipped > line.quantity)) fail(422, `Sent must be a whole number from 0 to ${line.quantity}.`)
-  await db.update(schema.orderItems).set({ shippedQuantity: shipped }).where(eq(schema.orderItems.id, line.id))
-  await audit(db, user, { action: 'shipped', entity: 'order', entityId: order.id, storeId: order.storeId, before: { productId: line.productId, shipped: line.shippedQuantity }, after: { productId: line.productId, shipped } })
-  return c.json({ ok: true })
+  const b = await body<{ items: { productId: number; quantity: number }[] }>(c)
+  const before = await db.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, order.id))
+  const { wanted, products } = await parseItems(db, b.items, before.map((i) => i.productId))
+  const after = products.map((p) => ({ productId: p.id, quantity: wanted.get(p.id)!, name: p.name, unit: p.unit, category: p.category }))
+  const changes = orderChanges(before, after)
+  if (!changes.length) fail(422, 'Nothing changed.')
+  // Add up with earlier warehouse changes: keep each line's first "from", drop lines back where they started.
+  const merged = new Map((order.warehouseChanges ?? []).map((x) => [`${x.name}|${x.unit}`, { ...x }]))
+  for (const ch of changes) {
+    const k = `${ch.name}|${ch.unit}`
+    const prev = merged.get(k)
+    merged.set(k, { ...ch, from: prev ? prev.from : ch.from })
+  }
+  const warehouseChanges = [...merged.values()].filter((x) => x.from !== x.to)
+  await replaceItems(db, order.id, wanted, products)
+  const now = Date.now()
+  await db.update(schema.orders).set({ warehouseChangedAt: now, warehouseChangedBy: user.id, warehouseChanges, updatedAt: now }).where(eq(schema.orders.id, order.id))
+  await audit(db, user, { action: 'warehouse_change', entity: 'order', entityId: order.id, storeId: order.storeId, before: before.map((i) => ({ productId: i.productId, quantity: i.quantity })), after: after.map((i) => ({ productId: i.productId, quantity: i.quantity })) })
+  return c.json({ ok: true, changes: changes.length })
 })

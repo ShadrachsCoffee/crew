@@ -69,9 +69,9 @@ describe('order settings and email', () => {
       { storeName: 'Caraway Road', deliveryDate: '2026-12-22', sentBy: 'Ethan Moore', late: true, deadlineAt: at('2026-12-21', 12), note: 'Extra lids please', orderId: 7, lines: [{ name: 'Whole milk', unit: 'gallon', category: 'Dairy', quantity: 6 }, { name: 'Hot lids', unit: 'sleeve', category: 'Cups & lids', quantity: 2 }] },
       TZ,
     )
-    expect(m.subject).toBe('Order: Caraway Road for Tue, Dec 22 (late)')
-    expect(m.body).toContain('Dairy\n  6 × Whole milk (gallon)')
-    expect(m.body).toContain('after the Mon, Dec 21 12:00 PM deadline')
+    expect(m.subject).toBe('Pick list: Caraway Road for Tue, Dec 22 (late)')
+    expect(m.body).toContain('DAIRY\n[ ] 6  Whole milk (gallon)')
+    expect(m.body).toContain('LATE: after the Mon, Dec 21 12:00 PM deadline')
     expect(m.body).toContain('Extra lids please')
   })
 })
@@ -86,8 +86,8 @@ describe('changing a sent order', () => {
 
   it('emails an updated order with the changes first', () => {
     const m = orderEmail({ storeName: 'Hilltop', deliveryDate: '2026-12-18', sentBy: 'Sam Lee', late: false, deadlineAt: at('2026-12-17', 12), note: null, orderId: 9, lines: [l(1, 6, 'Colombian')], changes: [{ name: 'Colombian', unit: 'bag', from: 4, to: 6 }] }, TZ)
-    expect(m.subject).toBe('Updated order: Hilltop for Fri, Dec 18')
-    expect(m.body).toContain('Changed by Sam Lee')
-    expect(m.body).toContain('Changes:\n  Colombian (bag): 4 → 6')
+    expect(m.subject).toBe('Updated pick list: Hilltop for Fri, Dec 18')
+    expect(m.body).toContain('changed by Sam Lee')
+    expect(m.body).toContain('CHANGES\n  Colombian (bag): 4 → 6')
   })
 })

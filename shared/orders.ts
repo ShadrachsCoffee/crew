@@ -77,21 +77,35 @@ export interface StoreOrderStats {
   late: number
   none: number // no order sent for that delivery
   onTimeRate: number | null // on time ÷ deliveries ordered for (null when none)
+  avgMinutesLate: number | null // how late the late ones were, on average
   lastSentAt: number | null
 }
 
 /** On time = sent by the deadline for its delivery. A delivery with several orders counts once, by its first order. */
-export function orderStats(deliveries: string[], sent: { deliveryDate: string; sentAt: number; late: boolean }[]): StoreOrderStats {
+export function orderStats(deliveries: string[], sent: { deliveryDate: string; sentAt: number; late: boolean; deadlineAt?: number | null }[]): StoreOrderStats {
   let onTime = 0
   let late = 0
   let none = 0
+  const lateBy: number[] = []
   for (const d of deliveries) {
     const first = sent.filter((o) => o.deliveryDate === d).sort((a, b) => a.sentAt - b.sentAt)[0]
     if (!first) none++
-    else if (first.late) late++
-    else onTime++
+    else if (first.late) {
+      late++
+      if (first.deadlineAt != null) lateBy.push((first.sentAt - first.deadlineAt) / 60_000)
+    } else onTime++
   }
-  return { deliveries: deliveries.length, onTime, late, none, onTimeRate: onTime + late ? onTime / (onTime + late) : null, lastSentAt: sent.length ? Math.max(...sent.map((o) => o.sentAt)) : null }
+  return { deliveries: deliveries.length, onTime, late, none, onTimeRate: onTime + late ? onTime / (onTime + late) : null, avgMinutesLate: lateBy.length ? Math.round(lateBy.reduce((a, b) => a + b, 0) / lateBy.length) : null, lastSentAt: sent.length ? Math.max(...sent.map((o) => o.sentAt)) : null }
+}
+
+/** "25 min", "2 h 10 min", "1 day 3 h". */
+export function fmtLateBy(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  if (m < 60) return `${m} min`
+  if (m < 24 * 60) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+  const d = Math.floor(m / 1440)
+  const h = Math.floor((m % 1440) / 60)
+  return `${d} day${d === 1 ? '' : 's'}${h ? ` ${h} h` : ''}`
 }
 
 export const fmtDeadline = (ms: number, tz: string) => `${fmtDate(utcToZoned(ms, tz).date, true)} ${fmtTimeIn(ms, tz)}`
@@ -128,19 +142,27 @@ export function orderChanges(before: (OrderLine & { productId: number })[], afte
 
 export const describeChange = (c: LineChange) => (c.from === 0 ? `Added ${c.to} × ${c.name} (${c.unit})` : c.to === 0 ? `Removed ${c.name} (${c.unit}, was ${c.from})` : `${c.name} (${c.unit}): ${c.from} → ${c.to}`)
 
-/** The email the warehouse gets. Plain text so it reads anywhere. With `changes`, it's an updated order. */
-export function orderEmail(o: { storeName: string; deliveryDate: string; sentBy: string; late: boolean; deadlineAt: number; note: string | null; lines: OrderLine[]; orderId: number; changes?: LineChange[]; noteChanged?: boolean }, tz: string) {
+/**
+ * The email the warehouse gets: the pick list it builds the order from (Dustin, Dec 15, 2026). Plain text, one line per
+ * item with a box to tick, grouped by section. With `changes`, it's an updated pick list with the changes first.
+ */
+export function orderEmail(o: { storeName: string; deliveryDate: string; sentBy: string; sentAt?: number; late: boolean; deadlineAt: number; note: string | null; lines: OrderLine[]; orderId: number; changes?: LineChange[]; noteChanged?: boolean }, tz: string) {
   const update = !!o.changes
-  const subject = `${update ? 'Updated order' : 'Order'}: ${o.storeName} for ${fmtDate(o.deliveryDate, true)}${o.late ? ' (late)' : ''}`
+  const subject = `${update ? 'Updated pick list' : 'Pick list'}: ${o.storeName} for ${fmtDate(o.deliveryDate, true)}${o.late ? ' (late)' : ''}`
   const byCat = new Map<string, OrderLine[]>()
   for (const l of o.lines) byCat.set(l.category ?? 'Other', [...(byCat.get(l.category ?? 'Other') ?? []), l])
+  const width = Math.max(...o.lines.map((l) => String(l.quantity).length), 1)
+  const units = o.lines.reduce((a, l) => a + l.quantity, 0)
   const body = [
-    `${o.storeName}: ${update ? 'updated ' : ''}order #${o.orderId} for delivery ${fmtDate(o.deliveryDate, true)}`,
-    `${update ? 'Changed' : 'Sent'} by ${o.sentBy}${o.late ? `, after the ${fmtDeadline(o.deadlineAt, tz)} deadline` : ''}`,
+    `${update ? 'UPDATED PICK LIST' : 'PICK LIST'} · ${o.storeName}`,
+    `Deliver: ${fmtDate(o.deliveryDate, true)}`,
+    `Order #${o.orderId} · ${update ? 'changed' : 'sent'} by ${o.sentBy}${o.sentAt ? `, ${fmtDeadline(o.sentAt, tz)}` : ''}`,
+    ...(o.late ? [`LATE: after the ${fmtDeadline(o.deadlineAt, tz)} deadline`] : []),
     '',
-    ...(update ? ['Changes:', ...o.changes!.map((c) => `  ${describeChange(c)}`), ...(o.noteChanged ? ['  Note changed'] : []), '', 'The whole order now:', ''] : []),
-    ...[...byCat.entries()].flatMap(([cat, lines]) => [cat, ...lines.map((l) => `  ${l.quantity} × ${l.name} (${l.unit})`), '']),
-    ...(o.note ? ['Note:', o.note, ''] : []),
+    ...(update ? ['CHANGES', ...o.changes!.map((c) => `  ${describeChange(c)}`), ...(o.noteChanged ? ['  Note changed'] : []), '', 'WHOLE ORDER NOW', ''] : []),
+    ...[...byCat.entries()].flatMap(([cat, lines]) => [cat.toUpperCase(), ...lines.map((l) => `[ ] ${String(l.quantity).padStart(width)}  ${l.name} (${l.unit})`), '']),
+    ...(o.note ? ['NOTE FROM THE SHOP', o.note, ''] : []),
+    `${o.lines.length} item${o.lines.length === 1 ? '' : 's'} · ${units} total`,
     'Sent from Crew.',
   ].join('\n')
   return { subject, body }
