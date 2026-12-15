@@ -607,14 +607,18 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
   const shops = stores.filter((s) => storeTeams.has(s.id) && s.name !== 'Conway')
   let transferId = 1
   let lineId = 1
+  // Older confirmed transfers were priced by an admin (Dustin); recent ones wait for a price, since products have no costs yet.
+  const pricer = people.find((p) => p.first === 'Dustin')!
+  const unitPrice = (k: number) => (list[k][2].includes('14 oz') ? 1250 : list[k][2].includes('lb') ? 4200 : 800)
   const transfer = (from: (typeof stores)[number], to: (typeof stores)[number], date: string, status: string, ks: number[], extra: Record<string, unknown> = {}) => {
+    const priced = status === 'confirmed' && date < addDays(today, -14)
     const by = storeTeams.get(from.id)![0]
     const createdAt = zonedToUtc(date, 15 * 60, TZ)
     const answered = status === 'sent' ? null : storeTeams.get(to.id)![0].id
-    insert('transfers', { id: transferId, from_store_id: from.id, to_store_id: to.id, status, transfer_date: date, note: null, created_by: by.id, created_at: createdAt, answered_by: answered, answered_at: answered ? createdAt + 20 * 3_600_000 : null, mismatch_note: null, resolved_by: null, resolved_at: null, resolve_note: null, cancelled_at: null, ...extra })
+    insert('transfers', { id: transferId, from_store_id: from.id, to_store_id: to.id, status, transfer_date: date, note: null, created_by: by.id, created_at: createdAt, answered_by: answered, answered_at: answered ? createdAt + 20 * 3_600_000 : null, mismatch_note: null, resolved_by: null, resolved_at: null, resolve_note: null, cancelled_at: null, priced_at: priced ? createdAt + 2 * 86_400_000 : null, priced_by: priced ? pricer.id : null, ...extra })
     ks.forEach((k, i) => {
       const [category, name, unit] = list[k]
-      insert('transfer_items', { id: lineId++, transfer_id: transferId, product_id: k + 1, quantity: 1 + ((transferId + i) % 4), received_quantity: status === 'mismatch' && i === 0 ? (transferId % 4) : status === 'mismatch' ? 1 + ((transferId + i) % 4) : null, name, unit, category, cost_cents: null })
+      insert('transfer_items', { id: lineId++, transfer_id: transferId, product_id: k + 1, quantity: 1 + ((transferId + i) % 4), received_quantity: status === 'mismatch' && i === 0 ? (transferId % 4) : status === 'mismatch' ? 1 + ((transferId + i) % 4) : null, name, unit, category, cost_cents: priced ? unitPrice(k) : null })
     })
     transferId++
   }

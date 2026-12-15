@@ -1,17 +1,19 @@
 import { Hono } from 'hono'
-import { and, desc, eq, gte, inArray, or } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { allStores, audit, body, displayName, fail, intParam, requireAccess, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
 import { addDays, isValidDate, todayIn } from '../../../shared/dates'
 import { canOverseeStore } from '../../../shared/rules'
 import { MAX_ORDER_QTY } from '../../../shared/orders'
-import { TRANSFER_CONFIRM_DAYS, TRANSFER_NOTE_MAX, transferStats, validTransferDate, type TransferStatus } from '../../../shared/transfers'
+import { MAX_UNIT_COST_CENTS, TRANSFER_CONFIRM_DAYS, TRANSFER_NOTE_MAX, transfersCsv, transferStats, transferValueCents, validTransferDate, type TransferStatus } from '../../../shared/transfers'
 import { loadOrderSettings, orderStoreIds, parseItems, requireOrderStore } from './orders'
 
 /**
  * Transfers between shops (docs/orders.md §3; built Dec 15, 2026). The people who place a shop's warehouse orders
  * record product they gave another local shop and confirm what came in. "Doesn't match" goes to the Regional Manager
- * (no text; regionals are never texted) and Admins, who sort it out with a note.
+ * (no text; regionals are never texted) and Admins, who sort it out with a note. A transfer with a product that has
+ * no cost waits for an Admin to price it and push it through; Regional Managers only see the values in reports
+ * (Dustin, Dec 15, 2026).
  */
 export const transferRoutes = new Hono<AppEnv>()
 
@@ -29,9 +31,11 @@ async function withLines(db: DB, list: Transfer[]) {
   const items: (typeof schema.transferItems.$inferSelect)[] = []
   for (let i = 0; i < list.length; i += 90) items.push(...(await db.select().from(schema.transferItems).where(inArray(schema.transferItems.transferId, list.slice(i, i + 90).map((t) => t.id)))))
   const stores = new Map((await allStores(db)).map((s) => [s.id, s.name]))
-  const people = new Map((await usersByIds(db, [...new Set(list.flatMap((t) => [t.createdBy, t.answeredBy, t.resolvedBy]).filter((x): x is number => x != null))])).map((u) => [u.id, displayName(u)]))
+  const people = new Map((await usersByIds(db, [...new Set(list.flatMap((t) => [t.createdBy, t.answeredBy, t.resolvedBy, t.pricedBy]).filter((x): x is number => x != null))])).map((u) => [u.id, displayName(u)]))
   const today = todayIn(TZ)
-  return list.map((t) => ({
+  return list.map((t) => {
+    const lines = items.filter((i) => i.transferId === t.id)
+    return {
     id: t.id,
     fromStoreId: t.fromStoreId,
     fromStore: stores.get(t.fromStoreId) ?? '?',
@@ -49,10 +53,12 @@ async function withLines(db: DB, list: Transfer[]) {
     resolvedAt: t.resolvedAt,
     resolveNote: t.resolveNote,
     overdue: t.status === 'sent' && t.transferDate < addDays(today, -TRANSFER_CONFIRM_DAYS),
-    items: items
-      .filter((i) => i.transferId === t.id)
-      .map((i) => ({ productId: i.productId, quantity: i.quantity, receivedQuantity: i.receivedQuantity, name: i.name, unit: i.unit, category: i.category, costCents: i.costCents })),
-  }))
+    pricedAt: t.pricedAt,
+    pricedBy: t.pricedAt ? (t.pricedBy ? (people.get(t.pricedBy) ?? '?') : 'product prices') : null,
+    valueCents: t.status === 'cancelled' ? null : transferValueCents(lines),
+    items: lines.map((i) => ({ productId: i.productId, quantity: i.quantity, receivedQuantity: i.receivedQuantity, name: i.name, unit: i.unit, category: i.category, costCents: i.costCents })),
+    }
+  })
 }
 
 async function getTransfer(db: DB, id: number) {
@@ -69,6 +75,12 @@ export async function transfersWaiting(db: DB, user: CurrentUser): Promise<numbe
 }
 
 /** "Doesn't match" transfers a Regional Manager or Admin still has to sort out (nav count). */
+/** Transfers waiting for an Admin to price (nav count for Admins). */
+export async function transfersToPrice(db: DB, user: CurrentUser): Promise<number> {
+  if (user.access !== 'admin') return 0
+  return (await db.select({ id: schema.transfers.id }).from(schema.transfers).where(and(isNull(schema.transfers.pricedAt), ne(schema.transfers.status, 'cancelled')))).length
+}
+
 export async function transferIssues(db: DB, user: CurrentUser): Promise<number> {
   if (user.access !== 'admin' && user.access !== 'regional') return 0
   const open = await db.select({ fromStoreId: schema.transfers.fromStoreId, toStoreId: schema.transfers.toStoreId }).from(schema.transfers).where(eq(schema.transfers.status, 'mismatch'))
@@ -116,7 +128,9 @@ transferRoutes.post('/', async (c) => {
   const { wanted, products } = await parseItems(db, b.items)
   if (!wanted.size) fail(422, 'Add at least one item.')
   const now = Date.now()
-  const [t] = await db.insert(schema.transfers).values({ fromStoreId: store.id, toStoreId: to.id, transferDate: b.transferDate, note: note(b.note), createdBy: user.id, createdAt: now }).returning()
+  // Every product has a cost: priced already. Otherwise an Admin prices it.
+  const priced = products.every((p) => p.costCents != null)
+  const [t] = await db.insert(schema.transfers).values({ fromStoreId: store.id, toStoreId: to.id, transferDate: b.transferDate, note: note(b.note), createdBy: user.id, createdAt: now, pricedAt: priced ? now : null }).returning()
   const rows = products.map((p) => ({ transferId: t.id, productId: p.id, quantity: wanted.get(p.id)!, name: p.name, unit: p.unit, category: p.category, costCents: p.costCents }))
   for (let i = 0; i < rows.length; i += 10) await db.insert(schema.transferItems).values(rows.slice(i, i + 10))
   await audit(db, user, { action: 'create', entity: 'transfer', entityId: t.id, storeId: store.id, after: { to: to.id, transferDate: t.transferDate, note: t.note, items: rows.map((r) => ({ productId: r.productId, quantity: r.quantity })) } })
@@ -186,41 +200,127 @@ transferRoutes.post('/:id{[0-9]+}/resolve', async (c) => {
   return c.json({ ok: true })
 })
 
-// ---- Report (Regional Managers: their stores; Admins: all) ----
+// ---- Pricing (Admins): transfers with a product that has no cost (Dustin, Dec 15, 2026) ----
+
+transferRoutes.get('/pricing', async (c) => {
+  const db = c.get('db')
+  requireAccess(c.get('user'), 'admin')
+  const show = c.req.query('show') === 'all' ? 'all' : 'unpriced'
+  const list = await db
+    .select()
+    .from(schema.transfers)
+    .where(show === 'all' ? and(ne(schema.transfers.status, 'cancelled'), gte(schema.transfers.transferDate, addDays(todayIn(TZ), -90))) : and(isNull(schema.transfers.pricedAt), ne(schema.transfers.status, 'cancelled')))
+    .orderBy(desc(schema.transfers.transferDate))
+    .limit(200)
+  const full = await withLines(db, list)
+  const ids = [...new Set(full.flatMap((t) => t.items.map((i) => i.productId)))]
+  const costs = new Map((ids.length ? await db.select({ id: schema.products.id, costCents: schema.products.costCents }).from(schema.products).where(inArray(schema.products.id, ids)) : []).map((p) => [p.id, p.costCents]))
+  return c.json({ show, transfers: full.map((t) => ({ ...t, items: t.items.map((i) => ({ ...i, productCostCents: costs.get(i.productId) ?? null })) })) })
+})
+
+/** Set the unit price of every line and push it through. Optionally save prices to products that have none. */
+transferRoutes.post('/:id{[0-9]+}/price', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  requireAccess(user, 'admin')
+  const t = await getTransfer(db, intParam(c.req.param('id'), 'transfer'))
+  if (t.status === 'cancelled') fail(422, 'That transfer was cancelled.')
+  const b = await body<{ lines: { productId: number; costCents: number }[]; saveToProducts?: boolean }>(c)
+  const lines = await db.select().from(schema.transferItems).where(eq(schema.transferItems.transferId, t.id))
+  const price = new Map<number, number>()
+  for (const l of Array.isArray(b.lines) ? b.lines : []) {
+    if (!Number.isInteger(l?.costCents) || l.costCents < 0 || l.costCents > MAX_UNIT_COST_CENTS) fail(422, 'Prices must be dollar amounts up to $1,000 a unit.')
+    price.set(l.productId, l.costCents)
+  }
+  const missing = lines.find((l) => !price.has(l.productId))
+  if (missing) fail(422, `Price every item (${missing.name} has none).`)
+  const now = Date.now()
+  const savedTo: number[] = []
+  if (b.saveToProducts) {
+    const products = await db.select().from(schema.products).where(inArray(schema.products.id, lines.map((l) => l.productId)))
+    for (const p of products.filter((p) => p.costCents == null)) {
+      await db.update(schema.products).set({ costCents: price.get(p.id)!, updatedAt: now }).where(eq(schema.products.id, p.id))
+      savedTo.push(p.id)
+    }
+  }
+  await db.batch([
+    ...lines.map((l) => db.update(schema.transferItems).set({ costCents: price.get(l.productId)! }).where(eq(schema.transferItems.id, l.id))),
+    db.update(schema.transfers).set({ pricedAt: now, pricedBy: user.id }).where(eq(schema.transfers.id, t.id)),
+  ] as never)
+  await audit(db, user, {
+    action: 'price',
+    entity: 'transfer',
+    entityId: t.id,
+    storeId: t.fromStoreId,
+    before: { pricedAt: t.pricedAt, lines: lines.map((l) => ({ productId: l.productId, costCents: l.costCents })) },
+    after: { lines: [...price].map(([productId, costCents]) => ({ productId, costCents })), productCostsSet: savedTo },
+  })
+  return c.json({ ok: true, productCostsSet: savedTo.length })
+})
+
+// ---- Report (Regional Managers: their stores; Admins: all). All shops, or one shop. ----
+
+async function reportData(db: DB, user: CurrentUser, weeks: number, storeId: number | null) {
+  const today = todayIn(TZ)
+  const from = addDays(today, -weeks * 7)
+  let stores = (await tradingStores(db)).filter((s) => canOverseeStore(user, s.id))
+  const all = stores
+  if (storeId != null) {
+    stores = stores.filter((s) => s.id === storeId)
+    if (!stores.length) fail(403, 'That store isn’t one of yours.')
+  }
+  const ids = stores.map((s) => s.id)
+  if (!ids.length) return { weeks, from, today, all, stores, full: [] as Awaited<ReturnType<typeof withLines>> }
+  const list = await db
+    .select()
+    .from(schema.transfers)
+    .where(and(or(inArray(schema.transfers.fromStoreId, ids), inArray(schema.transfers.toStoreId, ids)), or(and(gte(schema.transfers.transferDate, from), lte(schema.transfers.transferDate, today)), inArray(schema.transfers.status, ['sent', 'mismatch']))))
+    .orderBy(desc(schema.transfers.transferDate), desc(schema.transfers.createdAt))
+  return { weeks, from, today, all, stores, full: await withLines(db, list) }
+}
+
+const reportWeeks = (v: string | undefined) => ([4, 8, 13, 26, 52].includes(Number(v)) ? Number(v) : 8)
+const reportStore = (v: string | undefined) => (v && v !== 'all' ? intParam(v, 'store') : null)
 
 transferRoutes.get('/report', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   requireAccess(user, 'admin', 'regional')
-  const weeks = [4, 8, 13].includes(Number(c.req.query('weeks'))) ? Number(c.req.query('weeks')) : 8
-  const today = todayIn(TZ)
-  const from = addDays(today, -weeks * 7)
-  const stores = (await tradingStores(db)).filter((s) => canOverseeStore(user, s.id))
-  const ids = stores.map((s) => s.id)
-  if (!ids.length) return c.json({ weeks, from, rows: [], attention: [] })
-  const list = await db
-    .select()
-    .from(schema.transfers)
-    .where(and(or(inArray(schema.transfers.fromStoreId, ids), inArray(schema.transfers.toStoreId, ids)), or(gte(schema.transfers.transferDate, from), inArray(schema.transfers.status, ['sent', 'mismatch']))))
-    .orderBy(desc(schema.transfers.transferDate))
-  const full = await withLines(db, list)
-  const facts = full.map((t) => ({
-    fromStoreId: t.fromStoreId,
-    toStoreId: t.toStoreId,
-    status: t.status as TransferStatus,
-    transferDate: t.transferDate,
-    units: t.items.reduce((a, i) => a + i.quantity, 0),
-    costCents: t.items.some((i) => i.costCents != null) ? t.items.reduce((a, i) => a + (i.costCents ?? 0) * i.quantity, 0) : null,
-  }))
-  const inPeriod = facts.filter((f) => f.transferDate >= from)
-  const rows = stores.map((s) => ({ storeId: s.id, store: s.name, ...transferStats(s.id, inPeriod.concat(facts.filter((f) => f.transferDate < from && (f.status === 'sent' || f.status === 'mismatch'))), today) }))
+  const { weeks, from, today, all, stores, full } = await reportData(db, user, reportWeeks(c.req.query('weeks')), reportStore(c.req.query('storeId')))
+  const facts = full.map((t) => ({ fromStoreId: t.fromStoreId, toStoreId: t.toStoreId, status: t.status as TransferStatus, transferDate: t.transferDate, units: t.items.reduce((a, i) => a + (i.receivedQuantity ?? i.quantity), 0), valueCents: t.valueCents }))
+  const rows = stores.map((s) => ({ storeId: s.id, store: s.name, ...transferStats(s.id, facts, today) }))
   rows.sort((a, b) => b.open - a.open || b.overdue - a.overdue || a.store.localeCompare(b.store))
+  const inPeriod = full.filter((t) => t.transferDate >= from && t.status !== 'cancelled')
+  // Totals between shops count each transfer once (a transfer between two of the viewer's shops is out for one and in
+  // for the other).
+  const totals = {
+    transfers: inPeriod.length,
+    units: facts.filter((f, i) => full[i].transferDate >= from && f.status !== 'cancelled').reduce((a, f) => a + f.units, 0),
+    valueCents: inPeriod.reduce((a, t) => a + (t.valueCents ?? 0), 0),
+    unpriced: inPeriod.filter((t) => t.valueCents == null).length,
+    waiting: full.filter((t) => t.status === 'sent').length,
+    open: full.filter((t) => t.status === 'mismatch').length,
+  }
   return c.json({
     weeks,
     from,
+    storeId: stores.length === 1 && all.length > 1 ? stores[0].id : null,
+    stores: all.map((s) => ({ id: s.id, name: s.name })),
+    totals,
     rows,
     // Needs a regional's eye: doesn't match (to sort out) and unconfirmed past the confirm window, oldest first.
     attention: full.filter((t) => t.status === 'mismatch' || t.overdue).sort((a, b) => a.transferDate.localeCompare(b.transferDate)),
-    recent: full.filter((t) => t.transferDate >= from && t.status !== 'cancelled').slice(0, 30),
+    transfers: inPeriod.slice(0, 200),
   })
+})
+
+/** Every transfer line in the period (all shops or one), with prices and values, as a spreadsheet. */
+transferRoutes.get('/report.csv', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  requireAccess(user, 'admin', 'regional')
+  const { from, today, stores, full } = await reportData(db, user, reportWeeks(c.req.query('weeks')), reportStore(c.req.query('storeId')))
+  const name = stores.length === 1 ? stores[0].name.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'all-shops'
+  const csv = transfersCsv(full.filter((t) => t.transferDate >= from && t.transferDate <= today && t.status !== 'cancelled').map((t) => ({ ...t, status: t.status as TransferStatus })))
+  return new Response(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="transfers-${name}-${from}-to-${today}.csv"`, 'Cache-Control': 'no-store' } })
 })

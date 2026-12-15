@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { addDays, fmtDate, fmtMoney } from '../../../shared/dates'
 import { MAX_ORDER_QTY } from '../../../shared/orders'
-import { describeDifference, TRANSFER_BACKDATE_DAYS, TRANSFER_CONFIRM_DAYS, TRANSFER_STATUS_LABEL, transferDifferences, type TransferStatus } from '../../../shared/transfers'
+import { describeDifference, MAX_UNIT_COST_CENTS, TRANSFER_BACKDATE_DAYS, TRANSFER_CONFIRM_DAYS, TRANSFER_STATUS_LABEL, transferDifferences, type TransferStatus } from '../../../shared/transfers'
 import { useApp } from '../App'
 import { api, useAction, useApi } from '../lib/api'
-import { Button, cx, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
+import { Button, Checkbox, cx, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Stat, Textarea, toast, type Status } from '../ui/kit'
 
 /**
  * Transfers between shops (docs/orders.md §3, built Dec 15, 2026): the shop that gave product records it, the shop that
@@ -38,6 +38,9 @@ export interface Transfer {
   resolvedAt: number | null
   resolveNote: string | null
   overdue: boolean
+  pricedAt: number | null
+  pricedBy: string | null
+  valueCents: number | null // null until every line has a price
   items: TLine[]
 }
 interface TransferPage {
@@ -314,7 +317,122 @@ function TransferBuilder({ d, onDone }: { d: TransferPage; onDone: () => void })
 }
 
 // ---------------------------------------------------------------------------
-// On the Order report (Regional Managers: their stores; Admins: all)
+// Pricing (Admins): a transfer with a product that has no cost waits here to be priced and pushed through
+// (Dustin, Dec 15, 2026). Regional Managers don't price; they see the values in the report.
+// ---------------------------------------------------------------------------
+
+type PricingTransfer = Omit<Transfer, 'items'> & { items: (TLine & { productCostCents: number | null })[] }
+
+export function TransferPricingPage() {
+  const [show, setShow] = useState<'unpriced' | 'all'>('unpriced')
+  const q = useApi<{ transfers: PricingTransfer[] }>(`/transfers/pricing?show=${show}`)
+  const [pricing, setPricing] = useState<PricingTransfer | null>(null)
+  return (
+    <div className="animate-fade-in">
+      <PageHeader
+        title="Transfer pricing"
+        subtitle="Transfers with a product that has no price wait here. Price them to push them through to the reports."
+        actions={
+          <Segmented
+            value={show}
+            onChange={setShow}
+            options={[
+              { value: 'unpriced', label: 'Needs a price' },
+              { value: 'all', label: 'All, last 90 days' },
+            ]}
+          />
+        }
+      />
+      {!q.data ? (
+        <Loading />
+      ) : !q.data.transfers.length ? (
+        <Empty title={show === 'unpriced' ? 'Nothing to price' : 'No transfers'} icon="check">
+          {show === 'unpriced' ? 'Every transfer has a price. Transfers whose products all have prices are priced when they’re recorded.' : 'No transfers in the last 90 days.'}
+        </Empty>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {q.data.transfers.map((t) => (
+            <Row
+              key={t.id}
+              attention={t.valueCents == null}
+              title={
+                <span className="flex flex-wrap items-center gap-1.5">
+                  {t.fromStore} → {t.toStore}
+                  <Pill status={STATUS_PILL[t.status]}>{TRANSFER_STATUS_LABEL[t.status]}</Pill>
+                  {t.valueCents == null ? <Pill status="pending">Needs a price</Pill> : <span className="font-medium tabular-nums">{fmtMoney(t.valueCents)}</span>}
+                </span>
+              }
+              meta={`${fmtDate(t.transferDate, true)} · ${summary(t)} · recorded by ${t.createdBy}${t.pricedBy ? ` · priced by ${t.pricedBy}` : ''}`}
+              actions={
+                <Button size="sm" variant={t.valueCents == null ? 'primary' : 'ghost'} onClick={() => setPricing(t)}>
+                  {t.valueCents == null ? 'Price it' : 'Change price'}
+                </Button>
+              }
+            >
+              <Lines t={t} />
+            </Row>
+          ))}
+        </div>
+      )}
+      {pricing && <PriceModal t={pricing} onClose={() => setPricing(null)} />}
+    </div>
+  )
+}
+
+const toCents = (v: string) => (v.trim() === '' ? null : Math.round(Number(v) * 100))
+
+function PriceModal({ t, onClose }: { t: PricingTransfer; onClose: () => void }) {
+  const [price, setPrice] = useState<Record<number, string>>(() => Object.fromEntries(t.items.map((i) => [i.productId, i.costCents != null ? (i.costCents / 100).toFixed(2) : i.productCostCents != null ? (i.productCostCents / 100).toFixed(2) : ''])))
+  const noProductCost = t.items.filter((i) => i.productCostCents == null)
+  const [saveToProducts, setSaveToProducts] = useState(noProductCost.length > 0)
+  const cents = t.items.map((i) => toCents(price[i.productId] ?? ''))
+  const bad = cents.some((c) => c == null || !Number.isFinite(c) || c < 0 || c > MAX_UNIT_COST_CENTS)
+  const total = bad ? null : t.items.reduce((a, i, k) => a + cents[k]! * (i.receivedQuantity ?? i.quantity), 0)
+  const save = useAction(() => api<{ productCostsSet: number }>(`/transfers/${t.id}/price`, { body: { lines: t.items.map((i, k) => ({ productId: i.productId, costCents: cents[k] })), saveToProducts } }))
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      wide
+      title={`Price: ${t.fromStore} → ${t.toStore}, ${fmtDate(t.transferDate, true)}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={bad} loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: (r) => (toast(r.productCostsSet ? `Priced. ${r.productCostsSet} product price${r.productCostsSet === 1 ? '' : 's'} saved too.` : 'Priced.'), onClose()) })}>
+            Save price{total != null ? ` (${fmtMoney(total)})` : ''}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <div className="text-[12.5px] text-muted">Unit price for each item. The transfer’s value is price × what arrived{t.items.some((i) => i.receivedQuantity != null) ? ' (the receiving shop’s count)' : ''}.</div>
+        <div className="flex flex-col">
+          {t.items.map((i, k) => {
+            const qty = i.receivedQuantity ?? i.quantity
+            return (
+              <div key={i.productId} className="flex flex-wrap items-center gap-3 border-b border-line py-1.5 text-[13.5px] last:border-b-0">
+                <div className="min-w-0 flex-1">
+                  {qty} × {i.name} <span className="text-faint">· {i.unit}</span>
+                  {i.productCostCents == null && <span className="text-faint"> · no product price</span>}
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-faint">$</span>
+                  <Input aria-label={`${i.name} unit price`} inputMode="decimal" className="h-8 w-24 text-right tabular-nums" value={price[i.productId] ?? ''} placeholder="0.00" onChange={(e) => setPrice({ ...price, [i.productId]: e.target.value.replace(/[^0-9.]/g, '') })} />
+                </div>
+                <div className="w-20 text-right tabular-nums text-muted">{cents[k] != null && Number.isFinite(cents[k]) ? fmtMoney(cents[k]! * qty) : '—'}</div>
+              </div>
+            )
+          })}
+        </div>
+        {noProductCost.length > 0 && <Checkbox checked={saveToProducts} onChange={setSaveToProducts} label={`Also save ${noProductCost.length === 1 ? 'this price' : 'these prices'} on the product list (${noProductCost.map((i) => i.name).join(', ')}), so later transfers and orders are priced automatically`} />}
+        <ErrorNote error={save.error} />
+      </div>
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// On the Order report (Regional Managers: their stores; Admins: all): all shops or one shop, values, download
 // ---------------------------------------------------------------------------
 
 interface TransferReportRow {
@@ -328,23 +446,63 @@ interface TransferReportRow {
   overdue: number
   mismatches: number
   open: number
-  costOutCents: number | null
-  costInCents: number | null
+  valueOutCents: number
+  valueInCents: number
+  netCents: number
+  unpriced: number
 }
 
+// The word joiner keeps the sign on the same line as the amount.
+const signedMoney = (c: number) => (c > 0 ? `+\u2060${fmtMoney(c)}` : c < 0 ? `−\u2060${fmtMoney(-c)}` : fmtMoney(0))
+
 export function TransferReport({ weeks }: { weeks: number }) {
-  const q = useApi<{ rows: TransferReportRow[]; attention: Transfer[]; recent: Transfer[] }>(`/transfers/report?weeks=${weeks}`)
+  const [shop, setShop] = useState<number | 'all'>('all')
+  const query = `weeks=${weeks}&storeId=${shop}`
+  const q = useApi<{ stores: { id: number; name: string }[]; totals: { transfers: number; units: number; valueCents: number; unpriced: number; waiting: number; open: number }; rows: TransferReportRow[]; attention: Transfer[]; transfers: Transfer[] }>(`/transfers/report?${query}`)
   const [resolving, setResolving] = useState<Transfer | null>(null)
   if (!q.data) return <Loading />
-  const { rows, attention } = q.data
-  const costs = rows.some((r) => r.costOutCents != null || r.costInCents != null)
+  const { rows, attention, totals, stores, transfers } = q.data
+  const one = shop !== 'all'
   const active = rows.filter((r) => r.sent || r.received || r.waiting || r.open)
   return (
     <div className="mt-6 flex flex-col gap-4">
-      <Panel title="Transfers between shops">
-        {attention.length > 0 && (
-          <div className="mb-4 flex flex-col gap-2">
-            <div className="text-[12px] font-medium uppercase tracking-wide text-faint">Needs attention</div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold">Transfers between shops</h2>
+          <div className="text-[12.5px] text-muted">Product shops gave each other, last {weeks} weeks. Values are price × what arrived; an admin prices anything without a product price.</div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Select aria-label="Shop" className="w-48" value={shop} onChange={(e) => setShop(e.target.value === 'all' ? 'all' : Number(e.target.value))}>
+            <option value="all">All shops</option>
+            {stores.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </Select>
+          <a href={`/api/transfers/report.csv?${query}`} className="inline-flex h-9 items-center rounded-[10px] border border-line px-3 text-[13px] font-medium hover:bg-hover">
+            Download CSV
+          </a>
+        </div>
+      </div>
+      {one && active[0] ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Gave" value={fmtMoney(active[0].valueOutCents)} sub={`${active[0].sent} transfer${active[0].sent === 1 ? '' : 's'} · ${active[0].unitsOut} items`} />
+          <Stat label="Got" value={fmtMoney(active[0].valueInCents)} sub={`${active[0].received} transfer${active[0].received === 1 ? '' : 's'} · ${active[0].unitsIn} items`} />
+          <Stat label="Net" value={signedMoney(active[0].netCents)} sub="got − gave" />
+          <Stat label="Waiting for a price" value={String(active[0].unpriced)} sub="not in the values yet" />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Transfers" value={String(totals.transfers)} sub={`${totals.units} items`} />
+          <Stat label="Value moved" value={fmtMoney(totals.valueCents)} />
+          <Stat label="Waiting for a price" value={String(totals.unpriced)} sub="an admin prices these" />
+          <Stat label="To confirm / sort out" value={`${totals.waiting} / ${totals.open}`} />
+        </div>
+      )}
+      {attention.length > 0 && (
+        <Panel title="Needs attention">
+          <div className="flex flex-col gap-2">
             {attention.map((t) => (
               <Row
                 key={t.id}
@@ -368,58 +526,99 @@ export function TransferReport({ weeks }: { weeks: number }) {
               </Row>
             ))}
           </div>
-        )}
-        {!active.length ? (
-          <div className="text-[13px] text-muted">No transfers in the last {weeks} weeks.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13px]">
-              <thead>
-                <tr className="border-b border-line text-left text-[12px] text-faint">
-                  <th className="py-2 pr-2 font-medium">Shop</th>
-                  <th className="px-2 py-2 text-right font-medium">Gave</th>
-                  <th className="px-2 py-2 text-right font-medium">Got</th>
-                  {costs && <th className="px-2 py-2 text-right font-medium">Cost out / in</th>}
-                  <th className="px-2 py-2 text-right font-medium">Waiting</th>
-                  <th className="px-2 py-2 text-right font-medium">Didn’t match</th>
-                </tr>
-              </thead>
-              <tbody>
-                {active.map((r) => (
-                  <tr key={r.storeId} className="border-b border-line last:border-b-0">
-                    <td className="py-2.5 pr-2 font-medium">{r.store}</td>
-                    <td className="px-2 py-2.5 text-right tabular-nums">
-                      {r.sent} <span className="text-faint">({r.unitsOut})</span>
-                    </td>
-                    <td className="px-2 py-2.5 text-right tabular-nums">
-                      {r.received} <span className="text-faint">({r.unitsIn})</span>
-                    </td>
-                    {costs && (
-                      <td className="px-2 py-2.5 text-right tabular-nums">
-                        {r.costOutCents != null ? fmtMoney(r.costOutCents) : '—'} / {r.costInCents != null ? fmtMoney(r.costInCents) : '—'}
-                      </td>
-                    )}
-                    <td className={cx('px-2 py-2.5 text-right tabular-nums', r.overdue > 0 && 'font-medium text-accent')}>
-                      {r.waiting}
-                      {r.overdue > 0 && ` (${r.overdue} late)`}
-                    </td>
-                    <td className={cx('px-2 py-2.5 text-right tabular-nums', r.open > 0 && 'font-medium text-accent')}>
-                      {r.mismatches}
-                      {r.open > 0 && ` (${r.open} open)`}
-                    </td>
+        </Panel>
+      )}
+      {!one && (
+        <Panel title="By shop">
+          {!active.length ? (
+            <div className="text-[13px] text-muted">No transfers in the last {weeks} weeks.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="border-b border-line text-left text-[12px] text-faint">
+                    <th className="py-2 pr-2 font-medium">Shop</th>
+                    <th className="px-2 py-2 text-right font-medium">Gave</th>
+                    <th className="px-2 py-2 text-right font-medium">Got</th>
+                    <th className="px-2 py-2 text-right font-medium">Net</th>
+                    <th className="hidden px-2 py-2 text-right font-medium sm:table-cell">Waiting</th>
+                    <th className="hidden px-2 py-2 text-right font-medium sm:table-cell">Didn’t match</th>
+                    <th className="hidden px-2 py-2 text-right font-medium md:table-cell">No price yet</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="mt-2 text-[12px] text-faint">Transfers (items in brackets), last {weeks} weeks. Waiting = sent to the shop and not confirmed yet.</div>
-          </div>
-        )}
-      </Panel>
+                </thead>
+                <tbody>
+                  {active.map((r) => (
+                    <tr key={r.storeId} className="cursor-pointer border-b border-line last:border-b-0 hover:bg-hover" onClick={() => setShop(r.storeId)}>
+                      <td className="py-2.5 pr-2 font-medium">{r.store}</td>
+                      <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">
+                        {fmtMoney(r.valueOutCents)} <span className="text-faint">({r.sent})</span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">
+                        {fmtMoney(r.valueInCents)} <span className="text-faint">({r.received})</span>
+                      </td>
+                      <td className={cx('whitespace-nowrap px-2 py-2.5 text-right tabular-nums', r.netCents < 0 && 'text-accent')}>{signedMoney(r.netCents)}</td>
+                      <td className={cx('hidden px-2 py-2.5 text-right tabular-nums sm:table-cell', r.overdue > 0 && 'font-medium text-accent')}>
+                        {r.waiting}
+                        {r.overdue > 0 && ` (${r.overdue} late)`}
+                      </td>
+                      <td className={cx('hidden px-2 py-2.5 text-right tabular-nums sm:table-cell', r.open > 0 && 'font-medium text-accent')}>
+                        {r.mismatches}
+                        {r.open > 0 && ` (${r.open} open)`}
+                      </td>
+                      <td className="hidden px-2 py-2.5 text-right tabular-nums text-muted md:table-cell">{r.unpriced}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-2 text-[12px] text-faint">Transfer counts in brackets. Net = what the shop got minus what it gave. Click a shop for its transfers.</div>
+            </div>
+          )}
+        </Panel>
+      )}
+      {one && (
+        <Panel title={`${stores.find((s) => s.id === shop)?.name ?? ''} transfers`}>
+          {!transfers.length ? (
+            <div className="text-[13px] text-muted">No transfers in the last {weeks} weeks.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px]">
+                <thead>
+                  <tr className="border-b border-line text-left text-[12px] text-faint">
+                    <th className="py-2 pr-2 font-medium">Date</th>
+                    <th className="px-2 py-2 font-medium">Gave to / got from</th>
+                    <th className="hidden px-2 py-2 font-medium md:table-cell">Items</th>
+                    <th className="px-2 py-2 font-medium">Status</th>
+                    <th className="px-2 py-2 text-right font-medium">Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transfers.map((t) => {
+                    const out = t.fromStoreId === shop
+                    return (
+                      <tr key={t.id} className="border-b border-line align-top last:border-b-0">
+                        <td className="whitespace-nowrap py-2.5 pr-2">{fmtDate(t.transferDate, true)}</td>
+                        <td className="px-2 py-2.5">{out ? `Gave to ${t.toStore}` : `Got from ${t.fromStore}`}</td>
+                        <td className="hidden px-2 py-2.5 text-muted md:table-cell">{t.items.map((i) => `${i.receivedQuantity ?? i.quantity} × ${i.name}`).join(', ')}</td>
+                        <td className="px-2 py-2.5">
+                          <Pill status={STATUS_PILL[t.status]}>{TRANSFER_STATUS_LABEL[t.status]}</Pill>
+                        </td>
+                        <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{t.valueCents == null ? <span className="text-faint">No price yet</span> : `${out ? '−' : '+'}\u2060${fmtMoney(t.valueCents)}`}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              <button type="button" className="mt-2 cursor-pointer text-[12.5px] text-accent hover:underline" onClick={() => setShop('all')}>
+                Back to all shops
+              </button>
+            </div>
+          )}
+        </Panel>
+      )}
       {resolving && <ResolveModal t={resolving} onClose={() => setResolving(null)} />}
     </div>
   )
 }
-
 function ResolveModal({ t, onClose }: { t: Transfer; onClose: () => void }) {
   const [note, setNote] = useState('')
   const save = useAction(() => api(`/transfers/${t.id}/resolve`, { body: { note } }))

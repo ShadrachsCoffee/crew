@@ -759,6 +759,10 @@ export const transfers = sqliteTable(
     resolvedAt: integer('resolved_at'),
     resolveNote: text('resolve_note'),
     cancelledAt: integer('cancelled_at'),
+    // Priced: every line has a unit cost. Set when it's recorded if all its products have costs; otherwise an Admin
+    // prices it and pushes it through (Dustin, Dec 15, 2026). pricedBy is empty when the product costs priced it.
+    pricedAt: integer('priced_at'),
+    pricedBy: integer('priced_by').references(() => users.id),
   },
   (t) => [index('transfers_from_idx').on(t.fromStoreId, t.status), index('transfers_to_idx').on(t.toStoreId, t.status)],
 )

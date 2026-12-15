@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "21733d48-5666-4223-8488-6c0642aee3f7",
+  "id": "5f2cd0fe-704e-4c49-9f1b-eeb31d5e270d",
   "prevId": "f0e0ec2e-9ac9-47d1-ab8b-d49f7910a888",
   "tables": {
     "admin_time": {
@@ -4389,6 +4389,20 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "priced_at": {
+          "name": "priced_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "priced_by": {
+          "name": "priced_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -4468,6 +4482,19 @@
           "tableTo": "users",
           "columnsFrom": [
             "resolved_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "transfers_priced_by_users_id_fk": {
+          "name": "transfers_priced_by_users_id_fk",
+          "tableFrom": "transfers",
+          "tableTo": "users",
+          "columnsFrom": [
+            "priced_by"
           ],
           "columnsTo": [
             "id"

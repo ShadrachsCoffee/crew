@@ -69,6 +69,7 @@ export interface Me {
   adminTime: boolean
   transfersWaiting: number
   transferIssues: number
+  transfersToPrice: number // Admins: transfers to price
   orderStoreIds: number[] // stores this person can order for (docs/orders.md)
   authMode: 'demo' | 'twilio'
 }

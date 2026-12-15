@@ -21,7 +21,7 @@ import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, we
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 import { orderStoreIds } from './orders'
-import { transferIssues, transfersWaiting } from './transfers'
+import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
@@ -58,6 +58,7 @@ meRoutes.get('/', async (c) => {
     // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
+    transfersToPrice: await transfersToPrice(db, user),
     authMode: c.env.AUTH_MODE,
   })
 })
