@@ -13,7 +13,13 @@
 - **Scope (Dustin, Dec 15, 2026):** our local shops and teams only. Franchise shops (Conway), St. Bernards and anything ordered from SGC are left out; shops keep ordering SGC items on MySGC. Admins switch shops on or off under Orders → Products ("Shops that order from the warehouse"); a shop that's off has no Orders menu and isn't on the order report.
 - **How shops order today** (from the order emails, Dec 15, 2026): Monday and Thursday mornings by email to order@ and Dustin, usually a PDF of the shared Google Sheet order form (14 oz bags, 5 lb and 10 lb bags, teas & matcha, bagels, soda, other items) plus notes. About 1 in 5 come in after noon. Add-ons arrive as replies ("could we also add truvia?"), odd items as free text (scoops, cleaner, seasonal gift card sleeves), and some shops ask to pick up mid-week. "Underground" in those emails is Downtown.
 - **Product list** (Dustin, Dec 15, 2026): the 59 items on the shops' order form (Caraway's copy, without 5 lb Dark French), in its sections, `shared/productList.ts`. Migration 0017 loads it once into an empty list on the live site. The form's "Delete later as SGC takes over" items are in **Until SGC takes over**; retire each when SGC takes it. Units for teas, bagels and soda are a guess ("each"); fix them in Products.
-- **Recommended next** (not built, waiting on Dustin): change a sent order until the deadline (an updated email goes out); an "Other item" free-text line; repeat last order; more than one recipient (order@ and Dustin); pickup as an option; later, a warehouse view to mark short items, plus costs.
+- **Changes after sending** (Dustin, Dec 15, 2026): a sent order can be changed as often as needed **until its deadline**; each change emails the warehouse an **Updated order** with the changes at the top and the whole order below. After the deadline it's locked; anything else goes as a new (late) order. Late orders can't be changed.
+- **Repeat last order:** fills a new order with the last order's quantities (products still on the list).
+- **Warehouse email:** up to 5 addresses (order@ and Dustin), entered with commas.
+- **No "other item" line:** odd requests go in the order's note (Dustin, Dec 15, 2026).
+- **No pickup option:** local shops always get delivery (Dustin, Dec 15, 2026).
+- **Warehouse page (Admins):** Orders → Warehouse. Pick a delivery day: every shop's order for it, a pick list totaled across shops, which shops haven't ordered, Changed and Late tags, and a **Sent** number per line when the warehouse is short (the shop sees "warehouse sent N" and a Short tag). Admins can mark orders delivered there.
+- **Still to come:** costs per product, then transfers between shops.
 - Code: `shared/orders.ts` (deadlines, stats, email), `worker/src/routes/orders.ts`, `web/src/pages/Orders.tsx`, migration `0016_orders`.
 
 Two things in one place for store managers and assistant managers:

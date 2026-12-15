@@ -63,7 +63,9 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Auto-schedule tuning: Saturday and promo days filled first; rush/midday extras retried at 4 hours; pending time off −80; 3 Saturdays in a row stays a store setting but never bends when it's on; days in a row in one position bends when no one else can take a shift (shown on the shift and in the summary)
 - [x] Fixed: looking up more than 100 people at once failed (D1's 100-value limit); `usersByIds` now splits the list
 - [x] Warehouse orders (`docs/orders.md`, Dustin Dec 15): Orders drop-down in the side menu (Place order, Transfer product, Products for admins); Tuesday/Friday deliveries due Monday/Thursday 12 PM; late allowed and shown on the new Order report for regionals; email waits on an address and `RESEND_API_KEY`/`EMAIL_FROM`
+- [x] Orders, round 2 (Dustin, Dec 15): real product list from the order form (migration 0017); local shops only (Conway off); change a sent order until the deadline; repeat last order; several warehouse addresses; admin Warehouse page with pick list and short items
 - [ ] Transfers between shops (next): Transfer product is a placeholder page for now
+- [ ] Product costs (Dustin adds them later), then cost per shop on orders
 
 ### Specs still waiting for Robby's OK on scope
 | Spec | What it is | Built? |

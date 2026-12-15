@@ -680,6 +680,8 @@ export const orders = sqliteTable(
     emailStatus: text('email_status', { enum: ['sent', 'not_configured', 'failed'] }),
     deliveredBy: integer('delivered_by').references(() => users.id),
     deliveredAt: integer('delivered_at'),
+    changedAt: integer('changed_at'), // last change after sending (allowed until the deadline)
+    changedBy: integer('changed_by').references(() => users.id),
   },
   (t) => [index('orders_store_delivery_idx').on(t.storeId, t.deliveryDate), index('orders_store_status_idx').on(t.storeId, t.status)],
 )
@@ -696,6 +698,7 @@ export const orderItems = sqliteTable(
     unit: text('unit').notNull(),
     category: text('category'),
     costCents: integer('cost_cents'),
+    shippedQuantity: integer('shipped_quantity'), // set by the warehouse when it sends fewer (short); null = as ordered
   },
   (t) => [index('order_items_order_idx').on(t.orderId)],
 )

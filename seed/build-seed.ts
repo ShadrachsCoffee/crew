@@ -585,6 +585,20 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
       orderId++
     }
   }
+  // Orders already sent for the next delivery (still changeable until its deadline), for the Warehouse page.
+  const next = (() => {
+    for (let d = addDays(today, 1); ; d = addDays(d, 1)) if (isDeliveryDay(d, DEFAULT_ORDER_SETTINGS) && orderDeadline(d, DEFAULT_ORDER_SETTINGS, TZ) > now) return d
+  })()
+  for (const st of stores.filter((x) => [4, 7, 11, 12, 14].includes(x.id))) {
+    const manager = storeTeams.get(st.id)![0]
+    const sentAt = now - st.id * 3_600_000
+    insert('orders', { id: orderId, store_id: st.id, delivery_date: next, status: 'sent', note: st.id === 12 ? 'Please make sure the gift card sleeves are the seasonal ones.' : null, created_by: manager.id, created_at: sentAt - 600_000, updated_at: null, sent_by: manager.id, sent_at: sentAt, deadline_at: orderDeadline(next, DEFAULT_ORDER_SETTINGS, TZ), late: 0, email_to: null, email_status: 'not_configured', delivered_by: null, delivered_at: null })
+    for (const k of [3, 7, 9, 21, 39, (st.id % 6) + 44]) {
+      const [category, name, unit] = list[k]
+      insert('order_items', { id: itemId++, order_id: orderId, product_id: k + 1, quantity: 1 + ((st.id + k) % 5), name, unit, category, cost_cents: null })
+    }
+    orderId++
+  }
 }
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')

@@ -17,7 +17,7 @@ import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
 import { ManagerReportPage } from './pages/ManagerReport'
 import { ShopReportPage } from './pages/ShopReport'
-import { OrderReportPage, PlaceOrderPage, ProductsPage, TransfersPage } from './pages/Orders'
+import { OrderReportPage, PlaceOrderPage, ProductsPage, TransfersPage, WarehousePage } from './pages/Orders'
 import { AttendancePage } from './pages/Attendance'
 import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
@@ -107,6 +107,7 @@ function Authed() {
           {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
           {ctx.isOverseer && <Route path="/orders/report" component={OrderReportPage} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/products" component={ProductsPage} />}
+          {ctx.me.user.access === 'admin' && <Route path="/orders/warehouse" component={WarehousePage} />}
           {ctx.me.orderStoreIds.length > 0 && <Route path="/orders" component={PlaceOrderPage} />}
           {ctx.me.orderStoreIds.length > 0 && <Route path="/transfers" component={TransfersPage} />}
           {ctx.me.adminTime && <Route path="/admin-time" component={AdminTimePage} />}
@@ -210,7 +211,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
           icon: 'package',
           children: [
             ...(me.orderStoreIds.length ? [{ href: '/orders', label: 'Place order', icon: 'send' }, { href: '/transfers', label: 'Transfer product', icon: 'transfer' }] : []),
-            ...(me.user.access === 'admin' ? [{ href: '/orders/products', label: 'Products', icon: 'file' }] : []),
+            ...(me.user.access === 'admin' ? [{ href: '/orders/warehouse', label: 'Warehouse', icon: 'package' }, { href: '/orders/products', label: 'Products', icon: 'file' }] : []),
           ],
         },
       ],

@@ -188,6 +188,7 @@ The original tablet design, kept for reference:
 - An **Orders** drop-down in the side menu: **Place order**, **Transfer product** (next), and **Products** for admins. Store Managers and Assistant Managers order for their store (Assistant Managers' only manager-level permission, checked on the server); Regional Managers and Admins for their stores.
 - Orders go straight to the warehouse by email (address and email service set later). Deliveries **Tuesday and Friday**, due **Monday / Thursday 12 PM**. Late orders are allowed, marked late, and shown on the **Order report** for Regional Managers (their stores) and Admins.
 - Local shops and teams only: franchises (Conway), St. Bernards and SGC orders are left out (`settings.orders.storeIdsOff`). "Underground" in order emails is Downtown.
+- A sent order can be changed as often as needed until its deadline (the warehouse gets an Updated order email); then it's locked. Repeat last order; up to 5 warehouse addresses; odd items go in the note; no pickup option. Admins get a **Warehouse** page: every shop's order per delivery, a pick list, and short items.
 
 ### 12. Promo days *(proposed by Dustin, confirm scope with Robby)*
 - Regional Managers enter promo days for their stores (Admins: any stores). Managers are alerted, the schedule grid highlights the day, and crew members see the promo on My schedule.

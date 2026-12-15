@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { zonedToUtc } from '../shared/dates'
-import { DEFAULT_ORDER_SETTINGS as S, deliveryOptions, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail } from '../shared/orders'
+import { DEFAULT_ORDER_SETTINGS as S, describeChange, deliveryOptions, orderChanges, splitEmails, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail } from '../shared/orders'
 
 const TZ = 'America/Chicago'
 const at = (date: string, h: number, m = 0) => zonedToUtc(date, h * 60 + m, TZ)
@@ -56,8 +56,10 @@ describe('on-time stats', () => {
 describe('order settings and email', () => {
   it('fills missing settings and rejects bad email addresses', () => {
     expect(orderSettings(null)).toEqual(S)
-    expect(orderSettings({ email: 'warehouse@example.com' }).email).toBe('warehouse@example.com')
-    expect(orderSettings({ email: 'nope' }).email).toBeNull()
+    expect(orderSettings({ emails: ['Order@example.com', 'me@example.com', 'nope', 'order@example.com'] }).emails).toEqual(['order@example.com', 'me@example.com'])
+    expect(orderSettings({ email: 'warehouse@example.com' }).emails).toEqual(['warehouse@example.com']) // older single address
+    expect(orderSettings({ email: 'nope' }).emails).toEqual([])
+    expect(splitEmails('a@b.co, c@d.co;e@f.co\n')).toEqual(['a@b.co', 'c@d.co', 'e@f.co'])
     expect(validEmail(' a@b.co ')).toBe(true)
     expect(validEmail('a@b')).toBe(false)
   })
@@ -71,5 +73,21 @@ describe('order settings and email', () => {
     expect(m.body).toContain('Dairy\n  6 × Whole milk (gallon)')
     expect(m.body).toContain('after the Mon, Dec 21 12:00 PM deadline')
     expect(m.body).toContain('Extra lids please')
+  })
+})
+
+describe('changing a sent order', () => {
+  const l = (productId: number, quantity: number, name = `P${productId}`) => ({ productId, quantity, name, unit: 'bag', category: 'Coffee' })
+  it('lists added, changed and removed lines', () => {
+    const c = orderChanges([l(1, 6), l(2, 2), l(3, 1)], [l(1, 6), l(2, 4), l(4, 3)])
+    expect(c.map(describeChange)).toEqual(['P2 (bag): 2 → 4', 'Added 3 × P4 (bag)', 'Removed P3 (bag, was 1)'])
+    expect(orderChanges([l(1, 6)], [l(1, 6)])).toEqual([])
+  })
+
+  it('emails an updated order with the changes first', () => {
+    const m = orderEmail({ storeName: 'Hilltop', deliveryDate: '2026-12-18', sentBy: 'Sam Lee', late: false, deadlineAt: at('2026-12-17', 12), note: null, orderId: 9, lines: [l(1, 6, 'Colombian')], changes: [{ name: 'Colombian', unit: 'bag', from: 4, to: 6 }] }, TZ)
+    expect(m.subject).toBe('Updated order: Hilltop for Fri, Dec 18')
+    expect(m.body).toContain('Changed by Sam Lee')
+    expect(m.body).toContain('Changes:\n  Colombian (bag): 4 → 6')
   })
 })

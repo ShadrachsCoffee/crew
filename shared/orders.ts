@@ -8,20 +8,20 @@
 import { addDays, fmtDate, fmtTimeIn, utcToZoned, weekdayIndex, zonedToUtc } from './dates'
 
 export interface OrderSettings {
-  email: string | null // the warehouse address; set by an admin (null until then)
+  emails: string[] // warehouse addresses (order@ and Dustin); set by an admin
   deliveryWeekdays: number[] // Monday = 0: [1, 4] = Tuesday and Friday
   deadlineDaysBefore: number // 1: the day before delivery...
   deadlineMinutes: number // ...at 12:00 PM store time
   storeIdsOff: number[] // shops that don't order from the warehouse (franchises such as Conway; decided by Dustin, Dec 15, 2026)
 }
 
-export const DEFAULT_ORDER_SETTINGS: OrderSettings = { email: null, deliveryWeekdays: [1, 4], deadlineDaysBefore: 1, deadlineMinutes: 12 * 60, storeIdsOff: [] }
+export const DEFAULT_ORDER_SETTINGS: OrderSettings = { emails: [], deliveryWeekdays: [1, 4], deadlineDaysBefore: 1, deadlineMinutes: 12 * 60, storeIdsOff: [] }
 
 export function orderSettings(v: unknown): OrderSettings {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<OrderSettings>
   const d = DEFAULT_ORDER_SETTINGS
   return {
-    email: typeof o.email === 'string' && validEmail(o.email) ? o.email.trim() : d.email,
+    emails: Array.isArray(o.emails) ? [...new Set(o.emails.filter((e): e is string => typeof e === 'string' && validEmail(e)).map((e) => e.trim().toLowerCase()))] : typeof (o as { email?: unknown }).email === 'string' && validEmail((o as { email: string }).email) ? [(o as { email: string }).email.trim().toLowerCase()] : d.emails,
     deliveryWeekdays: Array.isArray(o.deliveryWeekdays) && o.deliveryWeekdays.length && o.deliveryWeekdays.every((x) => Number.isInteger(x) && x >= 0 && x <= 5) ? [...new Set(o.deliveryWeekdays)].sort() : d.deliveryWeekdays,
     deadlineDaysBefore: Number.isInteger(o.deadlineDaysBefore) && o.deadlineDaysBefore! >= 0 && o.deadlineDaysBefore! <= 6 ? o.deadlineDaysBefore! : d.deadlineDaysBefore,
     deadlineMinutes: Number.isInteger(o.deadlineMinutes) && o.deadlineMinutes! >= 0 && o.deadlineMinutes! < 24 * 60 ? o.deadlineMinutes! : d.deadlineMinutes,
@@ -103,15 +103,42 @@ export interface OrderLine {
   quantity: number
 }
 
-/** The email the warehouse gets. Plain text so it reads anywhere. */
-export function orderEmail(o: { storeName: string; deliveryDate: string; sentBy: string; late: boolean; deadlineAt: number; note: string | null; lines: OrderLine[]; orderId: number }, tz: string) {
-  const subject = `Order: ${o.storeName} for ${fmtDate(o.deliveryDate, true)}${o.late ? ' (late)' : ''}`
+/** Split "a@x.com, b@y.com" (commas, semicolons, spaces or new lines). */
+export const splitEmails = (s: string) => s.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean)
+
+export interface LineChange {
+  name: string
+  unit: string
+  from: number // 0 = added
+  to: number // 0 = removed
+}
+
+/** What changed between two versions of an order, in the new order's order, removed lines last. */
+export function orderChanges(before: (OrderLine & { productId: number })[], after: (OrderLine & { productId: number })[]): LineChange[] {
+  const old = new Map(before.map((l) => [l.productId, l]))
+  const out: LineChange[] = []
+  for (const l of after) {
+    const was = old.get(l.productId)?.quantity ?? 0
+    if (was !== l.quantity) out.push({ name: l.name, unit: l.unit, from: was, to: l.quantity })
+  }
+  const now = new Set(after.map((l) => l.productId))
+  for (const l of before) if (!now.has(l.productId)) out.push({ name: l.name, unit: l.unit, from: l.quantity, to: 0 })
+  return out
+}
+
+export const describeChange = (c: LineChange) => (c.from === 0 ? `Added ${c.to} × ${c.name} (${c.unit})` : c.to === 0 ? `Removed ${c.name} (${c.unit}, was ${c.from})` : `${c.name} (${c.unit}): ${c.from} → ${c.to}`)
+
+/** The email the warehouse gets. Plain text so it reads anywhere. With `changes`, it's an updated order. */
+export function orderEmail(o: { storeName: string; deliveryDate: string; sentBy: string; late: boolean; deadlineAt: number; note: string | null; lines: OrderLine[]; orderId: number; changes?: LineChange[]; noteChanged?: boolean }, tz: string) {
+  const update = !!o.changes
+  const subject = `${update ? 'Updated order' : 'Order'}: ${o.storeName} for ${fmtDate(o.deliveryDate, true)}${o.late ? ' (late)' : ''}`
   const byCat = new Map<string, OrderLine[]>()
   for (const l of o.lines) byCat.set(l.category ?? 'Other', [...(byCat.get(l.category ?? 'Other') ?? []), l])
   const body = [
-    `${o.storeName}: order #${o.orderId} for delivery ${fmtDate(o.deliveryDate, true)}`,
-    `Sent by ${o.sentBy}${o.late ? `, after the ${fmtDeadline(o.deadlineAt, tz)} deadline` : ''}`,
+    `${o.storeName}: ${update ? 'updated ' : ''}order #${o.orderId} for delivery ${fmtDate(o.deliveryDate, true)}`,
+    `${update ? 'Changed' : 'Sent'} by ${o.sentBy}${o.late ? `, after the ${fmtDeadline(o.deadlineAt, tz)} deadline` : ''}`,
     '',
+    ...(update ? ['Changes:', ...o.changes!.map((c) => `  ${describeChange(c)}`), ...(o.noteChanged ? ['  Note changed'] : []), '', 'The whole order now:', ''] : []),
     ...[...byCat.entries()].flatMap(([cat, lines]) => [cat, ...lines.map((l) => `  ${l.quantity} × ${l.name} (${l.unit})`), '']),
     ...(o.note ? ['Note:', o.note, ''] : []),
     'Sent from Crew.',
