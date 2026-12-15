@@ -12,9 +12,10 @@ export interface OrderSettings {
   deliveryWeekdays: number[] // Monday = 0: [1, 4] = Tuesday and Friday
   deadlineDaysBefore: number // 1: the day before delivery...
   deadlineMinutes: number // ...at 12:00 PM store time
+  storeIdsOff: number[] // shops that don't order from the warehouse (franchises such as Conway; decided by Dustin, Dec 15, 2026)
 }
 
-export const DEFAULT_ORDER_SETTINGS: OrderSettings = { email: null, deliveryWeekdays: [1, 4], deadlineDaysBefore: 1, deadlineMinutes: 12 * 60 }
+export const DEFAULT_ORDER_SETTINGS: OrderSettings = { email: null, deliveryWeekdays: [1, 4], deadlineDaysBefore: 1, deadlineMinutes: 12 * 60, storeIdsOff: [] }
 
 export function orderSettings(v: unknown): OrderSettings {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<OrderSettings>
@@ -24,6 +25,7 @@ export function orderSettings(v: unknown): OrderSettings {
     deliveryWeekdays: Array.isArray(o.deliveryWeekdays) && o.deliveryWeekdays.length && o.deliveryWeekdays.every((x) => Number.isInteger(x) && x >= 0 && x <= 5) ? [...new Set(o.deliveryWeekdays)].sort() : d.deliveryWeekdays,
     deadlineDaysBefore: Number.isInteger(o.deadlineDaysBefore) && o.deadlineDaysBefore! >= 0 && o.deadlineDaysBefore! <= 6 ? o.deadlineDaysBefore! : d.deadlineDaysBefore,
     deadlineMinutes: Number.isInteger(o.deadlineMinutes) && o.deadlineMinutes! >= 0 && o.deadlineMinutes! < 24 * 60 ? o.deadlineMinutes! : d.deadlineMinutes,
+    storeIdsOff: Array.isArray(o.storeIdsOff) ? [...new Set(o.storeIdsOff.filter((x) => Number.isInteger(x)))].sort((a, b) => a - b) : d.storeIdsOff,
   }
 }
 

@@ -92,6 +92,8 @@ for (const [first, last, access] of [['Robby', 'Myers', 'admin'], ['Corey', 'Smi
   if (access === 'regional') for (const s of stores) insert('regional_stores', { user_id: p.id, store_id: s.id })
 }
 // Corey (accountant) approves Headquarters timesheets.
+// Conway is a franchise and doesn't order from the warehouse (docs/orders.md).
+insert('settings', { key: 'orders', value: JSON.stringify({ storeIdsOff: stores.filter((s) => s.name === 'Conway').map((s) => s.id) }) })
 insert('settings', { key: 'hq', value: JSON.stringify({ timesheetApproverId: people.find((p) => p.first === 'Corey')!.id }) })
 
 
@@ -584,7 +586,7 @@ insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated
   let itemId = 1
   for (const st of stores) {
     const team = storeTeams.get(st.id)
-    if (!team) continue
+    if (!team || st.name === 'Conway') continue
     const manager = team[0]
     // Store 1 is reliable; every 4th store runs late; every 5th skips some deliveries.
     for (let d = addDays(today, -56); d <= today; d = addDays(d, 1)) {

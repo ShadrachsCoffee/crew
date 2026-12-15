@@ -288,10 +288,11 @@ interface Product {
 }
 
 export function ProductsPage() {
-  const q = useApi<{ products: Product[]; settings: { email: string | null }; emailReady: boolean }>('/orders/products')
+  const q = useApi<{ products: Product[]; settings: { email: string | null; storeIdsOff: number[] }; stores: { id: number; name: string }[]; emailReady: boolean }>('/orders/products')
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [email, setEmail] = useState<string | null>(null)
   const saveEmail = useAction(() => api('/orders/settings', { method: 'PUT', body: { email } }))
+  const saveOff = useAction((storeIdsOff: number[]) => api('/orders/settings', { method: 'PUT', body: { storeIdsOff } }))
   if (!q.data) return <Loading />
   const d = q.data
   const cats = [...new Set(d.products.map((p) => p.category ?? 'Other'))]
@@ -318,6 +319,20 @@ export function ProductsPage() {
           </Button>
         </div>
         <ErrorNote error={saveEmail.error} />
+      </Panel>
+      <Panel title="Shops that order from the warehouse" className="mb-4">
+        <p className="mb-2 text-[12.5px] text-muted">Untick a shop (a franchise, for example) to hide Orders there and leave it off the order report.</p>
+        <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+          {d.stores.map((st) => (
+            <Checkbox
+              key={st.id}
+              checked={!d.settings.storeIdsOff.includes(st.id)}
+              onChange={(on) => saveOff.mutate(on ? d.settings.storeIdsOff.filter((x) => x !== st.id) : [...d.settings.storeIdsOff, st.id])}
+              label={st.name}
+            />
+          ))}
+        </div>
+        <ErrorNote error={saveOff.error} />
       </Panel>
       {!d.products.length ? (
         <Empty title="No products yet" icon="file">

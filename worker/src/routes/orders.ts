@@ -20,7 +20,8 @@ type Order = typeof schema.orders.$inferSelect
 
 /** Stores this person can order for. Assistant Managers are Crew access, so their store is added here only. */
 export async function orderStoreIds(db: DB, user: CurrentUser): Promise<number[]> {
-  const stores = (await allStores(db)).filter((s) => s.kind === 'store')
+  const off = (await loadOrderSettings(db)).storeIdsOff
+  const stores = (await allStores(db)).filter((s) => s.kind === 'store' && !off.includes(s.id))
   const ids = new Set((await myManagedStoreIds(db, user)).filter((id) => stores.some((s) => s.id === id)))
   if (user.storeId && stores.some((s) => s.id === user.storeId)) {
     const me = (await usersByIds(db, [user.id]))[0]
@@ -167,8 +168,8 @@ orderRoutes.post('/:id/delivered', async (c) => {
 orderRoutes.get('/products', async (c) => {
   requireAccess(c.get('user'), 'admin')
   const db = c.get('db')
-  const [products, s] = await Promise.all([db.select().from(schema.products).orderBy(asc(schema.products.sortOrder), asc(schema.products.name)), loadOrderSettings(db)])
-  return c.json({ products, settings: s, emailReady: !!(c.env.RESEND_API_KEY && c.env.EMAIL_FROM) })
+  const [products, s, stores] = await Promise.all([db.select().from(schema.products).orderBy(asc(schema.products.sortOrder), asc(schema.products.name)), loadOrderSettings(db), allStores(db)])
+  return c.json({ products, settings: s, stores: stores.filter((x) => x.kind === 'store').map((x) => ({ id: x.id, name: x.name })), emailReady: !!(c.env.RESEND_API_KEY && c.env.EMAIL_FROM) })
 })
 
 function parseProduct(b: Record<string, unknown>) {
@@ -210,11 +211,19 @@ orderRoutes.put('/settings', async (c) => {
   const user = c.get('user')
   requireAccess(user, 'admin')
   const db = c.get('db')
-  const b = await body<{ email?: string | null }>(c)
-  const email = typeof b.email === 'string' && b.email.trim() ? b.email.trim() : null
-  if (email && !validEmail(email)) fail(422, 'That email address doesn’t look right.')
+  const b = await body<{ email?: string | null; storeIdsOff?: number[] }>(c)
   const before = await loadOrderSettings(db)
-  const after = { ...before, email }
+  const after = { ...before }
+  if (b.email !== undefined) {
+    const email = typeof b.email === 'string' && b.email.trim() ? b.email.trim() : null
+    if (email && !validEmail(email)) fail(422, 'That email address doesn’t look right.')
+    after.email = email
+  }
+  if (b.storeIdsOff !== undefined) {
+    const ids = new Set((await allStores(db)).filter((x) => x.kind === 'store').map((x) => x.id))
+    if (!Array.isArray(b.storeIdsOff) || b.storeIdsOff.some((x) => !ids.has(x))) fail(422, 'Unknown store.')
+    after.storeIdsOff = [...new Set(b.storeIdsOff)].sort((x, y) => x - y)
+  }
   await db.insert(schema.settings).values({ key: 'orders', value: after }).onConflictDoUpdate({ target: schema.settings.key, set: { value: after } })
   await audit(db, user, { action: 'update', entity: 'settings', entityId: 'orders', before, after })
   return c.json(after)
@@ -227,8 +236,8 @@ orderRoutes.get('/report', async (c) => {
   const user = c.get('user')
   requireAccess(user, 'admin', 'regional')
   const weeks = [4, 8, 13].includes(Number(c.req.query('weeks'))) ? Number(c.req.query('weeks')) : 8
-  const stores = (await allStores(db)).filter((s) => s.kind === 'store' && canOverseeStore(user, s.id))
   const s = await loadOrderSettings(db)
+  const stores = (await allStores(db)).filter((x) => x.kind === 'store' && canOverseeStore(user, x.id) && !s.storeIdsOff.includes(x.id))
   const now = Date.now()
   const from = addDays(todayIn(TZ), -weeks * 7)
   const sent = stores.length
