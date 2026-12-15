@@ -11,7 +11,7 @@ export const PRODUCT_LIST: { category: string; unit: string; names: string[] }[]
     names: ['Blackberry Cobbler', 'Blueberry Cinnamon', 'Cali Espresso', 'Colombian', 'Costa Rican', 'Decaf Espresso (dark Colombian)', 'Dark Ethiopian', 'Dark French', 'Decaf Colombian', 'French Vanilla', 'Guatemalan', 'Hazelnut', 'Jamaican Me Crazy', 'Kenyan', 'Light Ethiopian', 'Nicaraguan', 'Peru', 'Southern Pecan', 'Sumatra', 'Tanzanian'],
   },
   { category: '14 oz bags', unit: '16 oz bag', names: ['Chocolate Covered Beans'] },
-  { category: '5 lb bags', unit: '5 lb bag', names: ['Light Espresso (Cali)', 'Colombian', 'Decaf Espresso', 'Dark French'] },
+  { category: '5 lb bags', unit: '5 lb bag', names: ['Light Espresso (Cali)', 'Colombian', 'Decaf Espresso'] },
   { category: '10 lb bags', unit: '10 lb bag', names: ['Espresso (dark French)'] },
   { category: 'Teas & matcha', unit: 'each', names: ['Yerba Mate', 'Decaf Green Tea', 'Green Tea', 'Earl Greyer', 'British Breakfast', 'Vanilla Almond', 'Blackberry Sage', 'Ginger Peach'] },
   { category: 'Teas & matcha', unit: 'box', names: ['Iced Tea'] },
