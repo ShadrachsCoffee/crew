@@ -1,7 +1,8 @@
 // The person page (docs/team-records.md §4): everything about one team member, plus reviews and coaching notes.
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useRoute } from 'wouter'
-import { ROLE_LABEL, type Role } from '../../../shared/constants'
+import { POSITION_LABEL, ROLE_LABEL, type Position, type Role } from '../../../shared/constants'
+import type { PersonFacts, RatingSuggestion, Readiness } from '../../../shared/insights'
 import { fmtDate, fmtDuration, fmtMoney } from '../../../shared/dates'
 import { averageRating, COACHING_KINDS, COACHING_LABEL, RATING_LABEL, RATINGS, type CoachingKind } from '../../../shared/teamRecords'
 import { api, useAction, useApi, type Person } from '../lib/api'
@@ -53,6 +54,53 @@ interface Profile {
   history: HistoryItem[]
 }
 
+/** GET /people/:id/insights (docs/team-insights.md). */
+export interface Insights {
+  facts: PersonFacts
+  shopPositions: Position[]
+  timecardsThrough: string | null
+  readiness: Readiness | null
+  ratings: Record<string, RatingSuggestion>
+  sentences: { strengths: string[]; workOn: string[] }
+}
+
+/** Readiness for the next role: what's met, what isn't, and a suggestion. The manager decides. */
+export function ReadinessCard({ r, compact }: { r: Readiness; compact?: boolean }) {
+  const tone = r.suggestion.kind === 'ready' ? 'success' : r.suggestion.kind === 'not_yet' ? 'pending' : 'neutral'
+  const body = (
+    <div className="flex flex-col gap-1.5 text-[13px]">
+      {r.items.map((x) => (
+        <div key={x.key} className="flex gap-2">
+          <span className={x.met === true ? 'text-[var(--status-success)]' : x.met === false ? 'text-accent' : 'text-faint'}>{x.met === true ? '✓' : x.met === false ? '✗' : '–'}</span>
+          <span>
+            {x.label} <span className="text-muted">· {x.detail}</span>
+          </span>
+        </div>
+      ))}
+      <div className="mt-1">
+        <Pill status={tone}>{r.suggestion.text}</Pill>
+      </div>
+      <div className="text-[11.5px] text-faint">A suggestion from Crew's data, last 90 days. You decide.</div>
+    </div>
+  )
+  return compact ? body : <Panel title={`Ready for ${ROLE_LABEL[r.target]}?`}>{body}</Panel>
+}
+
+/** Tap a suggested sentence to add it to a field. */
+function Suggested({ items, value, onAdd }: { items: string[]; value: string; onAdd: (s: string) => void }) {
+  const left = items.filter((x) => !value.includes(x))
+  if (!left.length) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {left.map((x) => (
+        <button key={x} type="button" onClick={() => onAdd(x)} className="rounded-full border border-line px-2.5 py-0.5 text-left text-[12px] text-muted hover:border-line-strong hover:text-ink">
+          + {x}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 const withYear = (d: string) => `${fmtDate(d)}, ${d.slice(0, 4)}`
 function tenure(days: number | null) {
   if (days == null || days < 0) return ''
@@ -92,6 +140,7 @@ export function PersonPage() {
   const [review, setReview] = useState<Review | 'new' | null>(null)
   const [coaching, setCoaching] = useState<Coaching | 'new' | null>(null)
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['value']>('all')
+  const ins = useApi<Insights | null>(`/people/${id}/insights`)
   const offBench = useAction(() => api(`/people/${id}/bench`, { method: 'DELETE', body: {} }))
   // From the Dashboard's "Write review": open the form straight away.
   useEffect(() => {
@@ -155,6 +204,8 @@ export function PersonPage() {
               <ErrorNote error={offBench.error} />
             </Panel>
           )}
+
+          {ins.data?.readiness && <ReadinessCard r={ins.data.readiness} />}
 
           {d.checklist && (
             <Panel title="New hire">
@@ -222,6 +273,32 @@ export function PersonPage() {
               <Fact label="Shifts coming up" value={String(d.recent.upcomingShifts)} />
             </div>
           </Panel>
+
+          {ins.data && (
+            <Panel title="Last 90 days">
+              <div className="flex flex-col gap-1.5 text-[13px]">
+                <div>
+                  <span className="text-muted">On time:</span>{' '}
+                  {ins.data.facts.onTimePct != null ? `${ins.data.facts.onTime} of ${ins.data.facts.checked} shifts (${ins.data.facts.onTimePct}%)` : 'no Touchpoint timecards yet'}
+                </div>
+                <div>
+                  <span className="text-muted">Positions:</span>{' '}
+                  {ins.data.shopPositions.map((p) => `${POSITION_LABEL[p]} ${ins.data!.facts.positions[p] ?? 0}`).join(' · ') || '—'}
+                </div>
+                <div>
+                  <span className="text-muted">Opened or closed:</span> {ins.data.facts.opensOrCloses} times
+                </div>
+                <div>
+                  <span className="text-muted">Picked up for teammates:</span> {ins.data.facts.pickups90}
+                </div>
+                {ins.data.facts.missingClockOuts > 0 && (
+                  <div>
+                    <span className="text-muted">Missing clock-outs:</span> {ins.data.facts.missingClockOuts}
+                  </div>
+                )}
+              </div>
+            </Panel>
+          )}
 
           <Panel title="Open follow-ups">
             {d.openFollowUps.length === 0 ? (
@@ -331,6 +408,11 @@ export function ReviewModal({ personId, name, areas, existing, onClose }: { pers
   const body = { date, ratings, strengths, workOn, goals, note }
   const save = useAction(() => (existing ? api(`/people/reviews/${existing.id}`, { method: 'PUT', body }) : api(`/people/${personId}/reviews`, { body })))
   const ready = areas.every((a) => ratings[a]) && strengths.trim() && workOn.trim()
+  // What the data says (docs/team-insights.md §3). Suggestions only; the manager picks every rating.
+  const ins = useApi<Insights | null>(existing ? null : `/people/${personId}/insights`)
+  const hints = ins.data?.ratings ?? {}
+  const fillable = areas.filter((a) => hints[a]?.rating && !ratings[a])
+  const add = (cur: string, set: (v: string) => void) => (x: string) => set(cur.trim() ? `${cur.trim()} ${x}` : x)
   return (
     <Modal
       open
@@ -351,20 +433,35 @@ export function ReviewModal({ personId, name, areas, existing, onClose }: { pers
           <Input type="date" className="w-44" value={date} max={localToday()} onChange={(e) => setDate(e.target.value)} />
         </Field>
         <div className="flex flex-col gap-3">
+          {fillable.length > 0 && (
+            <div>
+              <Button size="sm" onClick={() => setRatings({ ...ratings, ...Object.fromEntries(fillable.map((a) => [a, hints[a].rating!])) })}>
+                Use suggestions ({fillable.length})
+              </Button>
+            </div>
+          )}
           {areas.map((a) => (
             <div key={a} className="flex flex-col gap-1.5">
               <span className="text-[13.5px]">{a}</span>
               <div className="max-w-full self-start">
                 <Segmented value={String(ratings[a] ?? '')} onChange={(v) => setRatings({ ...ratings, [a]: Number(v) })} options={RATINGS.map((n) => ({ value: String(n), label: RATING_LABEL[n] }))} />
               </div>
+              {hints[a] && (
+                <span className="text-[12px] text-muted">
+                  {hints[a].rating ? <b className="font-medium text-ink">Data says {RATING_LABEL[hints[a].rating!]}: </b> : null}
+                  {hints[a].why}
+                </span>
+              )}
             </div>
           ))}
         </div>
         <Field label="Strengths">
           <Textarea value={strengths} onChange={(e) => setStrengths(e.target.value)} maxLength={2000} />
+          <Suggested items={ins.data?.sentences.strengths ?? []} value={strengths} onAdd={add(strengths, setStrengths)} />
         </Field>
         <Field label="To work on">
           <Textarea value={workOn} onChange={(e) => setWorkOn(e.target.value)} maxLength={2000} />
+          <Suggested items={ins.data?.sentences.workOn ?? []} value={workOn} onAdd={add(workOn, setWorkOn)} />
         </Field>
         <Field label="Goals until the next review (optional)">
           <Textarea value={goals} onChange={(e) => setGoals(e.target.value)} maxLength={2000} rows={2} />

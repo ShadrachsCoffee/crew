@@ -171,6 +171,20 @@ export const reviews = sqliteTable(
 )
 
 /** Coaching talks and warnings (docs/team-records.md). Managers, regionals and admins only. Never deleted. */
+/** Got it on a team suggestion (docs/team-insights.md §4): hidden for that shop until `until`. */
+export const suggestionDismissals = sqliteTable(
+  'suggestion_dismissals',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    key: text('key').notNull(),
+    until: text('until').notNull(),
+    by: integer('by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('suggestion_dismissals_store_idx').on(t.storeId, t.key)],
+)
+
 export const coachingNotes = sqliteTable(
   'coaching_notes',
   {

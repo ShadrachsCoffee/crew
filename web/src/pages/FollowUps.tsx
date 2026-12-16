@@ -11,7 +11,7 @@ import { FOLLOW_UP_KIND_LABEL, type FollowUpKind, type RaiseDecision } from '../
 import { percentChange } from '../../../shared/rules'
 import { api, useAction, useApi, type FollowUp, type Person } from '../lib/api'
 import { localToday } from '../lib/util'
-import { ReviewModal } from './Person'
+import { ReadinessCard, ReviewModal, type Insights } from './Person'
 import { Button, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
 
 const KIND_STATUS: Record<FollowUpKind, Status> = {
@@ -299,6 +299,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 function RaiseFacts({ s }: { s: Summary }) {
   const r = s.raise!
+  const ins = useApi<Insights | null>(`/people/${s.person.id}/insights`)
   return (
     <section className="flex flex-col gap-2">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -313,6 +314,14 @@ function RaiseFacts({ s }: { s: Summary }) {
         </p>
       )}
       <p className="text-ink-muted">Raises are based on performance, not time. Use the hours, attendance and earlier follow-ups below to decide.</p>
+      {ins.data?.readiness && (
+        <div className="rounded-lg border border-line p-3">
+          <Eyebrow>Ready for {ROLE_LABEL[ins.data.readiness.target]}?</Eyebrow>
+          <div className="mt-2">
+            <ReadinessCard r={ins.data.readiness} compact />
+          </div>
+        </div>
+      )}
     </section>
   )
 }

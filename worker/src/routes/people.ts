@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { audit, body, displayName, fail, intParam, loadSettings, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, isValidDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 import { benchTarget, FOLLOW_UP_KIND_LABEL } from '../../../shared/followups'
@@ -9,6 +9,8 @@ import { buildSessions, canManageStore, canSeeWages, dueState, shiftMinutes } fr
 import { canCorrect, COACHING_LABEL, coachingProblem, newHireChecklist, reviewProblem, type CoachingInput, type ReviewInput } from '../../../shared/teamRecords'
 import { DAY_NAMES, dayText, normalizeDay, preferenceSummary, type Preferences } from '../../../shared/availability'
 import { publicPerson } from './team'
+import { personInsights } from '../lib/insights'
+import { dismissUntil } from '../../../shared/insights'
 
 /**
  * Team records (docs/team-records.md, requested by Dustin, Dec 16, 2026): one page per person, written reviews and
@@ -71,6 +73,28 @@ peopleRoutes.get('/bench', async (c) => {
       }))
       .sort((a, b) => a.storeName.localeCompare(b.storeName) || (a.since ?? '').localeCompare(b.since ?? '')),
   )
+})
+
+/** Got it on a weekly suggestion: hidden at that shop for settings.insights.dismissDays. */
+peopleRoutes.post('/suggestions/dismiss', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId: number; key: string }>(c)
+  const storeId = intParam(String(b.storeId), 'store')
+  requireManager(user, storeId)
+  if (!b.key || typeof b.key !== 'string' || b.key.length > 100) fail(422, 'Unknown suggestion.')
+  const store = await storeById(db, storeId)
+  const settings = await loadSettings(db)
+  await db.insert(schema.suggestionDismissals).values({ storeId, key: b.key, until: dismissUntil(todayIn(store.timezone), settings.insights), by: user.id, createdAt: Date.now() })
+  return c.json({ ok: true })
+})
+
+/** Facts, readiness for the next role, suggested review ratings and sentences (docs/team-insights.md). */
+peopleRoutes.get('/:id/insights', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await personFor(db, user, intParam(c.req.param('id')))
+  return c.json(await personInsights(db, u, todayIn(await tzOf(db, u))))
 })
 
 /** Take someone off the leadership bench (not ready after all). */

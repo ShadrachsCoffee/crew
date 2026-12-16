@@ -31,6 +31,7 @@ import { calendarDays } from './calendar'
 import { promosFor } from '../lib/promos'
 import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
 import { syncAutoFollowUps } from '../lib/followups'
+import { shopSuggestions } from '../lib/insights'
 import { timingFor } from '../../../shared/followups'
 import { parseCsv } from '../../../shared/csv'
 
@@ -195,6 +196,8 @@ dashboardRoutes.get('/', async (c) => {
     // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
     followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
     followUpsOpen: followUps.length,
+    // Weekly suggestions about the crew (docs/team-insights.md §4).
+    suggestions: await shopSuggestions(db, store, today),
     attendanceOpen: attendanceOpen.length,
     noShowsOpen: attendanceOpen.filter((a) => a.kind === 'no_show').length,
     attendance: attendanceOpen.slice(0, 8).map((a) => ({ ...a, name: names.get(a.userId) ?? '?' })),

@@ -7,8 +7,9 @@ import { POSITION_LABEL, ROLE_LABEL } from '../../../shared/constants'
 import { addDays, fmtDate, fmtDateLong, fmtDuration, fmtMinutesOfDay, fmtTimeIn, fmtWeek } from '../../../shared/dates'
 import { WEEK_STATUS_LABEL, type WeekStatus as AdminWeekStatus } from '../../../shared/adminTime'
 import { useApp } from '../App'
-import { useApi, type FollowUp, type MissedPunch, type RaiseRequest, type Shift, type Store, type TimeOffRequest } from '../lib/api'
-import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar } from '../ui/kit'
+import { api, useAction, useApi, type FollowUp, type MissedPunch, type RaiseRequest, type Shift, type Store, type TimeOffRequest } from '../lib/api'
+import { Button, cx, Empty, ErrorNote, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, type Status } from '../ui/kit'
+import type { Suggestion, SuggestionKind } from '../../../shared/insights'
 import { PayPeriodBanner } from './Payroll'
 import { AvailabilityRequestsPanel } from './Availability'
 import { StoreCalendarPanel } from './Calendar'
@@ -28,6 +29,7 @@ interface Dash {
   autoSchedule: boolean
   adminTime: MyAdminTime | null
   todayShifts: (Shift & { name: string })[]
+  suggestions: { total: number; shown: Suggestion[] }
 }
 
 interface MyAdminTime {
@@ -148,6 +150,7 @@ export function DashboardPage() {
         </div>
       </Panel>
 
+      {d.suggestions.shown.length > 0 && <SuggestionsPanel storeId={store.id} data={d.suggestions} />}
       <StoreCalendarPanel storeId={store.id} />
       <AvailabilityRequestsPanel storeId={store.id} />
       <Panel title="Schedule built ahead" className="mb-5" actions={<span className="text-[12px] text-muted">13 weeks</span>}>
@@ -189,6 +192,47 @@ export function DashboardPage() {
       </Panel>
       {openFollowUp != null && <FollowUpModal id={openFollowUp} onClose={() => setOpenFollowUp(null)} />}
     </div>
+  )
+}
+
+const SUGGESTION_PILL: Record<SuggestionKind, [Status, string]> = {
+  attendance: ['pending', 'Attendance'],
+  hours: ['info', 'Hours'],
+  coverage: ['neutral', 'Cross-training'],
+  stalled: ['pending', 'Growth'],
+  bench: ['accent', 'Bench'],
+  thanks: ['success', 'Say thanks'],
+}
+
+/** Weekly suggestions about the crew (docs/team-insights.md §4). Got it hides one for 30 days. */
+function SuggestionsPanel({ storeId, data }: { storeId: number; data: { total: number; shown: Suggestion[] } }) {
+  const [, navigate] = useLocation()
+  const dismiss = useAction((key: string) => api('/people/suggestions/dismiss', { body: { storeId, key } }))
+  return (
+    <Panel title="Suggestions" className="mb-5" actions={<span className="text-[12px] text-muted">{data.total > data.shown.length ? `${data.shown.length} of ${data.total}` : `${data.total}`} · from the last 90 days</span>}>
+      <div className="flex flex-col gap-2">
+        {data.shown.map((x) => (
+          <Row
+            key={x.key}
+            onClick={x.userId ? () => navigate(`/team/${x.userId}`) : undefined}
+            title={
+              <span className="flex flex-wrap items-center gap-2">
+                <Pill status={SUGGESTION_PILL[x.kind][0]}>{SUGGESTION_PILL[x.kind][1]}</Pill>
+                {x.title}
+              </span>
+            }
+            actions={
+              <Button size="sm" variant="ghost" loading={dismiss.isPending && dismiss.variables === x.key} onClick={() => dismiss.mutate(x.key)}>
+                Got it
+              </Button>
+            }
+          >
+            <div className="text-[12.5px] text-muted">{x.detail}</div>
+          </Row>
+        ))}
+      </div>
+      <ErrorNote error={dismiss.error} />
+    </Panel>
   )
 }
 

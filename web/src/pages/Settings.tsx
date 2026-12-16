@@ -390,6 +390,53 @@ function Rules({ editable }: { editable: boolean }) {
             Baristas and Animals write their review at the raise check. Animals and leaders can be marked Ready, waiting for a spot (the leadership bench). Later checks: after a pay raise in the same role, or once on the bench.
           </p>
         </div>
+        <div className="mt-5 overflow-x-auto">
+          <Eyebrow>Ready for the next role (last 90 days; shown at raise checks, never decides)</Eyebrow>
+          <table className="mt-2 w-full min-w-[640px] text-[13px]">
+            <thead>
+              <tr className="text-left text-muted">
+                <th className="py-1.5 pr-3 font-medium">Moving up from</th>
+                <th className="py-1.5 pr-3 font-medium">Positions</th>
+                <th className="py-1.5 pr-3 font-medium">On time %</th>
+                <th className="py-1.5 pr-3 font-medium">Missed clock-ins</th>
+                <th className="py-1.5 pr-3 font-medium">Review avg</th>
+                <th className="py-1.5 pr-3 font-medium">Opens / closes</th>
+                <th className="py-1.5 pr-3 font-medium">Shifts</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROLES.filter((r) => s.insights.readiness[r]).map((role) => {
+                const c = s.insights.readiness[role]!
+                const put = (patch: Partial<typeof c>) => set('insights', { readiness: { ...s.insights.readiness, [role]: { ...c, ...patch } } })
+                const n = (v: string, d: number) => (v.trim() === '' || Number.isNaN(Number(v)) ? d : Math.max(0, Number(v)))
+                return (
+                  <tr key={role} className="border-t border-line">
+                    <td className="py-1.5 pr-3">{ROLE_LABEL[role]}</td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" placeholder="all" value={c.positions === 'all' ? '' : c.positions} disabled={ro} onChange={(e) => put({ positions: e.target.value.trim() === '' ? 'all' : Math.round(n(e.target.value, 3)) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} max={100} value={c.onTimePct} disabled={ro} onChange={(e) => put({ onTimePct: n(e.target.value, c.onTimePct) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} value={c.maxNoShows} disabled={ro} onChange={(e) => put({ maxNoShows: Math.round(n(e.target.value, c.maxNoShows)) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} max={4} step={0.25} placeholder="none" value={c.reviewAvg ?? ''} disabled={ro} onChange={(e) => put({ reviewAvg: e.target.value.trim() === '' ? null : n(e.target.value, 3) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} value={c.opensOrCloses} disabled={ro} onChange={(e) => put({ opensOrCloses: Math.round(n(e.target.value, c.opensOrCloses)) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} value={c.shifts} disabled={ro} onChange={(e) => put({ shifts: Math.round(n(e.target.value, c.shifts)) })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[12px] text-muted">Positions blank = every position the shop used. Review avg blank = no review needed. Performance by position joins this once Touchpoint sales are imported.</p>
+        </div>
       </Panel>
       <Panel title="Scheduling">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
