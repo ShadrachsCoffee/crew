@@ -113,6 +113,14 @@ export function SchedulePage() {
         <div className="ml-auto flex items-center gap-3">
           <span className="text-[12.5px] tabular-nums text-muted">
             {d.shifts.length} shifts · {fmtDuration(totalMinutes)}
+            {d.labor?.pct != null && (
+              <span
+                className={cx(d.labor.targetPct != null && d.labor.pct > d.labor.targetPct && 'font-medium text-accent')}
+                title={`Wages for this week ÷ about $${Math.round(d.labor.salesCents / 100).toLocaleString('en-US')} projected sales${d.labor.targetPct != null ? ` · target ${d.labor.targetPct}% or lower` : ''}`}
+              >
+                {' '}· labor {d.labor.pct}%
+              </span>
+            )}
           </span>
           <Button variant="primary" icon="send" disabled={!d.editable || (d.status === 'published' && !d.editedSincePublish)} onClick={() => setConfirm('publish')}>
             {d.status === 'published' ? 'Republish' : 'Publish'}

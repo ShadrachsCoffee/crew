@@ -190,6 +190,13 @@
       "when": 1797451834081,
       "tag": "0026_covers",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1797454177786,
+      "tag": "0027_sales_hours",
+      "breakpoints": true
     }
   ]
 }

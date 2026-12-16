@@ -2,6 +2,8 @@
 
 **Status:** proposed by Dustin Laster, December 2026. **Timecard Audit Log import built on `dustin-1210`** (Dec 10, 2026): preview, name matching (remembered per person), flags, re-import replaces those days. Gross Revenue, All Options and bulk import are still to build. This fills in CLAUDE.md feature 7 and answers open question 11 ("Touchpoint export: need a real sample file"): the prototype was built and tested against **real Touchpoint exports** from store #101.
 **Source:** the prototype's **Touchpoint import** page and station-workload model in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
+**Sales table (Dec 16, 2026):** hourly sales live in `sales_hours` (store, date, hour, net cents, `source` = `touchpoint` or `sample`). The Gross Revenue import should write there and replace a store's rows for the dates it covers, sample rows included. Demo stores carry 6 weeks of made-up sample sales so the labor target can be tried before real files exist.
+
 **Sample files:** real exports contain employee names and sales. **Don't commit them to this repo (it's public).** Ask Dustin for them directly, or create anonymized copies.
 
 **Who:** Regional Managers (their stores) and Admins.

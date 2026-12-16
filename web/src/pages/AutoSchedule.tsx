@@ -1,8 +1,8 @@
 import { useApp } from '../App'
 import { useEffect, useState, type ReactNode } from 'react'
-import { POSITION_LABEL, type Position } from '../../../shared/constants'
+import { POSITION_BASE, POSITION_LABEL, type Position } from '../../../shared/constants'
 import { fmtDate, fmtDuration, fmtMinutesOfDay, fmtMoney } from '../../../shared/dates'
-import { RULE_BLOCK_TEXT, unfilledLabel, type AutoRules, type GenSummary, type RuleKey, type Unfilled } from '../../../shared/autoSchedule'
+import { RULE_BLOCK_TEXT, SLOT_NOTE, unfilledLabel, type AutoRules, type GenSummary, type LaborSummary, type RuleKey, type Unfilled } from '../../../shared/autoSchedule'
 import { api, useAction, useApi, type SchedulePayload } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
 import { Button, Checkbox, cx, ErrorNote, Icon, Input, Modal, Select, toast } from '../ui/kit'
@@ -168,6 +168,35 @@ function Line({ children, tone }: { children: ReactNode; tone?: 'warn' }) {
   return <li className={cx('text-[13px]', tone === 'warn' ? 'text-accent' : 'text-muted')}>{children}</li>
 }
 
+const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString('en-US')}`
+const dayList = (ds: string[]) => ds.map((d) => fmtDate(d, true).split(',')[0]).join(', ')
+
+function LaborLines({ l }: { l: LaborSummary }) {
+  const time = (m: number) => fmtMinutesOfDay(m, true)
+  const over = l.pct != null && l.targetPct != null && l.pct > l.targetPct
+  return (
+    <>
+      {l.pct != null && l.costCents != null ? (
+        <Line tone={over ? 'warn' : undefined}>
+          {dollars(l.costCents)} in wages on about {dollars(l.salesCents)} projected sales = <span className="font-medium text-ink">{l.pct}%</span>
+          {l.targetPct != null ? ` (target ${l.targetPct}% or lower)` : ''}.
+        </Line>
+      ) : (
+        <Line>About {dollars(l.salesCents)} projected sales this week{l.targetPct != null ? ` · target ${l.targetPct}% or lower` : ''}.</Line>
+      )}
+      {l.overAtMinimum && <Line tone="warn">The minimum opening and closing crews alone are over the target.</Line>}
+      {l.leftOff.length > 0 && (
+        <Line>
+          Left off to stay under target: {l.leftOff.slice(0, 6).map((x) => `${fmtDate(x.date, true).split(',')[0]} ${time(x.startMin)}–${time(x.endMin)} ${POSITION_LABEL[POSITION_BASE[x.position]]} (${SLOT_NOTE[x.kind].toLowerCase()})`).join(' · ')}
+          {l.leftOff.length > 6 ? ` · and ${l.leftOff.length - 6} more` : ''}
+        </Line>
+      )}
+      {l.busyDays.length > 0 && <Line>Busier than usual: {dayList(l.busyDays)} (a Floater added 10a–3p).</Line>}
+      {l.slowDays.length > 0 && <Line>Slower than usual: {dayList(l.slowDays)}.</Line>}
+    </>
+  )
+}
+
 function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState['lastRun']>; data: SchedulePayload; onHide: () => void; onFill: (u: Unfilled) => void }) {
   const s = run.summary
   const undo = useAction(() => api<{ removed: number; restored: number }>('/auto-schedule/undo', { body: { runId: run.id } }))
@@ -230,12 +259,14 @@ function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState[
         <section>
           <div className="mb-1 text-[12px] font-medium uppercase tracking-wide text-faint">Labor</div>
           <ul className="flex flex-col gap-0.5">
-            {s.laborCents != null && (
-              <Line>
-                {fmtMoney(s.laborCents)} in wages for the new shifts.
-              </Line>
+            {s.labor ? (
+              <LaborLines l={s.labor} />
+            ) : (
+              <>
+                {s.laborCents != null && <Line>{fmtMoney(s.laborCents)} in wages for the new shifts.</Line>}
+                <Line>Labor % needs Touchpoint sales for this store.</Line>
+              </>
             )}
-            <Line>Labor % of sales needs Touchpoint sales data (not imported yet).</Line>
           </ul>
         </section>
         {s.leaders.length > 0 && (
@@ -431,7 +462,7 @@ function RulesModal({ storeId, state, onClose }: { storeId: number; state: AutoS
           <RuleRow checked={r.leadersOnly} onChange={(v) => set({ leadersOnly: v })} hint="Shifts leaders can't cover are left open for you to fill.">
             Schedule leaders only (Managers, AMs, Shift Leaders)
           </RuleRow>
-          <RuleRow checked={r.laborTargetOn} disabled={!state.salesData} onChange={(v) => set({ laborTargetOn: v })} hint={state.salesData ? undefined : 'Available once Touchpoint sales are imported.'}>
+          <RuleRow checked={r.laborTargetOn} disabled={!state.salesData} onChange={(v) => set({ laborTargetOn: v })} hint={state.salesData ? "Wages × hours for the week ÷ sales projected from the last 4 weeks of Touchpoint sales for each weekday (adjusted for holidays and special hours). Opening and closing crews are always scheduled; extra help is added only while you stay at or under it." : 'Available once Touchpoint sales are imported.'}>
             Keep labor at or below
             <NumberRule value={r.laborTargetPct} min={5} max={60} disabled={!state.salesData} onChange={(v) => set({ laborTargetPct: v })} />% of projected sales
           </RuleRow>

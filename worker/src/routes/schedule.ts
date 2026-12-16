@@ -12,6 +12,10 @@ import { storeAvailability } from './availability'
 import { calendarDays, unreadAlertCount } from './calendar'
 import { promosFor } from '../lib/promos'
 import { fairnessAverage, fairnessCounts } from '../../../shared/fairness'
+import { canSeeWages } from '../../../shared/rules'
+import { autoRules } from '../../../shared/autoSchedule'
+import { laborPct } from '../../../shared/sales'
+import { projectedWeek } from '../lib/sales'
 import { buildMinutesFor, deadlineStatus, publishDeadline, publishedOnTime, standardText } from '../../../shared/deadlines'
 
 type Store = typeof schema.stores.$inferSelect
@@ -119,7 +123,20 @@ scheduleRoutes.get('/', async (c) => {
   const fairCounts = fairnessCounts(recent.map((s) => shiftOut(s, store.timezone)))
   const templates = await db.select().from(schema.shiftTemplates).where(eq(schema.shiftTemplates.storeId, storeId)).orderBy(asc(schema.shiftTemplates.startMin), asc(schema.shiftTemplates.name))
   const today = todayIn(store.timezone)
+  // Live labor % for people who can see wages (not a covering Assistant Manager): the week's wages / projected sales.
+  let labor: { pct: number | null; salesCents: number; targetPct: number | null } | null = null
+  if (canSeeWages(c.get('user'), storeId)) {
+    const proj = await projectedWeek(db, storeId, days)
+    if (proj.weekCents) {
+      const wage = new Map(people.map((p) => [p.id, p.wageCents ?? 0]))
+      const cost = shifts.reduce((a, s) => a + ((wage.get(s.userId) ?? 0) * (s.endsAt - s.startsAt)) / 3_600_000, 0)
+      const auto = await db.query.autoScheduleSettings.findFirst({ where: eq(schema.autoScheduleSettings.storeId, storeId) })
+      const rules = autoRules(auto?.rules)
+      labor = { pct: laborPct(cost, proj.weekCents), salesCents: proj.weekCents, targetPct: rules.laborTargetOn ? rules.laborTargetPct : null }
+    }
+  }
   return c.json({
+    labor,
     dayHours,
     promos,
     hoursLimits: { minutesBeforeOpen: settings.scheduling.minutesBeforeOpen, minutesAfterClose: settings.scheduling.minutesAfterClose },

@@ -124,6 +124,8 @@ export interface SchedulePayload {
   templates: { id: number; name: string; startMin: number; endMin: number; position: ShiftPosition }[]
   /** Last 4 weeks (3 before this one and this one): opens, closes, Saturdays per person and the team average. */
   fairness: { counts: Record<number, FairCounts>; avg: FairCounts; from: string }
+  /** The week's wages / projected sales; null without Touchpoint sales or for people who can't see wages. */
+  labor: { pct: number | null; salesCents: number; targetPct: number | null } | null
 }
 
 export interface Person {

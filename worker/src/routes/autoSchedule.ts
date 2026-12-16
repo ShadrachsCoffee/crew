@@ -14,6 +14,7 @@ import { storeAvailability } from './availability'
 import { promosFor } from '../lib/promos'
 import { markEdited, shiftOut, weekParam } from './schedule'
 import { runEdits } from '../lib/autoEdits'
+import { hasSales, projectedWeek } from '../lib/sales'
 
 /**
  * Auto-schedule (docs/auto-schedule.md): per-store switch and rules, Generate this week, Undo.
@@ -36,7 +37,7 @@ async function storeFor(db: DB, user: Parameters<typeof requireManager>[0], stor
 
 /** Labor cost reveals wages: only for those who can see them (not a covering Assistant Manager). */
 function withoutWages(s: RunSummary, user: Parameters<typeof requireManager>[0], storeId: number): RunSummary {
-  return canSeeWages(user, storeId) ? s : { ...s, laborCents: null }
+  return canSeeWages(user, storeId) ? s : { ...s, laborCents: null, labor: s.labor ? { ...s.labor, costCents: null, pct: null } : s.labor }
 }
 
 async function settingsFor(db: DB, storeId: number) {
@@ -56,7 +57,7 @@ export type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: 
 autoScheduleRoutes.get('/', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  await storeFor(db, c.get('user'), storeId)
+  const store = await storeFor(db, c.get('user'), storeId)
   const week = weekParam(c.req.query('week'))
   const s = await settingsFor(db, storeId)
   const run = await latestRun(db, storeId, week)
@@ -67,7 +68,7 @@ autoScheduleRoutes.get('/', async (c) => {
     rules: s.rules,
     defaults: DEFAULT_AUTO_RULES,
     summaryText: rulesSummary(s.rules),
-    salesData: false, // Touchpoint sales import isn't built yet: labor target, busy days and skill scores wait for it
+    salesData: await hasSales(db, storeId, todayIn(store.timezone)), // labor target and busy days need Touchpoint sales
     lastRun: run
       ? { id: run.id, createdAt: run.createdAt, createdBy: by ? displayName(by) : '?', mode: run.mode, summary: withoutWages(run.summary as RunSummary, c.get('user'), storeId), undone: run.undoneAt != null, edits: run.undoneAt == null ? await runEdits(db, run) : null }
       : null,
@@ -124,7 +125,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
 
   const people = await db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true)))
   const ids = people.map((p) => p.id)
-  const [hours, promos, avail, weekShifts, history, off, wk] = await Promise.all([
+  const [hours, promos, avail, weekShifts, history, off, wk, sales] = await Promise.all([
     calendarDays(db, storeId, days),
     promosFor(db, storeId, days[0], days[5]),
     storeAvailability(db, storeId),
@@ -134,7 +135,9 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
       ? db.select().from(schema.timeOff).where(and(inArray(schema.timeOff.userId, ids), inArray(schema.timeOff.status, ['approved', 'pending']), lte(schema.timeOff.startDate, days[5]), gte(schema.timeOff.endDate, days[0])))
       : Promise.resolve([]),
     db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) }),
+    projectedWeek(db, storeId, days),
   ])
+  const salesOn = new Map(sales.days.map((d) => [d.date, d]))
   // Replace only touches today on (or the one day); earlier days stay as they are, and so do locked shifts.
   const removed = mode === 'replace' ? weekShifts.filter((s) => s.date >= today && !s.locked && (day == null || s.date === day)) : []
   const lockedCount = weekShifts.filter((s) => s.locked && s.date >= today && (day == null || s.date === day)).length
@@ -143,7 +146,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
   const out = (s: typeof schema.shifts.$inferSelect) => shiftOut(s, store.timezone)
 
   const result = generateWeek({
-    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos) })),
+    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos), sales: sales.weekCents != null ? { cents: salesOn.get(date)!.cents, level: salesOn.get(date)!.level } : null })),
     today,
     people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, wageCents: p.wageCents, availability: avail.availability[p.id] ?? null, preferences: avail.preferences[p.id] ?? null })),
     positions: layoutPositions(shopLayout(store.layout)),
@@ -154,6 +157,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
     rules,
     limits: { weeklyMaxMinutes: settings.scheduling.weeklyOvertimeMinutes, maxShiftMinutes: settings.scheduling.maxShiftMinutes },
     seed: Date.now() >>> 0,
+    weekSalesCents: sales.weekCents,
   })
 
   for (const part of chunk([...removedIds], 90)) await db.delete(schema.shifts).where(inArray(schema.shifts.id, part))

@@ -4,7 +4,7 @@
 
 **Decided by Dustin, Dec 11, 2026:** store managers can change their own store's rules (regionals and admins too). Openers start **30 minutes before opening** and closers stay **30 minutes after closing** (rule *Prep and cleanup time*, 0–60 min).
 
-**Not built yet (needs Touchpoint sales):** report-card skill scores (everyone gets the fallback score), busy-day Floaters, picking the busier midday station (Hot Bar is used), the labor % target (shown disabled), manager float shifts on the busiest days, and leader rotation swaps. Undo removes everything the latest run made and puts back what it replaced; only the latest run for a week can be undone.
+**Built on sales (Dec 16, 2026, at Dustin's request):** the labor % target, busy-day Floaters, the slow-day closing Middle and a live labor % on the Schedule page, all from hourly sales in `sales_hours` (`shared/sales.ts`). Until the Touchpoint Gross Revenue import exists, demo stores have **6 weeks of made-up sample sales** (`npm run seed:sales`). **Not built yet:** report-card skill scores (everyone gets the fallback score), picking the busier midday station (Hot Bar is used), manager float shifts on the busiest days, and leader rotation swaps. Undo removes everything the latest run made and puts back what it replaced; only the latest run for a week can be undone.
 **Source:** the prototype's Schedule page (`reference/Crew Scheduler.html`: the auto-schedule bar, the **Rules** dialog, and **Generate this week**). Use it for behavior only. Don't copy its code.
 **Still being tuned:** the rules and weights below are a starting point. Dustin is fine-tuning hard rules and weighted preferences next.
 
@@ -118,8 +118,12 @@ Opening and closing crews are filled as a group, so the leader can be placed in 
 
 ### Step 3: labor target (if on)
 - **Labor %** = scheduled hours × each person's wage ÷ projected sales.
-- **Projected sales** for each weekday come from the store's recent Touchpoint averages, scaled down on short holiday or special-hours days.
-- Required opening and closing crews are always scheduled. Optional extra coverage is added only while the week stays at or under the target. Anything cut is listed in the summary.
+- **Projected sales** for each day: the average of the same weekday over the last 4 weeks that have sales (up to 12 weeks back). Closed days are 0; special-hours days are scaled by how much shorter they are than the regular day. Promo bumps aren't included yet.
+- The whole week counts: shifts kept from before plus the new ones, even when generating one day.
+- Required opening and closing crews (and the morning-rush rule's shifts) are always scheduled. Extras are then added in this order, each only while the week stays at or under the target: promo help, morning-rush Line Buster and Floater, busy-day Floaters, midday (the first to go). Anything cut is listed in the summary.
+- With a target, people paid more than the store's average are a little less likely to be picked (−4 per $1/hr above).
+- **Busy days** (8% or more above the week's average): a Floater 10a–3p (Line Buster if the shop has no Floater). **Slow days** (10% or more below): the closing Middle is left off, unless the openers/closers rule is on.
+- **Live labor %:** the Schedule page shows the week's labor % next to the shift count (accent color when over the target). Wage viewers only; a covering Assistant Manager doesn't see it.
 
 ### Step 4: rotation swaps and the Window check (section 3 and 4)
 

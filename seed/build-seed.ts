@@ -13,6 +13,8 @@ import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 import { promoAlertText, type PromoInput } from '../shared/promos'
 import { DEFAULT_ORDER_SETTINGS, isDeliveryDay, orderDeadline } from '../shared/orders'
 import { PRODUCTS } from '../shared/productList'
+import { sampleSalesSql } from './sampleSales'
+import { storesFromDoc } from './storesDoc'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -21,25 +23,13 @@ if (!pepper) throw new Error('Set PIN_PEPPER')
 const sql: string[] = []
 const q = (v: unknown) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? '1' : '0') : `'${String(v).replace(/'/g, "''")}'`)
 const insert = (table: string, row: Record<string, unknown>) => sql.push(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(q).join(', ')});`)
-const hm = (s: string) => {
-  const m = /(\d+):(\d+)\s*(AM|PM)/i.exec(s)!
-  return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
-}
 
-for (const t of ['shift_templates', 'transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['sales_hours', 'shift_templates', 'transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
 // ---- Stores (docs/stores.md) ----
-const storeTable = readFileSync(new URL('../docs/stores.md', import.meta.url), 'utf8')
-  .split('\n')
-  .filter((l) => /^\| \d+ \|/.test(l))
-  .map((l) => l.split('|').slice(1, -1).map((x) => x.trim()))
-const stores = storeTable.map(([num, name, address, phone, wk, sat]) => {
-  const [wo, wc] = wk.split('–').map((x) => hm(x))
-  const [so, sc] = sat.split('–').map((x) => hm(x))
-  return { id: Number(num), name, address, phone: phone === '—' ? null : phone, weekdayOpen: wo, weekdayClose: wc, saturdayOpen: so, saturdayClose: sc }
-})
+const stores = storesFromDoc()
 const HQ_ID = stores.length + 1
 // Demo shop layouts: every third store has two drive-thru lanes (Left and Right) and no Line Buster.
 // Real layouts are set by each manager in Store settings → Shop layout.
@@ -635,6 +625,9 @@ for (const [name, start, end, position] of [['Opener', 330, 810, 'window'], ['Ru
   transfer(shops[5], caraway, today, 'sent', [21], { note: 'Also 2 sleeves of 16 oz cups' })
   transfer(shops[6], shops[8], addDays(today, -3), 'mismatch', [3, 25], { mismatch_note: 'Only got 1 bag of Colombian, not 3.' })
 }
+
+// ---- Sample Touchpoint sales: 6 weeks per shop (made-up; labor target and busy days) ----
+sql.push(...sampleSalesSql(stores, today, now))
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')
 console.log(`seed.sql: ${stores.length} stores, ${people.length} people, ${shifts.length} shifts. Today is ${today}.`)

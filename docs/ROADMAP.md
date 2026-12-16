@@ -94,6 +94,8 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Building faster (Dec 16, `docs/auto-schedule.md` §6b): Who can work this? picker with Fill and Replace, check before publishing, shift templates, copy a day, drag to move or copy, lock shifts, generate one day, fairness counts (and auto-schedule spreads closes and Saturdays), changes after generating tracked, optional draft waiting before each deadline. Migration 0021
 - [x] Shift swaps (Dec 16, `docs/shift-swaps.md`): give away or trade in published weeks, not within 12 hours; teammate picks up or accepts; store manager approves (Dashboard, Schedule page, menu count); both texted. No open shifts. Migration 0022
 - [ ] Robby's OK on shift swaps (the Give away / Trade links on My schedule, Shifts you can pick up, the approval panel)
+- [x] Labor % target on sample sales (Dec 16, `auto-schedule.md` §5): hourly sales table (`sales_hours`, migration 0027) with 6 weeks of made-up sample sales per shop; projected sales per weekday; the labor target adds extras only while under it; busy-day Floaters; slow-day closing Middle; labor % in Draft ready and next to the shift count on the Schedule page
+- [ ] **Robby's Touchpoint branch:** the Gross Revenue import should write hourly sales into `sales_hours` (or we switch `worker/src/lib/sales.ts` to his table when merging)
 - [ ] Robby's OK on the new patterns: drag and drop on the schedule, the templates row and Who can work this? list in the shift window, the check list in the Publish window
 
 - [x] Manager screens checked at phone size (Dec 16, `docs/phone-layout.md`): row buttons drop below the text, descriptions wrap, tab rows scroll by themselves, Timesheets shows totals only on phones, Schedule fits nearly 3 days with names wrapping
@@ -190,6 +192,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 16, 2026 | Build the labor % target now on made-up sample sales; real Touchpoint sales replace them when imported | Dustin | auto-schedule.md §5 |
 | Dec 9, 2026 | Auto-schedule never schedules outside someone's availability | Dustin | auto-schedule.md |
 | Dec 9, 2026 | Hand-built shifts outside availability stay a warning, not a block | Dustin | auto-schedule.md, CLAUDE.md feature 3 |
 | Dec 9, 2026 | Store crew and managers clock in on **Touchpoint** in the shop; HQ always uses **Crew's** clock-in; managers use Crew's clock-in for admin work outside the shop. The store tablet kiosk is not the store time clock | Dustin (confirm with Robby) | CLAUDE.md feature 2, attendance.md, touchpoint-import.md, manager-admin-time.md, shop-report.md |
