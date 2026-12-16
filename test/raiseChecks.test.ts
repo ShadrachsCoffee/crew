@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_FOLLOW_UP_RULES as R, gradeSinceOf, raiseCheckDue, raiseCheckNote, raiseDeniedNote, raiseWaitNote, validateWait, waitStreak } from '../shared/followups'
+import { DEFAULT_FOLLOW_UP_RULES, benchTarget, checkinNote, raisePeriodDays, reviewCountsForCheck, timingFor } from '../shared/followups'
+import { ROLES } from '../shared/constants'
 import { DEFAULT_SHOP_REPORT as T, storeChecks } from '../shared/shopReport'
 import { DEFAULT_SETTINGS } from '../shared/constants'
 import { growthSchedule } from '../shared/rules'
@@ -25,8 +27,10 @@ describe('raise checks: when they come due', () => {
   })
 
   it('the team list shows the next raise check from the same date', () => {
-    const g = growthSchedule({ role: 'barista', hireDate: '2024-01-01', lastReviewDate: null, lastRaiseDate: '2025-02-01', gradeSince: '2025-08-01' }, DEFAULT_SETTINGS, TODAY)
+    const g = growthSchedule({ role: 'shift_leader', hireDate: '2024-01-01', lastReviewDate: null, lastRaiseDate: '2025-02-01', gradeSince: '2025-08-01' }, DEFAULT_SETTINGS, TODAY)
     expect(g.nextRaise).toBe('2026-08-01')
+    // Baristas and Animals: 6 months.
+    expect(growthSchedule({ role: 'barista', hireDate: '2024-01-01', lastReviewDate: null, lastRaiseDate: null, gradeSince: '2026-08-01' }, DEFAULT_SETTINGS, TODAY).nextRaise).toBe('2027-01-28')
     // A promotion recorded only as gradeSince still wins over an older raise date.
     expect(growthSchedule({ role: 'trainee', hireDate: '2026-11-01', lastReviewDate: null, lastRaiseDate: null }, DEFAULT_SETTINGS, TODAY).nextRaise).toBe('2027-01-30')
   })
@@ -45,11 +49,11 @@ describe('raise checks: waiting', () => {
   })
 
   it('a Wait needs a note and a date after today, within 180 days', () => {
-    expect(validateWait('2027-02-08', 'Learn Hot Bar', TODAY, R)).toBeNull()
-    expect(validateWait('2027-02-08', '  ', TODAY, R)).toMatch(/note/)
-    expect(validateWait(TODAY, 'x', TODAY, R)).toMatch(/after today/)
-    expect(validateWait('2027-06-09', 'x', TODAY, R)).toMatch(/within 180 days/)
-    expect(validateWait('2027-06-08', 'x', TODAY, R)).toBeNull()
+    expect(validateWait('2027-02-08', 'Learn Hot Bar', TODAY, 180)).toBeNull()
+    expect(validateWait('2027-02-08', '  ', TODAY, 180)).toMatch(/note/)
+    expect(validateWait(TODAY, 'x', TODAY, 180)).toMatch(/after today/)
+    expect(validateWait('2027-06-09', 'x', TODAY, 180)).toMatch(/within 180 days/)
+    expect(validateWait('2027-06-08', 'x', TODAY, 180)).toBeNull()
   })
 
   it('notes carry the reason forward', () => {
@@ -75,5 +79,41 @@ describe('raise checks on the shop report', () => {
     expect(base.find((c) => c.key === 'raiseChecksOverdue')!.rating).toBe('behind')
     expect(base.find((c) => c.key === 'repeatedWaits')!.rating).toBe('watch')
     expect(base.find((c) => c.key === 'repeatedWaits')!.label).toBe('People told to wait 3+ times in a row')
+  })
+})
+
+describe('raise checks by role (Dec 16, 2026)', () => {
+  const L = DEFAULT_FOLLOW_UP_RULES
+  it('Baristas wait at most 60 days; Animals and up 180', () => {
+    expect(timingFor(L, 'barista')!.maxWaitDays).toBe(60)
+    expect(validateWait('2027-02-15', 'Faster on Window', TODAY, timingFor(L, 'barista')!.maxWaitDays)).toMatch(/within 60 days/)
+    expect(validateWait('2027-02-07', 'Faster on Window', TODAY, timingFor(L, 'barista')!.maxWaitDays)).toBeNull()
+    expect(timingFor(L, 'animal')!.maxWaitDays).toBe(180)
+  })
+  it('an Animal gets the 6-month promotion check once per role; after a pay raise, a year', () => {
+    const t = timingFor(L, 'animal')!
+    expect(raisePeriodDays(t, '2026-06-01', '2026-06-01')).toBe(180) // promoted to Animal
+    expect(raisePeriodDays(t, '2026-09-01', '2026-06-01')).toBe(365) // pay raise later, still Animal
+    expect(raisePeriodDays(timingFor(L, 'barista')!, '2026-09-01', '2026-06-01')).toBe(180) // Baristas: always 6 months
+  })
+  it('the bench is for Animals and leaders, pointing at the next role', () => {
+    expect(timingFor(L, 'barista')!.bench).toBe(false)
+    expect(timingFor(L, 'animal')!.bench).toBe(true)
+    expect(benchTarget('animal')).toBe('shift_leader')
+    expect(benchTarget('assistant_manager')).toBe('manager')
+    expect(benchTarget('manager')).toBeNull()
+  })
+  it('Waits flag the shop report only for Trainees and Baristas', () => {
+    expect(ROLES.filter((r) => timingFor(L, r)!.flagWaits)).toEqual(['trainee', 'barista'])
+  })
+  it('a review counts for the raise check from 30 days before it was due', () => {
+    expect(reviewCountsForCheck('2026-12-01', '2026-12-20', TODAY)).toBe(true) // written while it was coming up
+    expect(reviewCountsForCheck('2026-11-01', '2026-12-20', TODAY)).toBe(false) // older: write a new one
+    expect(reviewCountsForCheck('2026-10-20', '2026-11-15', TODAY)).toBe(true) // overdue check: 30 days before it was due
+    expect(reviewCountsForCheck(null, '2026-12-20', TODAY)).toBe(false)
+  })
+  it('check-in notes name the interval', () => {
+    expect(checkinNote(90)).toMatch(/^3-month/)
+    expect(checkinNote(60)).toMatch(/^2-month/)
   })
 })

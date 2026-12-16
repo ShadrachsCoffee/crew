@@ -1,10 +1,10 @@
 import { Hono } from 'hono'
-import { and, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, body, displayName, fail, intParam, loadSettings, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, isValidDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
-import { FOLLOW_UP_KIND_LABEL } from '../../../shared/followups'
+import { benchTarget, FOLLOW_UP_KIND_LABEL } from '../../../shared/followups'
 import { buildSessions, canManageStore, canSeeWages, dueState, shiftMinutes } from '../../../shared/rules'
 import { canCorrect, COACHING_LABEL, coachingProblem, newHireChecklist, reviewProblem, type CoachingInput, type ReviewInput } from '../../../shared/teamRecords'
 import { DAY_NAMES, dayText, normalizeDay, preferenceSummary, type Preferences } from '../../../shared/availability'
@@ -41,6 +41,49 @@ export interface HistoryItem {
   review?: unknown
   coaching?: unknown
 }
+
+/**
+ * The leadership bench (Dec 16, 2026): Animals and leaders a manager marked "Ready, waiting for a spot" at a raise
+ * check, per store. Regionals see their stores, admins all, store managers their own. Only while still in that role.
+ */
+peopleRoutes.get('/bench', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (!['admin', 'regional', 'manager'].includes(user.access)) fail(403, 'Managers only.')
+  const rows = (await db.select().from(schema.users).where(and(eq(schema.users.active, true), isNotNull(schema.users.benchRole)))).filter(
+    (u) => u.benchRole === u.role && u.storeId != null && u.id !== user.id && canManageStore(user, u.storeId),
+  )
+  const stores = new Map((await db.select().from(schema.stores)).map((s) => [s.id, s.name]))
+  const leaders = await db.select({ storeId: schema.users.storeId, role: schema.users.role }).from(schema.users).where(and(eq(schema.users.active, true), inArray(schema.users.role, ['shift_leader', 'assistant_manager', 'manager'])))
+  return c.json(
+    rows
+      .map((u) => ({
+        id: u.id,
+        name: displayName(u),
+        storeId: u.storeId,
+        storeName: stores.get(u.storeId!) ?? '',
+        role: u.role,
+        readyFor: benchTarget(u.role as Role),
+        since: u.benchSince,
+        note: u.benchNote,
+        // How many already hold the role they're ready for at that store (2–3 Shift Leaders is typical).
+        holdingTarget: leaders.filter((l) => l.storeId === u.storeId && l.role === benchTarget(u.role as Role)).length,
+      }))
+      .sort((a, b) => a.storeName.localeCompare(b.storeName) || (a.since ?? '').localeCompare(b.since ?? '')),
+  )
+})
+
+/** Take someone off the leadership bench (not ready after all). */
+peopleRoutes.delete('/:id/bench', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await personFor(db, user, intParam(c.req.param('id')))
+  if (!u.benchRole) return c.json({ ok: true })
+  const b = await body<{ note?: string }>(c).catch(() => ({}) as { note?: string })
+  await db.update(schema.users).set({ benchRole: null, benchSince: null, benchNote: null }).where(eq(schema.users.id, u.id))
+  await audit(db, user, { action: 'bench_remove', entity: 'user', entityId: u.id, storeId: u.storeId, before: { benchRole: u.benchRole, benchSince: u.benchSince, benchNote: u.benchNote }, after: null, reason: b.note?.trim() || null })
+  return c.json({ ok: true })
+})
 
 peopleRoutes.get('/:id', async (c) => {
   const db = c.get('db')
@@ -98,7 +141,8 @@ peopleRoutes.get('/:id', async (c) => {
   for (const n of notes) history.push({ date: n.date, at: n.createdAt, kind: 'coaching', title: COACHING_LABEL[n.kind], by: who(n.createdBy), coaching: noteOut(n) })
   // A store manager never sees their own regional-only follow-ups, but they can't open their own page anyway.
   for (const f of followUps.filter((f) => f.doneAt)) {
-    const label = f.kind === 'raise_check' ? `Raise check${f.decision ? `: ${f.decision === 'wait' ? 'wait' : f.decision === 'recommended' ? 'recommended' : 'raised'}` : ''}` : FOLLOW_UP_KIND_LABEL[f.kind]
+    const decided = { wait: 'wait', recommended: 'recommended', raised: 'raised', ready: 'ready, waiting for a spot' }
+    const label = f.kind === 'raise_check' ? `Raise check${f.decision ? `: ${decided[f.decision]}` : ''}` : FOLLOW_UP_KIND_LABEL[f.kind]
     history.push({ date: dateIn(f.doneAt!, tz), at: f.doneAt!, kind: 'follow_up', title: label, detail: [f.note, f.outcome ? `Outcome: ${f.outcome}` : null].filter(Boolean).join('\n'), by: who(f.doneBy) })
   }
   for (const a of attLog) {
@@ -118,6 +162,7 @@ peopleRoutes.get('/:id', async (c) => {
   if (openCheck && 'nextRaise' in person) Object.assign(person, { nextRaise: openCheck.dueDate, raiseDue: dueState(openCheck.dueDate, today, settings.reviews.dueSoonDays) })
 
   return c.json({
+    bench: u.benchRole && u.benchRole === u.role ? { readyFor: benchTarget(u.role as Role), since: u.benchSince, note: u.benchNote } : null,
     person: { ...person, storeName: u.storeId != null ? (await storeById(db, u.storeId)).name : null, daysEmployed: u.hireDate ? daysBetween(u.hireDate, today) : null, leftDate: u.leftDate, lastSignInAt: u.lastSignInAt },
     reviewAreas: settings.reviews.areas,
     checklist: newHireChecklist({

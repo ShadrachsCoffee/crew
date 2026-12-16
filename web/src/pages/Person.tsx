@@ -49,6 +49,7 @@ interface Profile {
   availability: { weekMinutes: number; days: { day: string; text: string }[] } | null
   preferences: string | null
   latestReview: Review | null
+  bench: { readyFor: Role | null; since: string | null; note: string | null } | null
   history: HistoryItem[]
 }
 
@@ -91,6 +92,7 @@ export function PersonPage() {
   const [review, setReview] = useState<Review | 'new' | null>(null)
   const [coaching, setCoaching] = useState<Coaching | 'new' | null>(null)
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['value']>('all')
+  const offBench = useAction(() => api(`/people/${id}/bench`, { method: 'DELETE', body: {} }))
   // From the Dashboard's "Write review": open the form straight away.
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search)
@@ -137,6 +139,23 @@ export function PersonPage() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
+          {d.bench && (
+            <Panel
+              title="Leadership bench"
+              actions={
+                <Button size="sm" variant="ghost" loading={offBench.isPending} onClick={() => offBench.mutate(undefined, { onSuccess: () => toast(`${p.firstName} is off the leadership bench.`) })}>
+                  Take off the bench
+                </Button>
+              }
+            >
+              <div className="text-[13.5px]">
+                Ready for {d.bench.readyFor ? ROLE_LABEL[d.bench.readyFor] : 'the next role'}, waiting for a spot{d.bench.since ? ` since ${withYear(d.bench.since)}` : ''}.
+              </div>
+              {d.bench.note && <div className="mt-1 text-[13px] text-muted">“{d.bench.note}”</div>}
+              <ErrorNote error={offBench.error} />
+            </Panel>
+          )}
+
           {d.checklist && (
             <Panel title="New hire">
               <div className="flex flex-col gap-1.5 text-[13.5px]">
@@ -302,7 +321,7 @@ export function ReviewCard({ r, title, onEdit }: { r: Review; title: string; onE
   )
 }
 
-function ReviewModal({ personId, name, areas, existing, onClose }: { personId: number; name: string; areas: string[]; existing: Review | null; onClose: () => void }) {
+export function ReviewModal({ personId, name, areas, existing, onClose }: { personId: number; name: string; areas: string[]; existing: Review | null; onClose: () => void }) {
   const [date, setDate] = useState(existing?.date ?? localToday())
   const [ratings, setRatings] = useState<Record<string, number>>(existing?.ratings ?? {})
   const [strengths, setStrengths] = useState(existing?.strengths ?? '')

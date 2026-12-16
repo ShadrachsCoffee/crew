@@ -31,6 +31,7 @@ import { calendarDays } from './calendar'
 import { promosFor } from '../lib/promos'
 import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
 import { syncAutoFollowUps } from '../lib/followups'
+import { timingFor } from '../../../shared/followups'
 import { parseCsv } from '../../../shared/csv'
 
 // ---------------------------------------------------------------------------
@@ -188,7 +189,8 @@ dashboardRoutes.get('/', async (c) => {
     store,
     today,
     timeOff: timeOff.map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
-    reviewsDue: growth.filter((g) => g.reviewDue),
+    // Baristas and Animals with an open raise check do their review there, so it isn't listed twice.
+    reviewsDue: growth.filter((g) => g.reviewDue && !(timingFor(settings.followUps, g.role)?.reviewWithCheck && followUps.some((f) => f.userId === g.id && f.kind === 'raise_check'))),
     // Raises are decided through raise checks, which show with the follow-ups.
     // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
     followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),

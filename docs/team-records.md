@@ -67,6 +67,37 @@ For anyone hired in the last 30 days, checked automatically:
 - **First shift scheduled.**
 - **First check-in done** (the 2-week Trainee check-in, when there is one).
 
-## 6. Data
+## 6. Career ladder and the leadership bench
+
+*Decided by Dustin, Dec 16, 2026.* Shift Leader and up is leadership. Most people stay at Animal, which is normal: a
+typical shop has 1 Manager, 2–3 Assistant Managers, 2–3 Shift Leaders, several Animals and Baristas, and Trainees
+always coming in. Timing per role is in `settings.followUps.ladder` (Admin → Settings → Reviews & raises), counted
+from the last promotion or raise:
+
+| Role | Check-in | Raise / promotion check | Longest Wait | Review at the check | Bench |
+|---|---|---|---|---|---|
+| Trainee | 2 weeks | 90 days | 180 days | no | no |
+| Barista | 3 months | 6 months | 60 days | yes | no |
+| Animal | 3 months | 6 months after the promotion; then 12 months (pay) | 180 days | yes | yes |
+| Shift Leader | 2 months | 12 months | 180 days | no | yes |
+| Assistant Manager | 2 months | 12 months | 180 days | no | yes |
+| Manager | none | 12 months | 180 days | no | no |
+
+- **Baristas and Animals: review first.** The raise check asks for the written review before Recommend, Wait or
+  Ready (any review dated from 30 days before the check was due counts). While that raise check is open, the review
+  isn't listed separately under Reviews on the Dashboard.
+- **Baristas: Wait up to 60 days.** The manager picks how soon to look again (some are close, some need a lot of
+  work), but never more than 60 days out.
+- **Ready, waiting for a spot** (Animals and leaders): closes the raise check, puts them on the **leadership bench**
+  for the next role up, and sets the next raise check (a pay check) a year out. The Regional overview lists the
+  bench per store, with how many already hold that role there; the person page shows it and has **Take off the
+  bench**. On the bench only while they hold the role they were marked in (a promotion takes them off).
+- **Shop report**: 3+ Waits in a row count only for Trainees and Baristas.
+- Store managers can see their own shop's bench through the API (`/api/people/bench`); there's no screen for them yet.
+
+## 7. Data
 
 Migration 0023: `reviews`, `coaching_notes`, `users.last_sign_in_at`. Rules in `shared/teamRecords.ts`.
+
+Migration 0024: `users.bench_role`, `bench_since`, `bench_note` (the leadership bench). Raise check decision `ready`. Timing
+rules in `shared/followups.ts` (`DEFAULT_LADDER`, `timingFor`, `raisePeriodDays`, `reviewCountsForCheck`).

@@ -93,9 +93,7 @@ export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export interface Settings {
   reviews: {
     traineeReviewDays: number
-    traineeRaiseDays: number
     reviewDays: number
-    raiseDays: number
     dueSoonDays: number
     areas: string[] // rated 1–4 on each review (docs/team-records.md; Dustin's default, confirm with Robby)
   }
@@ -140,7 +138,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   followUps: DEFAULT_FOLLOW_UP_RULES,
   shopReport: DEFAULT_SHOP_REPORT,
-  reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
+  reviews: { traineeReviewDays: 90, reviewDays: 180, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {
     weeksAhead: 13,
     maxShiftMinutes: 12 * 60,

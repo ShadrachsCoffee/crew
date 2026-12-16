@@ -100,6 +100,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [ ] **Robby decides the schedule on a phone** (`docs/phone-layout.md` §2): keep the week grid, add a day view on phones (recommended), or a person view; and OKs the phone fixes in §1
 
 - [x] Team records (Dec 16, `docs/team-records.md`): a person page per team member (Team → a name) with history, last 4 weeks, open follow-ups, availability and a new-hire checklist; written reviews (1–4 per area, strengths, to work on) replace Mark done; coaching notes and verbal/written warnings with an optional check-in follow-up; the regional sees the latest review on raise requests
+- [x] Career ladder (Dec 16, `docs/team-records.md` §6): check-ins and raise checks by role (Baristas and Animals every 3 months, a 6-month promotion check), review written at the raise check, Baristas wait at most 60 days, Ready, waiting for a spot and the leadership bench on the Regional overview
 - [ ] Robby's OK on team records: review areas and the 1–4 scale, who sees them, and the two HR questions in `docs/team-records.md` §3 (acknowledging written warnings, how long a warning counts)
 
 **Touchpoint sales (#7) is Robby's**, on his own branch (Dec 16).
@@ -214,6 +215,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 | Dec 16, 2026 | Manager dashboard: Needs your attention first (with attendance), no count tiles, Generate draft on the deadline notice, the manager's own admin time; kiosk "on the clock" hidden. Robby builds Touchpoint sales | Dustin | ROADMAP |
 | Dec 16, 2026 | Auto-schedule: no shift under 3 hours and 8 hours a day at most are hard rules (not store settings); two shifts in one day are fine within the 8 hours; extras fit inside split availability and opening/closing spots can be split between two people | Dustin | auto-schedule.md |
 | Dec 16, 2026 | Phone fixes to manager screens made; how the schedule looks on a phone left to Robby | Dustin (Robby decides) | phone-layout.md |
+| Dec 16, 2026 | Career ladder: Barista and Animal 3-month check-ins and 6-month promotion checks, review at the check, Barista Wait max 60 days, leadership bench; Waits flagged only for Trainees and Baristas | Dustin | team-records.md §6 |
 | Dec 16, 2026 | Written reviews replace Mark done; coaching notes and warnings; one page per person; new-hire checklist. Employees don't see them | Dustin (Robby to confirm) | team-records.md |
 | Dec 16, 2026 | Shift swaps now (give away and trade, manager approves, 12-hour cutoff, leader spots to Shift Leaders and above, texts on the decision); no open shifts for now | Dustin | shift-swaps.md |
 | Dec 16, 2026 | Hand-built shifts under 3 hours or over 8 hours a day are warnings the manager can schedule past | Dustin | CLAUDE.md feature 3 |

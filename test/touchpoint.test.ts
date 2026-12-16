@@ -90,11 +90,16 @@ describe('automatic follow-ups', () => {
     expect(nextTraineeCheckin({ ...t, role: 'barista' }, null, '2026-12-10', R)).toBeNull()
   })
 
-  it('Animals, Shift Leaders and Assistant Managers check in every 2 months', () => {
+  it('Shift Leaders and Assistant Managers check in every 2 months; Baristas and Animals every 3', () => {
     const p = { role: 'shift_leader' as const, hireDate: '2025-01-01', lastRaiseDate: '2026-11-01' }
     expect(nextRoleCheckin(p, null, '2026-12-10', R)).toBe('2026-12-31') // 60 days after the promotion
     expect(nextRoleCheckin({ ...p, lastRaiseDate: null }, null, '2026-12-10', R)).toBe('2026-12-24') // long past: in two weeks
     expect(nextRoleCheckin(p, '2026-12-05', '2026-12-10', R)).toBe('2027-02-03') // repeats after the last one
-    expect(nextRoleCheckin({ ...p, role: 'barista' }, null, '2026-12-10', R)).toBeNull()
+    expect(nextRoleCheckin({ ...p, role: 'barista' }, null, '2026-12-10', R)).toBe('2027-01-30') // 90 days after the promotion
+    expect(nextRoleCheckin({ ...p, role: 'animal' }, '2026-12-05', '2026-12-10', R)).toBe('2027-03-05')
+    // A check-in from before the promotion doesn't count: the new role starts its own clock.
+    expect(nextRoleCheckin({ ...p, role: 'animal' }, '2026-10-01', '2026-12-10', R)).toBe('2027-01-30')
+    expect(nextRoleCheckin({ ...p, role: 'manager' }, null, '2026-12-10', R)).toBeNull()
+    expect(nextRoleCheckin({ ...p, role: 'trainee' }, null, '2026-12-10', R)).toBeNull()
   })
 })

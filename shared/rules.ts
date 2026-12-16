@@ -1,5 +1,6 @@
 // Pure business rules shared by the API (enforcement) and the UI (previews). Tested in test/.
 import type { DayHours } from './calendar'
+import { timingFor } from './followups'
 import { POSITION_LABEL, SHIFT_POSITIONS, type ShiftPosition, type Access, type PunchType, type Role, type Settings } from './constants'
 import { addDays, daysBetween, isSunday, isValidDate, mondayOf } from './dates'
 
@@ -389,7 +390,9 @@ export function growthSchedule(p: GrowthDates, settings: Settings, today: string
   // counted from when they started at their current role and wage.
   const raiseBase = [p.gradeSince, p.lastRaiseDate, p.hireDate].filter((d): d is string => !!d).sort().pop() ?? null
   const nextReview = reviewBase ? addDays(reviewBase, trainee ? r.traineeReviewDays : r.reviewDays) : null
-  const nextRaise = raiseBase ? addDays(raiseBase, trainee ? r.traineeRaiseDays : r.raiseDays) : null
+  // The open raise check's date replaces this where there is one (it knows about Waits and later checks).
+  const t = timingFor(settings.followUps, p.role)
+  const nextRaise = raiseBase && t ? addDays(raiseBase, t.raiseDays) : null
   return {
     nextReview,
     nextRaise,

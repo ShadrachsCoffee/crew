@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { standardText } from '../../../shared/deadlines'
 import { addDays, fmtDate, fmtDateLong, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
-import { ROLE_LABEL, type Role } from '../../../shared/constants'
+import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
@@ -346,10 +346,49 @@ function Rules({ editable }: { editable: boolean }) {
       <Panel title="Reviews & raises">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumField tbd label="Trainee review after" unit="days" value={s.reviews.traineeReviewDays} onChange={(v) => set('reviews', { traineeReviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Trainee raise check after" unit="days" value={s.reviews.traineeRaiseDays} onChange={(v) => set('reviews', { traineeRaiseDays: v ?? 0 })} disabled={ro} />
           <NumField tbd label="Review every" unit="days" value={s.reviews.reviewDays} onChange={(v) => set('reviews', { reviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Raise check after (same role and wage)" unit="days" value={s.reviews.raiseDays} onChange={(v) => set('reviews', { raiseDays: v ?? 0 })} disabled={ro} />
           <NumField label="Show as due" unit="days ahead" value={s.reviews.dueSoonDays} onChange={(v) => set('reviews', { dueSoonDays: v ?? 0 })} disabled={ro} />
+        </div>
+        <div className="mt-5 overflow-x-auto">
+          <Eyebrow>Check-ins and raise checks by role (days, from their last promotion or raise)</Eyebrow>
+          <table className="mt-2 w-full min-w-[560px] text-[13px]">
+            <thead>
+              <tr className="text-left text-muted">
+                <th className="py-1.5 pr-3 font-medium">Role</th>
+                <th className="py-1.5 pr-3 font-medium">Check-in every</th>
+                <th className="py-1.5 pr-3 font-medium">Raise / promotion check</th>
+                <th className="py-1.5 pr-3 font-medium">Later checks</th>
+                <th className="py-1.5 pr-3 font-medium">Longest Wait</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROLES.map((role) => {
+                const t = s.followUps.ladder[role]
+                const put = (patch: Partial<typeof t>) => set('followUps', { ladder: { ...s.followUps.ladder, [role]: { ...t, ...patch } } })
+                const num = (v: string) => (v.trim() === '' ? null : Math.max(1, Math.round(Number(v))))
+                return (
+                  <tr key={role} className="border-t border-line">
+                    <td className="py-1.5 pr-3">{ROLE_LABEL[role]}</td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} placeholder="none" value={t.checkinDays ?? ''} disabled={ro} onChange={(e) => put({ checkinDays: num(e.target.value) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} value={t.raiseDays} disabled={ro} onChange={(e) => put({ raiseDays: num(e.target.value) ?? t.raiseDays })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} placeholder="same" value={t.laterRaiseDays ?? ''} disabled={ro} onChange={(e) => put({ laterRaiseDays: num(e.target.value) ?? undefined })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} value={t.maxWaitDays} disabled={ro} onChange={(e) => put({ maxWaitDays: num(e.target.value) ?? t.maxWaitDays })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[12px] text-muted">
+            Baristas and Animals write their review at the raise check. Animals and leaders can be marked Ready, waiting for a spot (the leadership bench). Later checks: after a pay raise in the same role, or once on the bench.
+          </p>
         </div>
       </Panel>
       <Panel title="Scheduling">

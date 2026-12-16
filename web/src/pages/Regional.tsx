@@ -134,10 +134,63 @@ export function RegionalPage() {
         </>
       )}
       {!!q.data?.length && <AdminTimePanel />}
+      {!!q.data?.length && <BenchPanel />}
       <Panel className="mt-5" title="Sales & performance">
         <p className="text-[13px] text-muted">Sales, sales per labor hour, labor cost %, average ticket, service time, and top performers across your stores appear here once Touchpoint data is imported (Phase 4).</p>
       </Panel>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+
+interface BenchRow {
+  id: number
+  name: string
+  storeId: number
+  storeName: string
+  role: Role
+  readyFor: Role | null
+  since: string | null
+  note: string | null
+  holdingTarget: number
+}
+
+/** The leadership bench (Dec 16, 2026): who a store manager marked ready for the next role, waiting for a spot. */
+function BenchPanel() {
+  const q = useApi<BenchRow[]>('/people/bench')
+  const [, navigate] = useLocation()
+  const rows = q.data ?? []
+  const stores = [...new Set(rows.map((r) => r.storeName))]
+  return (
+    <Panel className="mt-5" title="Leadership bench" actions={<span className="text-[12.5px] text-muted">{rows.length} ready</span>}>
+      {q.isLoading ? (
+        <Loading />
+      ) : rows.length === 0 ? (
+        <p className="text-[13px] text-muted">Nobody yet. Store managers mark an Animal or leader "Ready, waiting for a spot" at their raise check.</p>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {stores.map((store) => {
+            const mine = rows.filter((r) => r.storeName === store)
+            return (
+              <div key={store} className="flex flex-col gap-2">
+                <Eyebrow>{store}</Eyebrow>
+                {mine.map((r) => (
+                  <Row
+                    key={r.id}
+                    onClick={() => navigate(`/team/${r.id}`)}
+                    title={`${r.name} · ${ROLE_LABEL[r.role]} → ${r.readyFor ? ROLE_LABEL[r.readyFor] : '?'}`}
+                    meta={[r.since ? `Ready since ${fmtDate(r.since)}` : null, r.readyFor ? `${r.holdingTarget} ${ROLE_LABEL[r.readyFor]}${r.holdingTarget === 1 ? '' : 's'} at this shop now` : null].filter(Boolean).join(' · ')}
+                  >
+                    {r.note && <div className="mt-1 text-[12.5px] text-muted">“{r.note}”</div>}
+                  </Row>
+                ))}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </Panel>
   )
 }
 

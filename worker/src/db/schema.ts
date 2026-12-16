@@ -53,6 +53,10 @@ export const users = sqliteTable(
     leftReason: text('left_reason', { enum: ['quit', 'let_go', 'no_show', 'moved', 'school', 'other'] }),
     leftNote: text('left_note'),
     lastSignInAt: integer('last_sign_in_at'), // new-hire checklist (docs/team-records.md)
+    // Leadership bench (docs/team-records.md §7): ready for the next role, waiting for a spot. Only counts while role = benchRole.
+    benchRole: text('bench_role'),
+    benchSince: text('bench_since'),
+    benchNote: text('bench_note'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
@@ -322,7 +326,7 @@ export const followUps = sqliteTable('follow_ups', {
   audience: text('audience', { enum: ['manager', 'regional'] }).notNull().default('manager'),
   // Raise checks: how it was closed. wait = look again later (a new raise check is created); recommended = a raise
   // request was sent; raised = a regional or admin changed the wage or role directly.
-  decision: text('decision', { enum: ['wait', 'recommended', 'raised'] }),
+  decision: text('decision', { enum: ['wait', 'recommended', 'raised', 'ready'] }),
   raiseRequestId: integer('raise_request_id').references(() => raiseRequests.id),
   note: text('note').notNull(),
   dueDate: text('due_date').notNull(),

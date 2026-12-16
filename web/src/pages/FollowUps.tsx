@@ -2,6 +2,8 @@
 // manager's own, each with a summary of the employee for the conversation.
 // Raise checks (decided Dec 10, 2026): raises are based on performance, not time. A raise check closes only by
 // recommending a raise or promotion (regionals and admins: changing it) or by choosing Wait, which sets the next one.
+// Dec 16, 2026: Baristas and Animals write their review here first; Animals and leaders can be marked
+// "Ready, waiting for a spot" (the leadership bench).
 import { useState } from 'react'
 import { POSITION_LABEL, ROLE_LABEL, ROLES, type Position, type Role } from '../../../shared/constants'
 import { addDays, fmtDate, fmtDateLong, fmtMoney } from '../../../shared/dates'
@@ -9,6 +11,7 @@ import { FOLLOW_UP_KIND_LABEL, type FollowUpKind, type RaiseDecision } from '../
 import { percentChange } from '../../../shared/rules'
 import { api, useAction, useApi, type FollowUp, type Person } from '../lib/api'
 import { localToday } from '../lib/util'
+import { ReviewModal } from './Person'
 import { Button, Empty, ErrorNote, Eyebrow, Field, Input, Loading, Modal, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
 
 const KIND_STATUS: Record<FollowUpKind, Status> = {
@@ -21,7 +24,7 @@ const KIND_STATUS: Record<FollowUpKind, Status> = {
   raise_check: 'warning',
 }
 
-const DECISION_LABEL: Record<RaiseDecision, string> = { wait: 'Wait', recommended: 'Recommended', raised: 'Raised' }
+const DECISION_LABEL: Record<RaiseDecision, string> = { wait: 'Wait', recommended: 'Recommended', raised: 'Raised', ready: 'Ready, waiting for a spot' }
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
 const centsToDollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2))
 
@@ -140,6 +143,11 @@ interface Summary {
     waitsInARow: number
     waitChoices: number[]
     maxWaitDays: number
+    benchFor: Role | null
+    onBench: boolean
+    needsReview: boolean
+    reviewDone: boolean
+    reviewAreas: string[]
     canRecommend: boolean
     canEditPay: boolean
     lastRequest: { status: string; createdAt: number; toRole: Role | null; toWageCents: number | null; decisionNote: string | null } | null
@@ -312,18 +320,35 @@ function RaiseFacts({ s }: { s: Summary }) {
 /** Close a raise check: recommend (managers) or change (regionals and admins) a raise or promotion, or wait. */
 function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
   const r = s.raise!
-  const [mode, setMode] = useState<'raise' | 'wait' | null>(null)
+  const [mode, setMode] = useState<'raise' | 'wait' | 'ready' | null>(null)
+  const [reviewing, setReviewing] = useState(false)
   const [role, setRole] = useState<Role | ''>(s.person.role ?? '')
   const [wage, setWage] = useState(centsToDollars(r.wageCents))
   const [note, setNote] = useState('')
   const today = localToday()
-  const [nextDate, setNextDate] = useState(addDays(today, r.waitChoices[1] ?? 60))
+  const choices = r.waitChoices.filter((d) => d <= r.maxWaitDays)
+  const [nextDate, setNextDate] = useState(addDays(today, choices[choices.length - 1] ?? r.maxWaitDays))
   const raise = useAction(() =>
     r.canEditPay
       ? api(`/team/${s.person.id}`, { method: 'PATCH', body: { role: role || null, wageCents: dollarsToCents(wage), reason: note } })
       : api('/raises', { body: { userId: s.person.id, toRole: role || null, toWageCents: dollarsToCents(wage), note } }),
   )
   const wait = useAction(() => api(`/follow-ups/${s.followUp.id}/wait`, { body: { nextDate, note } }))
+  const ready = useAction(() => api(`/follow-ups/${s.followUp.id}/ready`, { body: { note } }))
+  const first = s.person.name.split(' ')[0]
+  if (r.needsReview && !r.reviewDone)
+    return (
+      <section className="flex flex-col gap-3 rounded-lg border border-line p-3">
+        <Eyebrow>Step 1: review</Eyebrow>
+        <p className="text-ink-muted">Write {first}'s review first. Then decide: a raise or promotion, or when to look again.</p>
+        <div>
+          <Button variant="primary" onClick={() => setReviewing(true)}>
+            Write review
+          </Button>
+        </div>
+        {reviewing && <ReviewModal personId={s.person.id} name={first} areas={r.reviewAreas} existing={null} onClose={() => setReviewing(false)} />}
+      </section>
+    )
   const pct = percentChange(r.wageCents, dollarsToCents(wage))
   const roles = r.canEditPay ? ROLES : ROLES.filter((x) => x !== 'manager')
   const unchanged = role === (s.person.role ?? '') && dollarsToCents(wage) === r.wageCents
@@ -339,10 +364,32 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
             {r.canEditPay ? 'Raise or promote' : 'Recommend a raise or promotion'}
           </Button>
         )}
+        {r.benchFor && (
+          <Button variant={mode === 'ready' ? 'primary' : 'secondary'} onClick={() => setMode('ready')}>
+            Ready, waiting for a spot
+          </Button>
+        )}
         <Button variant={mode === 'wait' ? 'primary' : 'secondary'} onClick={() => setMode('wait')}>
-          Wait
+          {r.benchFor && !r.onBench ? 'Not yet' : 'Wait'}
         </Button>
       </div>
+      {r.onBench && <p className="text-ink-muted">On the leadership bench: ready for {ROLE_LABEL[r.benchFor!]}, waiting for a spot.</p>}
+      {mode === 'ready' && r.benchFor && (
+        <>
+          <p className="text-ink-muted">
+            {first} goes on the leadership bench, ready for {ROLE_LABEL[r.benchFor]} when a spot opens. Your regional manager sees the bench. The next raise check (a pay check) comes in a year.
+          </p>
+          <Field label="Why are they ready? (required)">
+            <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Runs the floor on busy Saturdays, trains new hires, the crew follows them." />
+          </Field>
+          <ErrorNote error={ready.error} />
+          <div>
+            <Button variant="primary" disabled={!note.trim()} loading={ready.isPending} onClick={() => ready.mutate(undefined, { onSuccess: () => (toast(`${first} is on the leadership bench.`), onDone()) })}>
+              Put on the bench
+            </Button>
+          </div>
+        </>
+      )}
       {mode === 'raise' && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -380,7 +427,7 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
         <>
           <Field label="Look again on">
             <div className="flex flex-wrap items-center gap-2">
-              {r.waitChoices.map((d) => (
+              {choices.map((d) => (
                 <Button key={d} size="sm" variant={nextDate === addDays(today, d) ? 'primary' : 'secondary'} onClick={() => setNextDate(addDays(today, d))}>
                   {d} days
                 </Button>

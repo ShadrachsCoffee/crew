@@ -134,15 +134,26 @@ The original tablet design, kept for reference:
 - Team list: hire date, role, wage, next review, next raise check.
 - Default timing (configurable, not hard-coded):
   - Trainees: review and raise check at 90 days
-  - Everyone else: review every 180 days, raise check after 365 days at the same role and wage
+  - Everyone else: review every 180 days; raise checks by role (see **Career ladder** below)
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done (with an optional outcome note). Managers add their own any time.
 - **Team records** *(decided by Dustin, Dec 16, 2026; `docs/team-records.md`)*: each person has a page (Team → a name) with their whole history, last 4 weeks, open follow-ups and, for their first 30 days, a new-hire checklist. **Reviews** are written (Speed, Quality, Teamwork, Reliability rated Needs work / Getting there / Solid / Standout, plus strengths and what to work on; areas in `settings.reviews.areas`) and set the last review date. **Coaching notes** (coaching, verbal warning, written warning) record what happened and what was agreed, with an optional check-in follow-up. The author can correct either for 7 days; both are audit-logged and never deleted. Employees never see them in v1; nobody opens their own record. The regional sees the latest review on raise requests. Rules in `shared/teamRecords.ts`.
 - **Automatic follow-ups** *(decided by Dustin, Dec 10, 2026)*, created for the store manager with a summary of the employee (role, tenure, hours scheduled vs worked, late clock-ins, timecard problems, preferences, earlier follow-ups):
   - Trainees: every 2 weeks (the first 2 weeks after hire; the next is scheduled when one is done).
-  - Animals, Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done).
+  - Baristas and Animals: every 3 months; Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done; a new role starts its own clock).
   - More than 3 late clock-ins (over 5 min after the scheduled start, from Touchpoint timecards) in any 30 days.
-  - **Raise checks** *(decided by Dustin, Dec 10, 2026)*: raises are based on performance, not time in grade. After 90 days (Trainees) or 365 days (everyone else) at the same role and wage (`users.grade_since`: hire, last raise or last promotion), a Raise check follow-up asks the manager to decide. It closes only by **recommending** a raise or promotion (regionals and admins: making the change) or by **Wait**: a required note and a date 30/60/90 days out (up to 180), which creates the next raise check showing that note. A denied recommendation creates a new raise check 60 days out with the regional's note. A store manager's own raise check goes to their Regional Manager (`follow_ups.audience = 'regional'`, hidden from the manager). A Trainee or 2-month check-in within 14 days of a raise check is folded into it. Past-due ones at launch are spread over 4 weeks. Waits are audit-logged; 3+ Waits in a row show on the shop report.
+  - **Raise checks** *(decided by Dustin, Dec 10, 2026)*: raises are based on performance, not time in grade. After 90 days (Trainees) or 365 days (everyone else) at the same role and wage (`users.grade_since`: hire, last raise or last promotion), a Raise check follow-up asks the manager to decide. It closes only by **recommending** a raise or promotion (regionals and admins: making the change) or by **Wait**: a required note and a date 30/60/90 days out (up to 180), which creates the next raise check showing that note. A denied recommendation creates a new raise check 60 days out with the regional's note. A store manager's own raise check goes to their Regional Manager (`follow_ups.audience = 'regional'`, hidden from the manager). A Trainee or 2-month check-in within 14 days of a raise check is folded into it. Past-due ones at launch are spread over 4 weeks. Waits are audit-logged; 3+ Waits in a row show on the shop report (Trainees and Baristas only).
+  - **Career ladder** *(decided by Dustin, Dec 16, 2026; `docs/team-records.md` §6)*: Shift Leader and up is leadership; most people stay at Animal, and that's normal. A typical shop: 1 Manager, 2–3 Assistant Managers, 2–3 Shift Leaders, several Animals and Baristas, Trainees always coming in. Timing per role in `settings.followUps.ladder` (`shared/followups.ts`), counted from the last promotion or raise:
+
+    | Role | Check-in | Raise / promotion check | Longest Wait |
+    |---|---|---|---|
+    | Trainee | every 2 weeks | 90 days (ready for Barista?) | 180 days |
+    | Barista | every 3 months | 6 months (ready for Animal?) | **60 days**, so nobody is left a year |
+    | Animal | every 3 months | 6 months after the promotion (ready for Shift Leader?); after that, a pay check every 12 months | 180 days |
+    | Shift Leader, Assistant Manager | every 2 months | 12 months | 180 days |
+    | Manager | none | 12 months (by the regional) | 180 days |
+
+    Baristas and Animals **write their review at the raise check, before deciding** (the review then isn't listed separately). Animals and leaders can be marked **Ready, waiting for a spot**: they go on the **leadership bench** (Regional overview and the person page; `users.bench_role`, kept only while they hold that role), and the next raise check is a pay check a year out. A manager can take someone off the bench; both are audit-logged.
   - Timing lives in `settings.followUps` (`shared/followups.ts`).
 - **Wages are visible to Store Managers (their store), Regional Managers (their stores), Admins, and the accountant (Corey, the HQ timesheet approver) in the payroll report only.**
 

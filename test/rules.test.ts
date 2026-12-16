@@ -299,13 +299,13 @@ describe('reviews & raises', () => {
     expect(g.raiseDue).toBe('due')
   })
 
-  it('everyone else: review every 180 days, raise every 365', () => {
-    const g = growthSchedule({ role: 'barista', hireDate: '2025-01-01', lastReviewDate: '2026-06-01', lastRaiseDate: '2025-11-20' }, S, '2026-12-01')
+  it('leaders: review every 180 days, raise check every 365', () => {
+    const g = growthSchedule({ role: 'shift_leader', hireDate: '2025-01-01', lastReviewDate: '2026-06-01', lastRaiseDate: '2025-11-20' }, S, '2026-12-01')
     expect(g.nextReview).toBe('2026-11-28')
     expect(g.reviewDue).toBe('overdue')
     expect(g.nextRaise).toBe('2026-11-20')
     expect(g.raiseDue).toBe('overdue')
-    const later = growthSchedule({ role: 'barista', hireDate: '2025-01-01', lastReviewDate: '2026-11-01', lastRaiseDate: '2026-10-01' }, S, '2026-12-01')
+    const later = growthSchedule({ role: 'shift_leader', hireDate: '2025-01-01', lastReviewDate: '2026-11-01', lastRaiseDate: '2026-10-01' }, S, '2026-12-01')
     expect(later.reviewDue).toBeNull()
     expect(later.raiseDue).toBeNull()
   })

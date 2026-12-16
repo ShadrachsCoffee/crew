@@ -20,8 +20,8 @@ import {
 } from '../lib/core'
 import { ACCESS, LEFT_REASONS, ROLES, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
-import { FOLLOW_UP_KIND_LABEL, gradeSinceOf, validateWait, waitStreak } from '../../../shared/followups'
-import { closeRaiseCheck, raiseCheckAfterDenial, syncAutoFollowUps, waitOnRaiseCheck } from '../lib/followups'
+import { benchTarget, FOLLOW_UP_KIND_LABEL, gradeSinceOf, reviewCountsForCheck, timingFor, validateWait, waitStreak } from '../../../shared/followups'
+import { closeRaiseCheck, raiseCheckAfterDenial, readyOnRaiseCheck, reviewMissingForCheck, syncAutoFollowUps, waitOnRaiseCheck } from '../lib/followups'
 import { roleChangeRow, syncStoreManagers } from '../lib/history'
 import {
   canDecideRaise,
@@ -381,10 +381,33 @@ followUpRoutes.post('/:id/wait', async (c) => {
   if (f.kind !== 'raise_check') fail(422, 'Only raise checks can wait.')
   if (f.doneAt) fail(409, 'That raise check is already decided.')
   const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
-  const why = validateWait(b.nextDate ?? '', b.note ?? '', todayIn(store?.timezone ?? 'America/Chicago'), settings.followUps)
+  const today = todayIn(store?.timezone ?? 'America/Chicago')
+  const why = validateWait(b.nextDate ?? '', b.note ?? '', today, timingFor(settings.followUps, p.role)?.maxWaitDays ?? 180)
   if (why) fail(422, why)
+  const noReview = await reviewMissingForCheck(db, p, today)
+  if (noReview) fail(422, noReview)
   const r = await waitOnRaiseCheck(db, f, p, user, b.nextDate, b.note.trim())
   return c.json({ ok: true, nextId: r.next.id, waits: r.waits })
+})
+
+/** Raise check: ready for the next role, waiting for a spot (Animals and up). Puts them on the leadership bench. */
+followUpRoutes.post('/:id/ready', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ note: string }>(c)
+  const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, intParam(c.req.param('id'))) })
+  if (!f) fail(404, 'Not found.')
+  requireFollowUp(user, f)
+  if (f.kind !== 'raise_check') fail(422, 'Only raise checks can be closed this way.')
+  if (f.doneAt) fail(409, 'That raise check is already decided.')
+  const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
+  if (!timingFor(settings.followUps, p.role)?.bench || !benchTarget(p.role)) fail(422, `"Ready, waiting for a spot" is for Animals and leadership.`)
+  if (!b.note?.trim()) fail(422, 'Add a note: why are they ready?')
+  const today = todayIn(store?.timezone ?? 'America/Chicago')
+  const noReview = await reviewMissingForCheck(db, p, today)
+  if (noReview) fail(422, noReview)
+  const r = await readyOnRaiseCheck(db, f, p, user, b.note.trim(), today)
+  return c.json({ ok: true, nextId: r.next.id })
 })
 
 /** Store managers act on their store's follow-ups; a store manager's own raise check belongs to the regional. */
@@ -445,7 +468,12 @@ followUpRoutes.get('/:id/summary', async (c) => {
       wageCents: canSeeWages(user, f.storeId) ? p.wageCents : null,
       waitsInARow: waitStreak(checks, since ? zonedToUtc(since, 0, tz) : 0),
       waitChoices: settings.followUps.raiseWaitChoices,
-      maxWaitDays: settings.followUps.raiseMaxWaitDays,
+      maxWaitDays: timingFor(settings.followUps, p.role)?.maxWaitDays ?? 180,
+      benchFor: timingFor(settings.followUps, p.role)?.bench ? benchTarget(p.role) : null,
+      onBench: !!p.benchRole && p.benchRole === p.role,
+      needsReview: !!timingFor(settings.followUps, p.role)?.reviewWithCheck,
+      reviewDone: reviewCountsForCheck((await db.query.reviews.findFirst({ where: eq(schema.reviews.userId, p.id), orderBy: desc(schema.reviews.date) }))?.date ?? null, f.dueDate, today),
+      reviewAreas: settings.reviews.areas,
       canRecommend: !canRecommendRaise(user, p),
       canEditPay: user.access === 'admin' || canEditPayAndRole(user, f.storeId),
       lastRequest: lastReq ? { status: lastReq.status, createdAt: lastReq.createdAt, toRole: lastReq.toRole, toWageCents: canSeeWages(user, f.storeId) ? lastReq.toWageCents : null, decisionNote: lastReq.decisionNote } : null,
@@ -546,6 +574,8 @@ raiseRoutes.post('/', async (c) => {
   if (user.access === 'manager' && toRole === 'manager') fail(403, 'Promotions to Manager are handled by the regional manager.')
   const pending = await db.query.raiseRequests.findFirst({ where: and(eq(schema.raiseRequests.userId, u.id), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin'])) })
   if (pending) fail(409, 'There is already a pending request for this person.')
+  const noReview = await reviewMissingForCheck(db, u, todayIn((await db.query.stores.findFirst({ where: eq(schema.stores.id, u.storeId!) }))?.timezone ?? 'America/Chicago'))
+  if (noReview) fail(422, noReview)
   const [row] = await db
     .insert(schema.raiseRequests)
     .values({ userId: u.id, storeId: u.storeId!, requestedBy: user.id, fromRole: u.role, toRole, fromWageCents: u.wageCents, toWageCents: toWage, note: b.note.trim(), createdAt: Date.now() })
