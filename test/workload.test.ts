@@ -130,8 +130,9 @@ describe('measured pace', () => {
 })
 
 describe('whole people', () => {
-  it("rounds up: any work needs someone, and over one person's hour needs another", () => {
-    expect([0, 5, 22, 45, 46, 54, 90, 91].map((m) => peopleNeeded(m, 45))).toEqual([0, 1, 1, 1, 2, 2, 2, 3])
+  it('rounds up: any work needs someone, and each person carries up to 110% of an hour', () => {
+    // 45 min = 100%, 49.5 = 110%, 54 = 120%, 99 = 220%
+    expect([0, 5, 22, 45, 46, 49.5, 50, 54, 99, 100].map((m) => peopleNeeded(m, 45))).toEqual([0, 1, 1, 1, 1, 1, 2, 2, 2, 3])
   })
   it("shows how busy that is, as a share of one person's hour", () => {
     expect([0, 15.75, 45, 54].map((m) => busyPercent(m, 45))).toEqual([0, 35, 100, 120])

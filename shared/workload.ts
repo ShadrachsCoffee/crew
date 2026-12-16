@@ -139,11 +139,13 @@ const median = (a: number[]) => {
   const s = [...a].sort((x, y) => x - y)
   return s.length ? s[s.length >> 1] : null
 }
+/** One person can carry up to 110% of their hour before another is needed (Robby, Dec 16, 2026). */
+export const ONE_PERSON_MAX = 1.1
 /**
- * People needed are whole and round up: any drink work needs someone there, and 1.2 people of work means one
- * person falls behind, so 2 (Robby, Dec 16, 2026). `busy` is the work as a share of one person's hour.
+ * People needed are whole and round up: any drink work needs someone there, and each person can carry up to
+ * 110% of an hour, so 105% is 1 and 120% is 2 (Robby, Dec 16, 2026). `busy` is the work as a share of one person's hour.
  */
-export const peopleNeeded = (minutes: number, capacity: number) => (minutes > 0 ? Math.ceil(minutes / capacity - 1e-9) : 0)
+export const peopleNeeded = (minutes: number, capacity: number) => (minutes > 0 ? Math.ceil(minutes / capacity / ONE_PERSON_MAX - 1e-9) : 0)
 export const busyPercent = (minutes: number, capacity: number) => Math.round((minutes / capacity) * 100)
 
 export interface WorkloadCell {

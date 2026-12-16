@@ -1,6 +1,7 @@
 // Station workload (docs/touchpoint-import.md §3): seconds of work per drink at Hot Bar and Middle, the capacity
 // setting, people needed by weekday and hour, and the store's measured pace. Store managers and above.
-import { useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { WEEKDAYS } from '../../../shared/constants'
 import { fmtDate, fmtMinutesOfDay, fmtMoney } from '../../../shared/dates'
 import { TIMING_LABEL, TIMING_STEPS, type MeasuredPace, type StationTiming, type Workload, type WorkloadCell } from '../../../shared/workload'
@@ -67,7 +68,7 @@ export function WorkloadPage() {
                   ))}
                 </ul>
                 <p className="mt-3 text-[12.5px] text-muted">
-                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there. Under it, how busy that is as a share of one person's hour (35% leaves time for other jobs; 120% means one person would fall behind). Window isn't counted.
+                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and one person can carry up to 110% of an hour. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
                   {d.workload.hourWindowPulls > 0 ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
                 </p>
               </Panel>
@@ -168,7 +169,109 @@ export function WorkloadPage() {
   )
 }
 
+// Cell details: on a computer they appear next to the cursor after resting on a cell; on a phone or tablet,
+// after pressing and holding. 400 ms is long enough not to flicker while the mouse passes over the grid, and
+// close to the phone's own long-press.
+const TIP_DELAY = 400
+
+interface Tip {
+  x: number
+  y: number
+  touch: boolean
+  title: string
+  people: number
+  busy: number
+  drinks: number
+  minutes: number
+}
+
+function useCellTip() {
+  const [tip, setTip] = useState<Tip | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const pos = useRef({ x: 0, y: 0 })
+  const shown = useRef(false)
+  shown.current = !!tip
+  const clear = () => window.clearTimeout(timer.current)
+  // A touch tip stays until the next tap or scroll anywhere.
+  useEffect(() => {
+    if (!tip?.touch) return
+    const close = () => setTip(null)
+    const t = window.setTimeout(() => {
+      document.addEventListener('pointerdown', close)
+      window.addEventListener('scroll', close, true)
+    })
+    return () => (window.clearTimeout(t), document.removeEventListener('pointerdown', close), window.removeEventListener('scroll', close, true))
+  }, [tip?.touch])
+  useEffect(() => clear, [])
+  const handlers = (data: Omit<Tip, 'x' | 'y' | 'touch'>) => ({
+    onPointerEnter: (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      pos.current = { x: e.clientX, y: e.clientY }
+      clear()
+      // Already showing one: move straight to this cell.
+      if (shown.current) setTip({ ...data, ...pos.current, touch: false })
+      else timer.current = window.setTimeout(() => setTip({ ...data, ...pos.current, touch: false }), TIP_DELAY)
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      pos.current = { x: e.clientX, y: e.clientY }
+      if (shown.current) setTip((t) => (t && !t.touch ? { ...t, ...pos.current } : t))
+    },
+    onPointerLeave: (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      clear()
+      setTip(null)
+    },
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.pointerType === 'mouse') return
+      const at = { x: e.clientX, y: e.clientY }
+      clear()
+      timer.current = window.setTimeout(() => setTip({ ...data, ...at, touch: true }), TIP_DELAY)
+    },
+    // Lifting the finger early, or scrolling, cancels it.
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+  })
+  return { tip, handlers }
+}
+
+function CellTip({ tip }: { tip: Tip }) {
+  const w = 208
+  // Mouse: below-right of the cursor (flipped near the right edge). Touch: above the finger, where it can be seen.
+  const left = tip.touch ? Math.min(Math.max(8, tip.x - w / 2), window.innerWidth - w - 8) : tip.x + 14 + w > window.innerWidth - 8 ? tip.x - 14 - w : tip.x + 14
+  const style = tip.touch ? { left, top: tip.y - 16, transform: 'translateY(-100%)' } : { left, top: tip.y + 16 }
+  const over = tip.busy > 110
+  // Into <body>: the page's fade-in animation would otherwise shift a fixed-position box.
+  return createPortal(
+    <div role="tooltip" className="animate-scale-in pointer-events-none fixed z-50 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-[12.5px] shadow-md" style={{ ...style, width: w }}>
+      <div className="font-medium">{tip.title}</div>
+      <div className="mt-1.5 flex items-baseline justify-between gap-2">
+        <span className="text-muted">Busy</span>
+        <span className="text-[15px] font-semibold tabular-nums" style={over ? { color: 'var(--accent)' } : undefined}>
+          {tip.busy}%
+        </span>
+      </div>
+      <p className="mt-0.5 text-muted">
+        {tip.people === 0
+          ? 'No drink work'
+          : tip.people === 1
+            ? tip.busy > 100
+              ? "Of one person's hour: slightly over, still one person"
+              : "Of one person's hour"
+            : `Of one person's hour, so ${tip.people} people (about ${Math.round(tip.busy / tip.people)}% each)`}
+      </p>
+      <p className="mt-1.5 tabular-nums text-faint">
+        {Math.round(tip.drinks)} drinks · {Math.round(tip.minutes)} min of work
+      </p>
+    </div>,
+    document.body,
+  )
+}
+
 function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) {
+  const { tip, handlers } = useCellTip()
+  const name = station === 'hotBar' ? 'Hot Bar' : 'Middle'
   const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople, busy: c.hotBarBusy } : { min: c.middleMinutes, ppl: c.middlePeople, busy: c.middleBusy })
   const byKey = new Map(w.cells.map((c) => [`${c.weekday}|${c.hour}`, c]))
   const max = Math.max(1, ...w.cells.map((c) => get(c).min))
@@ -192,18 +295,18 @@ function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) 
                 <td className="pr-1 text-right text-faint">{hr(h)}</td>
                 {WEEKDAYS.map((_, wd) => {
                   const c = byKey.get(`${wd}|${h}`)
-                  if (!c) return <td key={wd} className="h-11 rounded-md bg-sunken" />
+                  if (!c) return <td key={wd} className="h-9 rounded-md bg-sunken" />
                   const v = get(c)
                   const pct = Math.round((v.min / max) * 85)
                   return (
                     <td
                       key={wd}
-                      title={`${WEEKDAYS[wd]} ${hr(h)}: ${Math.round(c.drinks)} drinks, ${Math.round(v.min)} min of work, ${v.busy}% of one person's hour`}
-                      className="h-11 rounded-md text-center leading-tight"
+                      {...handlers({ title: `${WEEKDAYS[wd]} ${hr(h)} · ${name}`, people: v.ppl, busy: v.busy, drinks: c.drinks, minutes: v.min })}
+                      aria-label={`${WEEKDAYS[wd]} ${hr(h)}: ${v.ppl} ${v.ppl === 1 ? 'person' : 'people'}, ${v.busy}% busy, ${Math.round(c.drinks)} drinks`}
+                      className="h-9 cursor-default select-none rounded-md text-center [-webkit-touch-callout:none]"
                       style={{ background: `color-mix(in srgb, var(--accent) ${pct}%, var(--bg-sunken))`, color: pct > 50 ? 'var(--accent-fg)' : undefined }}
                     >
-                      <div className="text-[13px] font-semibold">{v.ppl}</div>
-                      {v.ppl > 0 && <div className="text-[10.5px] opacity-75">{v.busy}%</div>}
+                      {v.ppl}
                     </td>
                   )
                 })}
@@ -212,6 +315,7 @@ function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) 
           </tbody>
         </table>
       </div>
+      {tip && <CellTip tip={tip} />}
     </Panel>
   )
 }
