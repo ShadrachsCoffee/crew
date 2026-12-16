@@ -97,6 +97,18 @@ station_timing            store_id, step, seconds;  store_capacity (store_id, mi
 imports                   id, user_id, kind, stores, from_date, to_date, rows, created_at
 ```
 
+## 5. Automatic feed (built Dec 16, 2026)
+
+Touchpoint data now comes in by itself. The shadrachs-insights sync is the **only** caller of the Touchpoint API at Shadrach's (one request at a time is allowed) and writes a shared D1 database, `touchpoint`. Crew binds it as `TP_DB` and only reads it (`worker/src/lib/touchpointFeed.ts`, rules in `shared/touchpointFeed.ts`):
+
+- **Which shop is which:** each Crew shop picks its Touchpoint store (service ID, e.g. Nettleton Ave = sc003) on the Touchpoint data page. Regionals (their stores) and admins. Audited.
+- **When:** the hourly cron and **Update now** (at most once a minute per shop). Each run reads today, the last 3 days, and any day in the last 8 weeks not read yet or read before insights' nightly run finished it, up to 14 days. A day is only rewritten when its data changed. Days with nothing in the feed are left alone, so uploaded files for older days are kept.
+- **Timecards** (`tp_timecards`, `tp_employees`) become Touchpoint punches, replacing that day's Touchpoint punches. Same rules as the Timecard Audit Log: under 15 minutes is a duplicate; over 16 hours or ending another day is a missed clock-out (left open, flagged). Then attendance and auto follow-ups run. The feed has no edit history, so "entered later" and "edited" flags still need the Audit Log file.
+- **People** match by the remembered Touchpoint employee ID (`users.touchpoint_employee_id`), else by name when exactly one person has it (then remembered). The rest are listed for matching by hand (audited); matching re-reads every day.
+- **Sales by hour** = insights' `orders.net_sales_cents` (paid orders, after discounts, no gift or VIP cards), which matches Touchpoint Peak's Net Sales exactly. Gross Revenue uploads were before discounts, so feed days read a little lower.
+- **Drink mix** per day from `order_line_options` (sale lines, comps included), counted with the same groups as All Options.
+- Off while Crew uses demo sign-in (`TOUCHPOINT_FEED_ALLOW_DEMO=yes` in `.dev.vars` for local testing with made-up data).
+
 ## Open questions
 
 1. Can Touchpoint **send these reports automatically** (API or scheduled email export)? If so, Crew could import them on a schedule instead of by upload.

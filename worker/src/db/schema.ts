@@ -21,6 +21,8 @@ export const stores = sqliteTable('stores', {
   layout: text('layout', { mode: 'json' }).$type<import('../../../shared/shopLayout').ShopLayout>(),
   // The shop's own email (e.g. caraway@…): the warehouse's replies to a pick list go here (docs/orders.md).
   email: text('email'),
+  // Touchpoint service ID (e.g. sc003) in the shared "touchpoint" database the insights sync fills. Null = no automatic feed.
+  touchpointServiceId: text('touchpoint_service_id'),
 })
 
 export const users = sqliteTable(
@@ -47,6 +49,8 @@ export const users = sqliteTable(
     canOrder: integer('can_order', { mode: 'boolean' }),
     // Name as Touchpoint writes it ("First Last"), when it differs from the Crew name. Used to match timecards.
     touchpointName: text('touchpoint_name'),
+    // Touchpoint employee ID (e.g. sc003~…) from the automatic feed, remembered once matched.
+    touchpointEmployeeId: text('touchpoint_employee_id'),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
     // When someone is deactivated: their last day and why (turnover reporting, shared/managerStats.ts).
     leftDate: text('left_date'),
@@ -488,7 +492,7 @@ export const touchpointImports = sqliteTable('touchpoint_imports', {
   userId: integer('user_id')
     .notNull()
     .references(() => users.id),
-  kind: text('kind', { enum: ['timecards', 'gross', 'options'] }).notNull(),
+  kind: text('kind', { enum: ['timecards', 'gross', 'options', 'feed'] }).notNull(), // feed: the automatic Touchpoint feed
   fromDate: text('from_date').notNull(),
   toDate: text('to_date').notNull(),
   shifts: integer('shifts').notNull(), // timecards: shifts; other reports: 0
@@ -853,3 +857,36 @@ export const transferItems = sqliteTable(
   },
   (t) => [index('transfer_items_transfer_idx').on(t.transferId)],
 )
+
+// ---- Automatic Touchpoint feed (read from the shared insights database; shared/touchpointFeed.ts) ----
+
+/** Each day read from the feed: hashes so a day is only rewritten when it changed, and whether its sales were complete. */
+export const touchpointFeedDays = sqliteTable(
+  'touchpoint_feed_days',
+  {
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    date: text('date').notNull(),
+    timecardsHash: text('timecards_hash'),
+    salesHash: text('sales_hash'),
+    salesComplete: integer('sales_complete', { mode: 'boolean' }).notNull().default(false),
+    timecards: integer('timecards').notNull().default(0),
+    salesCents: integer('sales_cents').notNull().default(0),
+    drinks: integer('drinks').notNull().default(0),
+    syncedAt: integer('synced_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.date] })],
+)
+
+/** The last feed run per store, shown on the Touchpoint data page. */
+export const touchpointFeedState = sqliteTable('touchpoint_feed_state', {
+  storeId: integer('store_id')
+    .primaryKey()
+    .references(() => stores.id),
+  lastRunAt: integer('last_run_at').notNull(),
+  lastChangedAt: integer('last_changed_at'),
+  lastError: text('last_error'),
+  sourceSyncedAt: integer('source_synced_at'), // insights' sync_state.last_synced_ts, ms
+  sourceFullDay: text('source_full_day'),
+})
