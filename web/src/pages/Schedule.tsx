@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftLengthWarnings, shiftMinutes } from '../../../shared/rules'
+import { rankCandidates } from '../../../shared/candidates'
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
@@ -25,7 +26,7 @@ export function SchedulePage() {
   const [week, setWeek] = useWeekParam()
   const forecast = useForecast(store?.id)
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
-  const [editing, setEditing] = useState<{ shift?: Shift; userId?: number; date?: string } | null>(null)
+  const [editing, setEditing] = useState<ShiftInit | null>(null)
   const [confirm, setConfirm] = useState<'clear' | 'publish' | null>(null)
   const q = useApi<SchedulePayload>(store ? `/schedule?storeId=${store.id}&week=${week}` : null)
   const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy', { body: { storeId: store!.id, week } }))
@@ -117,7 +118,7 @@ export function SchedulePage() {
         </div>
       ) : null}
       <DeadlineBanner storeId={store.id} currentWeek={week} compact />
-      <AutoScheduleBar data={d} week={week} />
+      <AutoScheduleBar data={d} week={week} onFill={(u) => setEditing({ date: u.date, startMin: u.startMin, endMin: u.endMin, position: u.position })} />
       {d.unreadAlerts > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-line bg-surface px-3 py-2 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <span>
@@ -315,15 +316,19 @@ function ShiftChip({ shift, unavailable, onClick }: { shift: Shift; unavailable?
 // Add / edit shift
 // ---------------------------------------------------------------------------
 
-function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { shift?: Shift; userId?: number; date?: string }; onClose: () => void }) {
+/** What the shift window opens with: an existing shift, a cell (person and day), or an unfilled spot (day, times, position). */
+type ShiftInit = { shift?: Shift; userId?: number; date?: string; startMin?: number; endMin?: number; position?: ShiftPosition }
+
+function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: ShiftInit; onClose: () => void }) {
   const s = init.shift
-  const [userId, setUserId] = useState<number>(s?.userId ?? init.userId ?? data.people[0]?.id)
+  // An unfilled spot opens with nobody picked, so the manager chooses from Who can work this.
+  const [userId, setUserId] = useState<number>(s?.userId ?? init.userId ?? (init.startMin != null ? 0 : data.people[0]?.id))
   const [date, setDate] = useState(s?.date ?? init.date ?? data.days[0])
   const initialOpen = data.dayHours[s?.date ?? init.date ?? data.days[0]]?.open ?? 6 * 60
-  const [start, setStart] = useState(toTimeInput(s?.startMin ?? initialOpen - 30))
-  const [end, setEnd] = useState(toTimeInput(s?.endMin ?? initialOpen + 7 * 60 + 30))
+  const [start, setStart] = useState(toTimeInput(s?.startMin ?? init.startMin ?? initialOpen - 30))
+  const [end, setEnd] = useState(toTimeInput(s?.endMin ?? init.endMin ?? initialOpen + 7 * 60 + 30))
   const [segs, setSegs] = useState<{ position: ShiftPosition; hours: string }[]>(
-    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: data.positions[0], hours: '' }],
+    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: init.position ?? data.positions[0], hours: '' }],
   )
   // Only the shop's positions, plus one an existing shift still uses (so it shows; saving asks for a new one).
   const options = (current: ShiftPosition) => (data.positions.includes(current) ? data.positions : [...data.positions, current])
@@ -347,7 +352,9 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
     return s ? api(`/schedule/shifts/${s.id}`, { method: 'PUT', body: payload }) : api('/schedule/shifts', { body: payload })
   })
   const remove = useAction(() => api(`/schedule/shifts/${s!.id}`, { method: 'DELETE' }))
-  const localError = data.dayHours[date]?.closed
+  const localError = !userId
+    ? 'Pick who works it.'
+    : data.dayHours[date]?.closed
     ? 'The store is closed that day.'
     : !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
   const off = data.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
@@ -392,6 +399,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
         <div className="grid grid-cols-2 gap-3">
           <Field label="Team member">
             <Select value={userId} onChange={(e) => setUserId(Number(e.target.value))}>
+              {!userId && <option value={0}>Pick someone…</option>}
               {data.people.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -415,6 +423,9 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
             <Input type="time" step={900} value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+        {total > 0 && segments.length > 0 && (
+          <WhoCanWork data={data} date={date} startMin={startMin} endMin={endMin} position={segments[0].position} ignoreShiftId={s?.id} replacing={!!s} picked={userId} onPick={setUserId} />
+        )}
         {off && <Pill status={off.status === 'approved' ? 'warning' : 'pending'}>{off.status === 'approved' ? 'Has approved time off this day' : 'Has requested this day off'}</Pill>}
         {day && (
           <div className={cx('-mt-1 text-[12.5px]', day.closed ? 'font-medium text-accent' : 'text-muted')}>
@@ -473,5 +484,77 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
         <ErrorNote error={save.error ?? remove.error ?? (localError && total !== 0 ? localError : null)} />
       </div>
     </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Who can work this? (shared/candidates.ts)
+// ---------------------------------------------------------------------------
+
+function WhoCanWork(props: { data: SchedulePayload; date: string; startMin: number; endMin: number; position: ShiftPosition; ignoreShiftId?: number; replacing: boolean; picked: number; onPick: (id: number) => void }) {
+  const { data } = props
+  const [all, setAll] = useState(false)
+  const list = useMemo(
+    () =>
+      rankCandidates({
+        people: data.people,
+        shifts: data.shifts,
+        timeOff: data.timeOff,
+        availability: data.availability,
+        preferences: data.preferences,
+        overtimeMinutes: data.overtimeMinutes,
+        date: props.date,
+        startMin: props.startMin,
+        endMin: props.endMin,
+        position: props.position,
+        ignoreShiftId: props.ignoreShiftId,
+      }),
+    [data, props.date, props.startMin, props.endMin, props.position, props.ignoreShiftId],
+  )
+  const others = list.filter((c) => !(props.replacing && c.id === props.picked))
+  const good = others.filter((c) => c.fit === 'good').length
+  const shown = all ? others : others.slice(0, Math.max(4, Math.min(good, 6)))
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[13.5px]">{props.replacing ? 'Replace with' : 'Who can work this?'}</span>
+        <span className="text-[12px] text-muted">
+          {good} good fit{good === 1 ? '' : 's'}
+        </span>
+      </div>
+      <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        {shown.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            disabled={c.fit === 'blocked'}
+            onClick={() => props.onPick(c.id)}
+            className={cx(
+              'flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              c.id === props.picked ? 'border-accent bg-accent-wash' : 'border-line hover:bg-hover',
+            )}
+          >
+            <span className="flex items-center gap-2 text-[13px]">
+              <span className="font-medium">{c.name}</span>
+              <span className="text-[12px] text-muted">{c.role ? ROLE_LABEL[c.role] : ''}</span>
+              {c.fit === 'good' && <Pill status="success">Good fit</Pill>}
+              {c.fit === 'blocked' && <Pill status="inert">Can't</Pill>}
+            </span>
+            <span className="flex flex-wrap gap-x-2 text-[12px] leading-snug">
+              {c.notes.map((n, i) => (
+                <span key={i} className={n.tone === 'warn' ? 'text-accent' : n.tone === 'good' ? 'text-ink' : 'text-muted'}>
+                  {n.text}
+                </span>
+              ))}
+            </span>
+          </button>
+        ))}
+      </div>
+      {others.length > shown.length && (
+        <button type="button" onClick={() => setAll(true)} className="cursor-pointer self-start text-[12px] font-medium text-accent hover:underline">
+          Show everyone ({others.length})
+        </button>
+      )}
+    </div>
   )
 }

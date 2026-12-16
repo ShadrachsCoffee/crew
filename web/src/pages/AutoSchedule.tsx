@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { POSITION_LABEL, type Position } from '../../../shared/constants'
 import { fmtDate, fmtDuration, fmtMinutesOfDay, fmtMoney } from '../../../shared/dates'
-import { RULE_BLOCK_TEXT, unfilledLabel, type AutoRules, type GenSummary, type RuleKey } from '../../../shared/autoSchedule'
+import { RULE_BLOCK_TEXT, unfilledLabel, type AutoRules, type GenSummary, type RuleKey, type Unfilled } from '../../../shared/autoSchedule'
 import { api, useAction, useApi, type SchedulePayload } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
 import { Button, Checkbox, cx, ErrorNote, Icon, Input, Modal, Select, toast } from '../ui/kit'
@@ -20,7 +20,7 @@ interface AutoState {
  * The auto-schedule bar on the Schedule page (docs/auto-schedule.md): on/off, Rules, Generate this week,
  * and the Draft ready summary with Undo. Store Managers, Regional Managers and Admins.
  */
-export function AutoScheduleBar({ data, week }: { data: SchedulePayload; week: string }) {
+export function AutoScheduleBar({ data, week, onFill }: { data: SchedulePayload; week: string; onFill: (u: Unfilled) => void }) {
   const storeId = data.store.id
   const q = useApi<AutoState>(`/auto-schedule?storeId=${storeId}&week=${week}`)
   const [rulesOpen, setRulesOpen] = useState(false)
@@ -75,7 +75,7 @@ export function AutoScheduleBar({ data, week }: { data: SchedulePayload; week: s
           </>
         )}
       </div>
-      {run && <DraftReady run={run} data={data} onHide={() => setHidden(run.id)} />}
+      {run && <DraftReady run={run} data={data} onHide={() => setHidden(run.id)} onFill={onFill} />}
       {rulesOpen && <RulesModal storeId={storeId} state={a} onClose={() => setRulesOpen(false)} />}
       {genOpen && <GenerateModal data={data} week={week} onClose={() => setGenOpen(false)} />}
     </>
@@ -137,11 +137,15 @@ function Line({ children, tone }: { children: ReactNode; tone?: 'warn' }) {
   return <li className={cx('text-[13px]', tone === 'warn' ? 'text-accent' : 'text-muted')}>{children}</li>
 }
 
-function DraftReady({ run, data, onHide }: { run: NonNullable<AutoState['lastRun']>; data: SchedulePayload; onHide: () => void }) {
+function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState['lastRun']>; data: SchedulePayload; onHide: () => void; onFill: (u: Unfilled) => void }) {
   const s = run.summary
   const undo = useAction(() => api<{ removed: number; restored: number }>('/auto-schedule/undo', { body: { runId: run.id } }))
   const blocks = Object.entries(s.ruleBlocks).filter(([, n]) => n) as [RuleKey, number][]
   const time = (m: number) => fmtMinutesOfDay(m, true)
+  // A spot counts as filled once a shift in that position covers most of it.
+  const open = s.unfilled.filter(
+    (u) => !data.shifts.some((x) => x.date === u.date && x.segments.some((g) => g.position === u.position) && Math.min(x.endMin, u.endMin) - Math.max(x.startMin, u.startMin) >= (u.endMin - u.startMin) / 2),
+  )
   return (
     <div className="mb-3 border border-line bg-surface p-3" style={{ borderLeft: '3px solid var(--status-success)' }}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -169,13 +173,21 @@ function DraftReady({ run, data, onHide }: { run: NonNullable<AutoState['lastRun
           <section>
             <div className="mb-1 text-[12px] font-medium uppercase tracking-wide text-faint">Couldn't fill</div>
             <ul className="flex flex-col gap-0.5">
-              {s.unfilled.slice(0, 12).map((u, i) => (
-                <Line key={i} tone="warn">
-                  {fmtDate(u.date, true)} {time(u.startMin)}–{time(u.endMin)} · {unfilledLabel(u)}
-                  {u.leftForCrew ? ' · left open for crew' : ''}
-                </Line>
+              {open.slice(0, 12).map((u, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 text-[13px] text-accent">
+                  <span>
+                    {fmtDate(u.date, true)} {time(u.startMin)}–{time(u.endMin)} · {unfilledLabel(u)}
+                    {u.leftForCrew ? ' · left open for crew' : ''}
+                  </span>
+                  {data.editable && (
+                    <Button size="sm" onClick={() => onFill(u)}>
+                      Fill
+                    </Button>
+                  )}
+                </li>
               ))}
-              {s.unfilled.length > 12 && <Line>and {s.unfilled.length - 12} more</Line>}
+              {open.length > 12 && <Line>and {open.length - 12} more</Line>}
+              {open.length === 0 && <Line>All filled.</Line>}
             </ul>
           </section>
         )}
