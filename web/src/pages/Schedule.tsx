@@ -3,6 +3,7 @@ import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftLengthWarnings, shiftMinutes } from '../../../shared/rules'
 import { rankCandidates } from '../../../shared/candidates'
+import { ISSUE_LABEL, scheduleIssues, type Issue, type IssueKind } from '../../../shared/scheduleCheck'
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
@@ -58,7 +59,7 @@ export function SchedulePage() {
   // The shop's positions, plus any older ones still on this week's shifts (e.g. after the layout changed).
   const usedThisWeek = new Set(d.shifts.flatMap((s) => s.segments.map((x) => x.position)))
   const shownPositions = [...d.positions, ...SHIFT_POSITIONS.filter((p) => !d.positions.includes(p) && usedThisWeek.has(p))]
-  const uncoveredDays = d.days.some((day) => !d.dayHours[day]?.closed && d.positions.some((p) => !cov.get(day)?.[p]))
+  const issues = scheduleIssues(d)
   const offOn = (userId: number, date: string) => d.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
 
   return (
@@ -277,13 +278,21 @@ export function SchedulePage() {
           <>
             <Button onClick={() => setConfirm(null)}>Cancel</Button>
             <Button variant="primary" loading={publish.isPending} onClick={() => publish.mutate(undefined, { onSuccess: (r) => (setConfirm(null), toast(`Published. Texted ${r.notified} people.`)) })}>
-              Publish & text team
+              {issues.length ? 'Publish anyway' : 'Publish & text team'}
             </Button>
           </>
         }
       >
         <p className="text-[13.5px] text-muted">Everyone scheduled for {fmtWeek(week)} can see their shifts and gets a text.</p>
-        {uncoveredDays && <p className="mt-3 text-[13px] text-accent">Some days have positions with nobody on them.</p>}
+        <IssueList
+          issues={issues}
+          onOpen={(x) => {
+            setConfirm(null)
+            const shift = x.shiftId != null ? d.shifts.find((sh) => sh.id === x.shiftId) : undefined
+            if (shift) setEditing({ shift })
+            else if (x.kind === 'uncovered' && x.date) setEditing({ date: x.date, position: d.positions.find((pos) => !cov.get(x.date!)?.[pos]) })
+          }}
+        />
       </Modal>
     </div>
   )
@@ -555,6 +564,38 @@ function WhoCanWork(props: { data: SchedulePayload; date: string; startMin: numb
           Show everyone ({others.length})
         </button>
       )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Check before publishing (shared/scheduleCheck.ts)
+// ---------------------------------------------------------------------------
+
+function IssueList({ issues, onOpen }: { issues: Issue[]; onOpen: (x: Issue) => void }) {
+  if (!issues.length) return <p className="mt-3 text-[13px] text-muted">Nothing to look at: every shift fits availability, store hours and the hour limits, and every position is covered.</p>
+  const kinds = [...new Set(issues.map((x) => x.kind))] as IssueKind[]
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      <div className="text-[13.5px] font-medium">
+        {issues.length} thing{issues.length === 1 ? '' : 's'} to look at first
+        <span className="font-normal text-muted"> · {kinds.map((k) => `${ISSUE_LABEL[k]} ${issues.filter((x) => x.kind === k).length}`).join(' · ')}</span>
+      </div>
+      <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+        {issues.map((x, i) => (
+          <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px]">
+            <span className="min-w-0">
+              <span className="font-medium text-accent">{ISSUE_LABEL[x.kind]}</span> <span className="text-muted">{x.text}</span>
+            </span>
+            {(x.shiftId != null || x.kind === 'uncovered') && (
+              <Button size="sm" onClick={() => onOpen(x)}>
+                {x.kind === 'uncovered' ? 'Add' : 'Open'}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="text-[12.5px] text-muted">You can still publish: these are reminders, not blocks.</p>
     </div>
   )
 }
