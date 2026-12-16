@@ -1,6 +1,6 @@
 # Covering for the store manager (Assistant Managers)
 
-*Decided by Dustin, Dec 16, 2026 (CLAUDE.md open question 8). Details marked "default" are Dustin's to confirm.*
+*Decided by Dustin, Dec 16, 2026 (CLAUDE.md open question 8), including the details below.*
 
 When the store manager is away (vacation, sick, a busy week), an **Assistant Manager covers** for set dates and gets
 the manager's day-to-day tasks for that store, only for those dates. Shift Leaders stay at Crew access (plus ordering
@@ -11,8 +11,8 @@ if the store manager turns it on). Outside a cover, Assistant Managers have Crew
 - **Who names them:** the Store Manager (their store), the Regional Manager (their stores) or an Admin.
   Store settings → **Covering**.
 - **Who can cover:** an active Assistant Manager at that store.
-- **Dates:** a first and last day, starting today or later; at most **31 days** per cover (default,
-  `settings.covering.maxDays`); up to 13 weeks ahead. More than one Assistant Manager can cover the same days.
+- **Dates:** a first and last day, starting today or later; at most **31 days** per cover
+  (`settings.covering.maxDays`); up to 13 weeks ahead. More than one Assistant Manager can cover the same days.
 - It **ends on its own** after the last day. The store manager can end it early or remove one that hasn't started.
 - The Assistant Manager gets a **text** when named ("You're covering for <manager> at <store>, Dec 20–27") and sees a
   banner in Crew while covering.
@@ -23,14 +23,14 @@ if the store manager turns it on). Outside a cover, Assistant Managers have Crew
 
 | Area | Can do |
 |---|---|
-| **Approvals** | Approve or deny time off (including Approve & remove shifts), shift swaps (they see the swap reason, like the store manager, default) and availability changes; enter an unpaid time-off request for someone |
+| **Approvals** | Approve or deny time off (including Approve & remove shifts), shift swaps (they see the swap reason, like the store manager) and availability changes; enter an unpaid time-off request for someone |
 | **Schedule** | Build and edit shifts, copy, clear, use templates, run auto-schedule and Undo, publish (publishing on time is judged the same way) |
 | **Attendance** | Log or disregard late / no clock-in flags, Undo, add notes to an attendance record |
 | **Timesheets** | See timesheets (hours only), add and fix punches and missing clock-outs (a reason is required, audit-logged), approve weeks for payroll |
 
 The Dashboard shows them Needs your attention for these areas only, the schedule weeks and today's schedule.
 
-## 3. What stays with the store manager (default)
+## 3. What stays with the store manager
 
 - **Wages** (hidden everywhere, including auto-schedule and timesheets), raises and promotions
 - Team: adding, editing or deactivating people, person pages, reviews, coaching notes, follow-ups, raise checks,
