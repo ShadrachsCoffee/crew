@@ -35,8 +35,8 @@ export interface DayHours {
   note: string | null
 }
 
-export type AlertKind = 'hours' | 'closed' | 'special' | 'promo' | 'removed'
-export const ALERT_KIND_LABEL: Record<AlertKind, string> = { hours: 'Store hours', closed: 'Closed', special: 'Special hours', promo: 'Promo day', removed: 'Removed' }
+export type AlertKind = 'hours' | 'closed' | 'special' | 'promo' | 'removed' | 'delivery'
+export const ALERT_KIND_LABEL: Record<AlertKind, string> = { hours: 'Store hours', closed: 'Closed', special: 'Special hours', promo: 'Promo day', removed: 'Removed', delivery: 'Delivery day' }
 
 export const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export const WEEKDAY_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const

@@ -19,6 +19,8 @@ export const stores = sqliteTable('stores', {
   kind: text('kind', { enum: ['store', 'hq'] }).notNull().default('store'),
   // Shop layout (one or two drive-thru lanes, which other positions are used). Null = default. shared/shopLayout.ts
   layout: text('layout', { mode: 'json' }).$type<import('../../../shared/shopLayout').ShopLayout>(),
+  // The shop's own email (e.g. caraway@…): the warehouse's replies to a pick list go here (docs/orders.md).
+  email: text('email'),
 })
 
 export const users = sqliteTable(
@@ -40,6 +42,9 @@ export const users = sqliteTable(
     // The day they started at their current role and wage (hire, last raise or last promotion): raise checks count from it.
     gradeSince: text('grade_since'),
     pinHash: text('pin_hash'),
+    // Warehouse orders: null = by role (Store Managers and Assistant Managers can order); true/false = set by the
+    // store manager in Team (Dustin, Dec 15, 2026). Store Managers can always order.
+    canOrder: integer('can_order', { mode: 'boolean' }),
     // Name as Touchpoint writes it ("First Last"), when it differs from the Crew name. Used to match timecards.
     touchpointName: text('touchpoint_name'),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
@@ -425,15 +430,17 @@ export const storeAlerts = sqliteTable(
     storeId: integer('store_id')
       .notNull()
       .references(() => stores.id),
-    kind: text('kind', { enum: ['hours', 'closed', 'special', 'promo', 'removed'] }).notNull(),
+    kind: text('kind', { enum: ['hours', 'closed', 'special', 'promo', 'removed', 'delivery'] }).notNull(),
     text: text('text').notNull(),
     relatedDate: text('related_date'),
     createdBy: integer('created_by').references(() => users.id),
     createdAt: integer('created_at').notNull(),
     acknowledgedBy: integer('acknowledged_by').references(() => users.id),
     acknowledgedAt: integer('acknowledged_at'),
+    // The promo a 'promo' alert is about, so the Promos list can show which stores have seen it. Older alerts have none.
+    promoId: integer('promo_id'),
   },
-  (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt)],
+  (t) => [index('store_alerts_store').on(t.storeId, t.acknowledgedAt), index('store_alerts_promo').on(t.promoId)],
 )
 
 /** Promo days (docs/promos.md). Removed promos keep deletedAt; past promos are kept for later sales comparisons. */
@@ -640,4 +647,142 @@ export const storeManagers = sqliteTable(
     endDate: text('end_date'),
   },
   (t) => [index('store_managers_store').on(t.storeId)],
+)
+
+// ---------------------------------------------------------------------------
+// Warehouse orders (docs/orders.md). Admins keep the product list; store managers and assistant managers
+// (regionals and admins too) order for Tuesday and Friday deliveries. Cost is optional until Dustin adds prices.
+// ---------------------------------------------------------------------------
+
+export const products = sqliteTable('products', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  name: text('name').notNull(),
+  unit: text('unit').notNull(), // case, bag, sleeve, each, …
+  category: text('category'),
+  costCents: integer('cost_cents'),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at'),
+})
+
+export const orders = sqliteTable(
+  'orders',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    deliveryDate: text('delivery_date').notNull(),
+    status: text('status', { enum: ['draft', 'sent', 'delivered'] }).notNull().default('draft'),
+    note: text('note'),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+    sentBy: integer('sent_by').references(() => users.id),
+    sentAt: integer('sent_at'),
+    deadlineAt: integer('deadline_at'), // the deadline for its delivery, kept with the order
+    late: integer('late', { mode: 'boolean' }),
+    emailTo: text('email_to'),
+    emailStatus: text('email_status', { enum: ['sent', 'not_configured', 'failed'] }),
+    // Why the last pick-list email failed, and when the last one went (Warehouse page: resend).
+    emailError: text('email_error'),
+    emailSentAt: integer('email_sent_at'),
+    deliveredBy: integer('delivered_by').references(() => users.id),
+    deliveredAt: integer('delivered_at'),
+    changedAt: integer('changed_at'), // last change after sending (allowed until the deadline)
+    changedBy: integer('changed_by').references(() => users.id),
+  },
+  (t) => [index('orders_store_delivery_idx').on(t.storeId, t.deliveryDate), index('orders_store_status_idx').on(t.storeId, t.status)],
+)
+
+/** Lines keep the product's name and unit as they were when sent, so later edits to the list don't change old orders. */
+export const orderItems = sqliteTable(
+  'order_items',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    orderId: integer('order_id').notNull().references(() => orders.id),
+    productId: integer('product_id').notNull().references(() => products.id),
+    quantity: integer('quantity').notNull(),
+    name: text('name').notNull(),
+    unit: text('unit').notNull(),
+    category: text('category'),
+    costCents: integer('cost_cents'),
+  },
+  (t) => [index('order_items_order_idx').on(t.orderId)],
+)
+
+/**
+ * Warehouse delivery days moved, cancelled or added by an Admin (docs/orders.md). fromDate = a regular delivery day
+ * that no longer happens (null when a day is added); toDate = the day it happens instead (null when cancelled).
+ */
+export const deliveryChanges = sqliteTable(
+  'delivery_changes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fromDate: text('from_date'),
+    toDate: text('to_date'),
+    note: text('note'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('delivery_changes_from').on(t.fromDate), index('delivery_changes_to').on(t.toDate)],
+)
+
+/**
+ * Product one shop gave another (docs/orders.md §3; built Dec 15, 2026). The sending shop records it; the receiving
+ * shop confirms it arrived or marks it doesn't match (what arrived + a note), which goes to the Regional Manager to
+ * sort out. Lines keep their own copy of the product (and cost, once costs exist) like order lines.
+ */
+export const transfers = sqliteTable(
+  'transfers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    fromStoreId: integer('from_store_id')
+      .notNull()
+      .references(() => stores.id),
+    toStoreId: integer('to_store_id')
+      .notNull()
+      .references(() => stores.id),
+    // sent → confirmed, or sent → mismatch → resolved; cancelled by the sender before it's confirmed.
+    status: text('status', { enum: ['sent', 'confirmed', 'mismatch', 'resolved', 'cancelled'] }).notNull().default('sent'),
+    transferDate: text('transfer_date').notNull(), // the day it went (store date)
+    note: text('note'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    answeredBy: integer('answered_by').references(() => users.id), // receiving shop: confirmed or doesn't match
+    answeredAt: integer('answered_at'),
+    mismatchNote: text('mismatch_note'),
+    resolvedBy: integer('resolved_by').references(() => users.id), // Regional Manager or Admin
+    resolvedAt: integer('resolved_at'),
+    resolveNote: text('resolve_note'),
+    cancelledAt: integer('cancelled_at'),
+    // Priced: every line has a unit cost. Set when it's recorded if all its products have costs; otherwise an Admin
+    // prices it and pushes it through (Dustin, Dec 15, 2026). pricedBy is empty when the product costs priced it.
+    pricedAt: integer('priced_at'),
+    pricedBy: integer('priced_by').references(() => users.id),
+  },
+  (t) => [index('transfers_from_idx').on(t.fromStoreId, t.status), index('transfers_to_idx').on(t.toStoreId, t.status)],
+)
+
+export const transferItems = sqliteTable(
+  'transfer_items',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    transferId: integer('transfer_id')
+      .notNull()
+      .references(() => transfers.id),
+    productId: integer('product_id')
+      .notNull()
+      .references(() => products.id),
+    quantity: integer('quantity').notNull(), // what the sending shop says it sent
+    receivedQuantity: integer('received_quantity'), // what arrived, when the receiving shop says it doesn't match
+    name: text('name').notNull(),
+    unit: text('unit').notNull(),
+    category: text('category'),
+    costCents: integer('cost_cents'),
+  },
+  (t) => [index('transfer_items_transfer_idx').on(t.transferId)],
 )

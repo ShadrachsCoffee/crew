@@ -18,6 +18,8 @@ import { scheduleDeadlineJob } from './lib/deadlines'
 import { touchpointRoutes } from './routes/touchpoint'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
+import { orderDeliveredJob, orderRoutes } from './routes/orders'
+import { transferRoutes } from './routes/transfers'
 import { adminTimeRoutes } from './routes/adminTime'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
@@ -70,6 +72,8 @@ app.route('/reports', reportRoutes)
 app.route('/attendance', attendanceRoutes)
 app.route('/admin-time', adminTimeRoutes)
 app.route('/auto-schedule', autoScheduleRoutes)
+app.route('/orders', orderRoutes)
+app.route('/transfers', transferRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
@@ -82,6 +86,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = makeDb(env)
-    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db)]))
+    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db), orderDeliveredJob(db)]))
   },
 } satisfies ExportedHandler<Env>

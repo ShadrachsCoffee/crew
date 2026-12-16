@@ -370,7 +370,7 @@ export function StoreCalendarPanel({ storeId }: { storeId: number }) {
       title={
         <span className="flex items-center gap-2">
           Store calendar
-          {unread.length > 0 && <Pill status="accent">{unread.length} new from your regional manager</Pill>}
+          {unread.length > 0 && <Pill status="accent">{unread.length} new</Pill>}
         </span>
       }
       actions={
@@ -389,7 +389,7 @@ export function StoreCalendarPanel({ storeId }: { storeId: number }) {
                 key={a.id}
                 title={
                   <span className="flex items-center gap-2">
-                    <Pill status={a.kind === 'closed' || a.kind === 'removed' || a.kind === 'promo' ? 'accent' : a.kind === 'special' ? 'info' : 'neutral'}>{ALERT_KIND_LABEL[a.kind]}</Pill>
+                    <Pill status={a.kind === 'closed' || a.kind === 'removed' || a.kind === 'promo' ? 'accent' : a.kind === 'special' || a.kind === 'delivery' ? 'info' : 'neutral'}>{ALERT_KIND_LABEL[a.kind]}</Pill>
                     <span className="text-[12px] font-normal text-muted">
                       {a.from ?? 'Regional manager'} · {fmtStamp(a.createdAt)}
                     </span>
@@ -397,10 +397,16 @@ export function StoreCalendarPanel({ storeId }: { storeId: number }) {
                 }
                 actions={
                   <span className="flex gap-1.5">
-                    {a.relatedDate && (
-                      <Button size="sm" variant="ghost" onClick={() => navigate(`/schedule?week=${mondayOf(a.relatedDate!)}`)}>
-                        Open week
+                    {a.kind === 'delivery' ? (
+                      <Button size="sm" variant="ghost" onClick={() => navigate('/orders')}>
+                        Place order
                       </Button>
+                    ) : (
+                      a.relatedDate && (
+                        <Button size="sm" variant="ghost" onClick={() => navigate(`/schedule?week=${mondayOf(a.relatedDate!)}`)}>
+                          Open week
+                        </Button>
+                      )
                     )}
                     <Button size="sm" loading={ack.isPending && ack.variables === a.id} onClick={() => ack.mutate(a.id)}>
                       Got it

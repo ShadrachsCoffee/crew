@@ -67,6 +67,10 @@ export interface Me {
   hq: { member: boolean; approver: boolean; canSeeTimesheets: boolean }
   canSeeReportCards: boolean
   adminTime: boolean
+  transfersWaiting: number
+  transferIssues: number
+  transfersToPrice: number // Admins: transfers to price
+  orderStoreIds: number[] // stores this person can order for (docs/orders.md)
   authMode: 'demo' | 'twilio'
 }
 
@@ -130,6 +134,8 @@ export interface Person {
   wageCents: number | null
   hasPin: boolean
   active: boolean
+  canOrder: boolean | null // warehouse orders: the manager's switch (null = by role)
+  orders: boolean // can place warehouse orders
   nextReview?: string | null
   nextRaise?: string | null
   reviewDue?: 'overdue' | 'due' | null

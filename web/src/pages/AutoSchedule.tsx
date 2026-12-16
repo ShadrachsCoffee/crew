@@ -192,13 +192,23 @@ function DraftReady({ run, data, onHide }: { run: NonNullable<AutoState['lastRun
             </ul>
           </section>
         )}
-        {blocks.length > 0 && (
+        {(blocks.length > 0 || (s.samePosBent ?? 0) > 0 || (s.shortened ?? 0) > 0) && (
           <section>
             <div className="mb-1 text-[12px] font-medium uppercase tracking-wide text-faint">Rules that changed who was picked</div>
             <ul className="flex flex-col gap-0.5">
               {blocks.map(([k, n]) => (
                 <Line key={k}>{RULE_BLOCK_TEXT[k](n)}</Line>
               ))}
+              {(s.shortened ?? 0) > 0 && (
+                <Line>
+                  {s.shortened} rush or midday shift{s.shortened === 1 ? '' : 's'} shortened to 4 hours because no one could work the full length
+                </Line>
+              )}
+              {(s.samePosBent ?? 0) > 0 && (
+                <Line tone="warn">
+                  {s.samePosBent} shift{s.samePosBent === 1 ? '' : 's'} past the days-in-a-row limit because no one else could work {s.samePosBent === 1 ? 'it' : 'them'}
+                </Line>
+              )}
             </ul>
           </section>
         )}
@@ -288,12 +298,12 @@ function RulesModal({ storeId, state, onClose }: { storeId: number; state: AutoS
               ))}
             </Select>
           </RuleRow>
-          <RuleRow checked={r.samePosLimitOn} onChange={(v) => set({ samePosLimitOn: v })}>
-            Don't allow
+          <RuleRow checked={r.samePosLimitOn} onChange={(v) => set({ samePosLimitOn: v })} hint="Bends only when no one else can take the shift; the draft summary says how many times.">
+            Avoid
             <NumberRule value={r.samePosLimitDays} min={2} max={6} onChange={(v) => set({ samePosLimitDays: v })} />
             or more days in a row in the same position
           </RuleRow>
-          <RuleRow checked={r.noThreeSaturdays} onChange={(v) => set({ noThreeSaturdays: v })}>
+          <RuleRow checked={r.noThreeSaturdays} onChange={(v) => set({ noThreeSaturdays: v })} hint="When on, it never bends: a Saturday shift stays open for you to fill rather than break it.">
             Don't allow anyone to work 3 Saturdays in a row
           </RuleRow>
           <RuleRow checked={r.leaderCapOn} onChange={(v) => set({ leaderCapOn: v })}>

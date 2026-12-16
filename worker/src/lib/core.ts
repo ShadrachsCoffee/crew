@@ -15,6 +15,9 @@ export interface Env {
   TWILIO_AUTH_TOKEN?: string
   TWILIO_VERIFY_SID?: string
   TWILIO_FROM_NUMBER?: string
+  // Email (orders to the warehouse): a Resend API key and the From address, both Wrangler secrets/vars. Unset = not sent.
+  RESEND_API_KEY?: string
+  EMAIL_FROM?: string
 }
 
 export type DB = DrizzleD1Database<typeof schema>
@@ -123,9 +126,13 @@ export function requireAccess(user: CurrentUser, ...levels: CurrentUser['access'
   if (!levels.includes(user.access)) fail(403, "You don't have access to that.")
 }
 
+/** People by id. Split into groups of 90 because D1 allows at most 100 values in one query. */
 export async function usersByIds(db: DB, ids: number[]) {
-  if (ids.length === 0) return []
-  return db.select().from(schema.users).where(inArray(schema.users.id, ids))
+  const unique = [...new Set(ids)]
+  if (unique.length === 0) return []
+  const parts: number[][] = []
+  for (let i = 0; i < unique.length; i += 90) parts.push(unique.slice(i, i + 90))
+  return (await Promise.all(parts.map((part) => db.select().from(schema.users).where(inArray(schema.users.id, part))))).flat()
 }
 
 export function displayName(u: { firstName: string; lastName: string }) {

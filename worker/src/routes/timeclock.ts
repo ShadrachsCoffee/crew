@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
+import { adminMinutesFor } from './adminTime'
 import {
   audit,
   auditRow,
@@ -140,11 +141,29 @@ export async function buildTimesheet(db: DB, store: Store, week: string, onlyUse
 
 /** Sessions needing a manager: open too long, or out-of-order punches. Looks back two weeks. */
 export async function missedPunches(db: DB, store: Store) {
+  return (await missedPunchesByStore(db, [store])).get(store.id) ?? []
+}
+
+type MissedPunch = { userId: number; name: string; date: string; clockIn: number | null; problem: string }
+
+/** Missed punches for several stores with one punches query and one people query (the regional overview). */
+export async function missedPunchesByStore(db: DB, stores: Store[]): Promise<Map<number, MissedPunch[]>> {
+  const result = new Map<number, MissedPunch[]>(stores.map((s) => [s.id, []]))
+  if (!stores.length) return result
   const settings = await loadSettings(db)
   const now = Date.now()
-  const punches = await punchesFor(db, { storeId: store.id }, now - 21 * 86_400_000, now + 60_000)
-  const people = new Map((await usersByIds(db, [...new Set(punches.map((p) => p.userId))])).map((u) => [u.id, u]))
-  const out: { userId: number; name: string; date: string; clockIn: number | null; problem: string }[] = []
+  const all = await db
+    .select()
+    .from(schema.punches)
+    .where(and(inArray(schema.punches.storeId, stores.map((s) => s.id)), gte(schema.punches.at, now - 21 * 86_400_000), lt(schema.punches.at, now + 60_000), isNull(schema.punches.deletedAt)))
+    .orderBy(asc(schema.punches.at))
+  const people = new Map((await usersByIds(db, [...new Set(all.map((p) => p.userId))])).map((u) => [u.id, u]))
+  for (const store of stores) result.set(store.id, missedFrom(all.filter((p) => p.storeId === store.id), people, store, settings, now))
+  return result
+}
+
+function missedFrom(punches: PunchRow[], people: Map<number, { firstName: string; lastName: string }>, store: Store, settings: Awaited<ReturnType<typeof loadSettings>>, now: number): MissedPunch[] {
+  const out: MissedPunch[] = []
   for (const [uid, { sessions, orphans }] of sessionsByUser(punches, now)) {
     const name = people.get(uid) ? displayName(people.get(uid)!) : '?'
     for (const s of sessions) {
@@ -323,7 +342,14 @@ timesheetRoutes.get('/', async (c) => {
   const week = c.req.query('week')
   if (!isValidDate(week)) fail(400, 'Invalid week.')
   const { settings, ...ts } = await buildTimesheet(db, store, mondayOf(week))
-  return c.json({ ...ts, timezone: store.timezone, overtimeThreshold: settings.scheduling.weeklyOvertimeMinutes, missed: await missedPunches(db, store) })
+  // A store manager's admin time (docs/manager-admin-time.md), read-only here: the regional approves it on the Admin time page,
+  // and approved minutes are added on the payroll report. Decided by Dustin, Dec 15, 2026.
+  const ids = ts.rows.map((r) => r.userId)
+  const a = await adminMinutesFor(db, ids, [mondayOf(week)])
+  const admin = ids
+    .map((userId) => ({ userId, approvedMinutes: a.approved.get(`${userId}:${mondayOf(week)}`) ?? 0, waitingMinutes: a.waiting.get(`${userId}:${mondayOf(week)}`) ?? 0 }))
+    .filter((x) => x.approvedMinutes || x.waitingMinutes)
+  return c.json({ ...ts, admin, timezone: store.timezone, overtimeThreshold: settings.scheduling.weeklyOvertimeMinutes, missed: await missedPunches(db, store) })
 })
 
 timesheetRoutes.get('/punches', async (c) => {

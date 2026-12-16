@@ -65,8 +65,10 @@ The generator builds a **draft** week for one store. Nothing is published automa
 
 | Rule | Default | What it does |
 |---|---|---|
-| Don't allow **N** or more days in a row in the same position | On, N = 3 | Skips anyone who would hit N straight working days in one position |
-| Don't allow anyone to work 3 Saturdays in a row | On | Skips someone who worked the last two Saturdays |
+| Avoid **N** or more days in a row in the same position | On, N = 3 | Skips anyone who would hit N straight working days in one position. *Bends (decided by Dustin, Dec 15, 2026):* if no one else can take the shift, it's given anyway, marked "days in a row (no one else free)", and counted in the Draft ready summary |
+| Don't allow anyone to work 3 Saturdays in a row | On | Skips someone who worked the last two Saturdays. *Decided by Dustin, Dec 15, 2026:* the store can turn it off, but when it's on it **never bends**: the Saturday shift stays open for the manager rather than break it |
+
+The generator only builds a draft. The manager keeps full control: they can edit, move, add or remove any shift (generated or not) before publishing, and hand edits aren't held to these rules.
 | No more than **N** managers / assistant managers on at the same time | On, N = 2 | Caps overlapping Manager/AM shifts |
 | Managers & assistant managers work every position at least once a week | On | Strongly prefers leaders for positions they haven't worked yet this week. Afterward, swaps part of a leader's shift with a crew member on the same shift so the leader covers missing positions. The shift becomes a hybrid shift labeled "Rotation". Swaps must be 2+ hours, never leave a piece under 1 hour, never put a Trainee on Window and never break the same-position streak rule |
 | Give managers & assistant managers first pick of Floater shifts | On | Adds Manager float shifts (10 AM, 6 hrs) on the busiest days that have no Floater, up to one per leader, and fills Floater slots with leaders first |
@@ -102,7 +104,7 @@ For each slot, every eligible employee gets a score. The highest score wins:
 - **Requested hours target** (±40, +30 if under half)
 - **Preferences** (section 4)
 - **Leader rotation and float boosts** (section 4)
-- −35 if they've requested that day off (pending)
+- −80 if they've requested that day off and it isn't decided yet (was −35; raised by Dustin, Dec 15, 2026, so it happens only when no one else fits)
 - −12 for a Trainee on Window or in a leader slot
 - −6 for Managers (save them for management work)
 - With a labor target: cheaper wages favored (−4 per $1/hr above the store average)
@@ -159,7 +161,9 @@ station_timing            (per store; minutes per drink type and station, with d
 shifts.source             ('manual' | 'auto'), shifts.note
 ```
 
-Scoring weights (+16, −22, −35, etc.) should live in one config object, not scattered through the code, so they can be tuned. Changing settings is a permission-checked, audit-logged action. Generating a week is audit-logged with the settings used.
+*Tuned by Dustin, Dec 15, 2026:* Saturdays and promo days are filled first, then the other days by date, so people still have hours left for the hardest days. A rush or midday extra no one can work in full is retried as 4 hours from the same start and marked "shortened to 4 h".
+
+Scoring weights (+16, −22, −80, etc.) should live in one config object, not scattered through the code, so they can be tuned. Changing settings is a permission-checked, audit-logged action. Generating a week is audit-logged with the settings used.
 
 ---
 

@@ -152,6 +152,30 @@ describe('generating a week', () => {
     expect(r.summary.ruleBlocks.saturdays).toBeGreaterThanOrEqual(1)
   })
 
+  it('3 Saturdays in a row never bends when on, and can be turned off', () => {
+    expect(autoRules({ noThreeSaturdays: false }).noThreeSaturdays).toBe(false)
+    // Only one person can work Saturday, and they worked the last two.
+    const ppl = team(3).map((p, i) => (i === 0 ? p : { ...p, availability: { ...allDay(), days: allDay().days.map((d, j) => (j === 5 ? { on: false, windows: [], maxMinutes: 0 } : d)) } }))
+    const lastSat = addDays(WEEK, -2)
+    const history: GenShift[] = [lastSat, addDays(lastSat, -7)].map((date) => ({ userId: 1, date, startMin: 420, endMin: 900, segments: [{ position: 'window', minutes: 480 }] }))
+    // Only Saturday is built, so their weekly hours don't get in the way.
+    const sat = [{ date: days[5], hours: dayHours(days[5], regular, []), promos: [] }]
+    const on = generateWeek(input({ people: ppl, history, days: sat }))
+    expect(on.shifts.some((s) => s.date === days[5])).toBe(false)
+    const off = generateWeek(input({ people: ppl, history, days: sat, rules: { ...DEFAULT_AUTO_RULES, noThreeSaturdays: false } }))
+    expect(off.shifts.some((s) => s.userId === 1 && s.date === days[5])).toBe(true)
+  })
+
+  it('days in a row bends when no one else can take the shift, and says so', () => {
+    // One leader and a shop with only a Window: they lead every opening crew on Window, day after day.
+    const ppl = team().map((p) => (p.id === 3 ? p : isLeader(p.role) ? { ...p, availability: null } : p))
+    const r = generateWeek(input({ people: ppl, positions: ['window'], rules: { ...DEFAULT_AUTO_RULES, samePosLimitDays: 2, leaderCapOn: false } }))
+    // 5 × 8 h fills their 40 hours, so one of the six days is left for the manager.
+    expect(r.summary.unfilled.filter((u) => u.needLeader && u.kind === 'open').length).toBe(1)
+    expect(r.summary.samePosBent).toBeGreaterThan(0)
+    expect(r.shifts.some((s) => s.note?.includes('no one else free'))).toBe(true)
+  })
+
   it('caps managers and assistant managers on at once', () => {
     const r = generateWeek(input({ rules: { ...DEFAULT_AUTO_RULES, leaderCap: 1 } }))
     const mgr = new Set([1, 2])
@@ -171,6 +195,15 @@ describe('generating a week', () => {
     const leaders = leaderIds(input().people)
     expect(r.shifts.every((s) => leaders.has(s.userId))).toBe(true)
     expect(r.summary.unfilled.some((u) => u.leftForCrew)).toBe(true)
+  })
+
+  it('a crew over 8 hours still gets a leader when everyone is capped at 8 hours a day', () => {
+    // A short day: 6:30a–2p, so with 30 min prep the crew runs 6:00a–2:30p (8.5 h).
+    const short = [0, 1, 2, 3, 4, 5].map(() => ({ isOpen: true, openMin: 6 * 60 + 30, closeMin: 14 * 60 }))
+    const ppl = team().map((p) => ({ ...p, availability: allDay(5 * 60, 22 * 60, 8 * 60) }))
+    const r = generateWeek(input({ people: ppl, days: days.map((date) => ({ date, hours: dayHours(date, short, []), promos: [] })) }))
+    expect(r.summary.unfilled.filter((u) => u.needLeader)).toEqual([])
+    for (const date of days) expect(r.shifts.some((s) => s.date === date && s.note?.includes('leads') && s.endMin - s.startMin === 8 * 60)).toBe(true)
   })
 
   it('lists a crew with no leader available as needing one', () => {
@@ -201,6 +234,33 @@ describe('generating a week', () => {
     const r = generateWeek(input({ rules: { ...DEFAULT_AUTO_RULES, rushOn: true, rushPeople: 5, rushStartMin: 6 * 60 + 30, rushEndMin: 9 * 60 + 30 } }))
     const mon = r.shifts.filter((s) => s.date === days[0] && s.startMin <= 6 * 60 + 30 && s.endMin >= 9 * 60 + 30)
     expect(mon.length).toBe(5)
+  })
+
+  it('fills Saturday and promo days before other days', () => {
+    // One leader with 40 hours for six opening crews: Saturday and the promo day (Wednesday) must get them.
+    const ppl = team().map((p) => (p.id === 3 ? p : isLeader(p.role) ? { ...p, availability: null } : p))
+    const promo = { id: 9, name: 'Promo', details: 'x'.repeat(12), startDate: days[2], endDate: days[2], rushStartMin: null, rushEndMin: null, extraStaff: 0 }
+    const d = days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: date === days[2] ? [promo] : [] }))
+    const r = generateWeek(input({ people: ppl, days: d, rules: { ...DEFAULT_AUTO_RULES, leaderCapOn: false } }))
+    const led = new Set(r.shifts.filter((s) => s.note?.includes('leads')).map((s) => s.date))
+    expect(led.has(days[5]) && led.has(days[2])).toBe(true)
+    expect(r.summary.unfilled.filter((u) => u.needLeader && u.kind === 'open').map((u) => u.date)).toEqual([days[4]]) // the last ordinary day goes without
+  })
+
+  it('retries a rush or midday extra at 4 hours when no one can work it all', () => {
+    // Everyone's max is 5 hours a day: the 6-hour extras only fit at 4 hours.
+    const ppl = team().map((p) => ({ ...p, availability: allDay(5 * 60, 22 * 60, 5 * 60) }))
+    const r = generateWeek(input({ people: ppl }))
+    const short = r.shifts.filter((s) => s.note?.includes('shortened to 4 h'))
+    expect(short.length).toBeGreaterThan(0)
+    expect(short.every((s) => s.endMin - s.startMin === 4 * 60)).toBe(true)
+    expect(r.summary.shortened).toBe(short.length)
+  })
+
+  it('schedules someone on a day they asked off (not yet decided) only if no one else fits', () => {
+    const pending = [{ userId: 6, startDate: days[0], endDate: days[5] }]
+    const r = generateWeek(input({ pendingOff: pending }))
+    expect(r.shifts.some((s) => s.userId === 6)).toBe(false)
   })
 
   it('fill mode keeps existing shifts and works around them', () => {

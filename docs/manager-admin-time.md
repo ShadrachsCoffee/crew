@@ -72,6 +72,7 @@ As built:
 
 Build notes:
 - Admin time is its own table, not punches, so it never mixes into Touchpoint timesheets, attendance or missed-punch checks.
+- *Decided by Dustin, Dec 15, 2026:* the store's Timesheets page shows a manager's admin time read-only under their worked hours ("+5.00 admin", or "admin waiting" until the regional approves). It isn't part of the timesheet approval; approved minutes are added on the payroll report as before.
 - "Overlaps in-store time" compares each entry with the manager's in-shop sessions at their store (Touchpoint clock-ins), flagged over 5 minutes (`adminTime.overlapMinutes`). The weekly totals say when Touchpoint timecards don't cover the week yet.
 - An entry must end by midnight the day it started. A clock-in left open on an earlier day blocks a new clock-in until the finish time is set.
 - Changing or deleting time in an approved week removes the approval (audit-logged with the reason) and the manager is told it went back to their regional manager.

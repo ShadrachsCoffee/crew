@@ -11,6 +11,8 @@ import { DEFAULT_SETTINGS, type Role, type ShiftPosition } from '../shared/const
 import type { ShopLayout } from '../shared/shopLayout'
 import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 import { promoAlertText, type PromoInput } from '../shared/promos'
+import { DEFAULT_ORDER_SETTINGS, isDeliveryDay, orderDeadline } from '../shared/orders'
+import { PRODUCTS } from '../shared/productList'
 
 const TZ = 'America/Chicago'
 const pepper = process.env.PIN_PEPPER ?? readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8').match(/PIN_PEPPER=(.*)/)?.[1]?.trim()
@@ -24,7 +26,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -91,6 +93,8 @@ for (const [first, last, access] of [['Robby', 'Myers', 'admin'], ['Corey', 'Smi
   if (access === 'regional') for (const s of stores) insert('regional_stores', { user_id: p.id, store_id: s.id })
 }
 // Corey (accountant) approves Headquarters timesheets.
+// Conway is a franchise and doesn't order from the warehouse (docs/orders.md).
+insert('settings', { key: 'orders', value: JSON.stringify({ storeIdsOff: stores.filter((s) => s.name === 'Conway').map((s) => s.id) }) })
 insert('settings', { key: 'hq', value: JSON.stringify({ timesheetApproverId: people.find((p) => p.first === 'Corey')!.id }) })
 
 
@@ -539,7 +543,7 @@ for (const s of stores) {
       insert('promo_stores', { promo_id: p.id, store_id: storeId })
       const acked = p.id === 1 && storeId % 2 === 1
       const manager = storeTeams.get(storeId)![0]
-      insert('store_alerts', { id: alertId++, store_id: storeId, kind: 'promo', text: promoAlertText(p), related_date: p.startDate, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
+      insert('store_alerts', { id: alertId++, store_id: storeId, kind: 'promo', text: promoAlertText(p), related_date: p.startDate, promo_id: p.id, created_by: nathan.id, created_at: at, acknowledged_by: acked ? manager.id : null, acknowledged_at: acked ? at + 3_600_000 : null })
     }
   }
   // A shift already built on Christmas Eve that runs past the special hours, so the "fix before publishing" flag has something to show.
@@ -552,6 +556,82 @@ for (const s of stores) {
 sql.push("UPDATE users SET grade_since = NULLIF(MAX(COALESCE(hire_date, ''), COALESCE(last_raise_date, ''), COALESCE((SELECT MAX(date) FROM role_changes WHERE role_changes.user_id = users.id), '')), '');")
 // Auto-schedule is on at Caraway Road (store 1) so it can be tried; other stores start off (docs/auto-schedule.md).
 insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated_by: null, updated_at: null })
+
+// Warehouse orders (docs/orders.md): the product list and
+// eight weeks of orders so the order report has something to show. Some stores order late or skip deliveries.
+{
+  // The real list from the order form (migration 0017 loads it on the live site).
+  const list = PRODUCTS.map((p) => [p.category, p.name, p.unit] as const)
+  PRODUCTS.forEach((p, i) => insert('products', { id: i + 1, name: p.name, unit: p.unit, category: p.category, cost_cents: null, active: 1, sort_order: p.sortOrder, created_at: now, updated_at: null }))
+  let orderId = 1
+  let itemId = 1
+  for (const st of stores) {
+    const team = storeTeams.get(st.id)
+    if (!team || st.name === 'Conway') continue
+    const manager = team[0]
+    // Store 1 is reliable; every 4th store runs late; every 5th skips some deliveries.
+    for (let d = addDays(today, -56); d <= today; d = addDays(d, 1)) {
+      if (!isDeliveryDay(d, DEFAULT_ORDER_SETTINGS) || orderDeadline(d, DEFAULT_ORDER_SETTINGS, TZ) > now) continue
+      const n = Number(d.slice(8)) + st.id
+      if (st.id % 5 === 0 && n % 3 === 0) continue
+      const deadline = orderDeadline(d, DEFAULT_ORDER_SETTINGS, TZ)
+      const late = st.id !== 1 && (st.id % 4 === 0 ? n % 2 === 0 : n % 7 === 0)
+      const sentAt = deadline + (late ? (2 + (n % 5)) * 3_600_000 : -(3 + (n % 20)) * 3_600_000)
+      insert('orders', { id: orderId, store_id: st.id, delivery_date: d, status: 'delivered', note: null, created_by: manager.id, created_at: sentAt - 600_000, updated_at: null, sent_by: manager.id, sent_at: sentAt, deadline_at: deadline, late: late ? 1 : 0, email_to: null, email_status: 'not_configured', delivered_by: manager.id, delivered_at: zonedToUtc(d, 9 * 60, TZ),
+        // Some orders changed by the shop before the deadline.
+        changed_at: !late && n % 5 === 0 ? sentAt + 3_600_000 : null, changed_by: !late && n % 5 === 0 ? manager.id : null })
+      for (const k of [3, 7, 21, 25, 44, 52, (n % 8) + 26]) {
+        const [category, name, unit] = list[k]
+        insert('order_items', { id: itemId++, order_id: orderId, product_id: k + 1, quantity: 1 + ((n + k) % 6), name, unit, category, cost_cents: null })
+      }
+      orderId++
+    }
+  }
+  // Orders already sent for the next delivery (still changeable until its deadline), for the Warehouse page.
+  const next = (() => {
+    for (let d = addDays(today, 1); ; d = addDays(d, 1)) if (isDeliveryDay(d, DEFAULT_ORDER_SETTINGS) && orderDeadline(d, DEFAULT_ORDER_SETTINGS, TZ) > now) return d
+  })()
+  for (const st of stores.filter((x) => [4, 7, 11, 12, 14].includes(x.id))) {
+    const manager = storeTeams.get(st.id)![0]
+    const sentAt = now - st.id * 3_600_000
+    insert('orders', { id: orderId, store_id: st.id, delivery_date: next, status: 'sent', note: st.id === 12 ? 'Please make sure the gift card sleeves are the seasonal ones.' : null, created_by: manager.id, created_at: sentAt - 600_000, updated_at: null, sent_by: manager.id, sent_at: sentAt, deadline_at: orderDeadline(next, DEFAULT_ORDER_SETTINGS, TZ), late: 0, email_to: null, email_status: 'not_configured', delivered_by: null, delivered_at: null })
+    for (const k of [3, 7, 9, 21, 39, (st.id % 6) + 44]) {
+      const [category, name, unit] = list[k]
+      insert('order_items', { id: itemId++, order_id: orderId, product_id: k + 1, quantity: 1 + ((st.id + k) % 5), name, unit, category, cost_cents: null })
+    }
+    orderId++
+  }
+
+  // Transfers between shops (docs/orders.md §3): a few weeks of confirmed ones, one waiting at Caraway (store 1) for
+  // 4 days, one just sent to Caraway, and one that doesn't match for the regional to sort out.
+  const shops = stores.filter((s) => storeTeams.has(s.id) && s.name !== 'Conway')
+  let transferId = 1
+  let lineId = 1
+  // Older confirmed transfers were priced by an admin (Dustin); recent ones wait for a price, since products have no costs yet.
+  const pricer = people.find((p) => p.first === 'Dustin')!
+  const unitPrice = (k: number) => (list[k][2].includes('14 oz') ? 1250 : list[k][2].includes('lb') ? 4200 : 800)
+  const transfer = (from: (typeof stores)[number], to: (typeof stores)[number], date: string, status: string, ks: number[], extra: Record<string, unknown> = {}) => {
+    const priced = status === 'confirmed' && date < addDays(today, -14)
+    const by = storeTeams.get(from.id)![0]
+    const createdAt = zonedToUtc(date, 15 * 60, TZ)
+    const answered = status === 'sent' ? null : storeTeams.get(to.id)![0].id
+    insert('transfers', { id: transferId, from_store_id: from.id, to_store_id: to.id, status, transfer_date: date, note: null, created_by: by.id, created_at: createdAt, answered_by: answered, answered_at: answered ? createdAt + 20 * 3_600_000 : null, mismatch_note: null, resolved_by: null, resolved_at: null, resolve_note: null, cancelled_at: null, priced_at: priced ? createdAt + 2 * 86_400_000 : null, priced_by: priced ? pricer.id : null, ...extra })
+    ks.forEach((k, i) => {
+      const [category, name, unit] = list[k]
+      insert('transfer_items', { id: lineId++, transfer_id: transferId, product_id: k + 1, quantity: 1 + ((transferId + i) % 4), received_quantity: status === 'mismatch' && i === 0 ? (transferId % 4) : status === 'mismatch' ? 1 + ((transferId + i) % 4) : null, name, unit, category, cost_cents: priced ? unitPrice(k) : null })
+    })
+    transferId++
+  }
+  for (let w = 1; w <= 7; w++) {
+    const a = shops[(w * 3) % shops.length]
+    const b = shops[(w * 5 + 1) % shops.length]
+    if (a.id !== b.id) transfer(a, b, addDays(today, -w * 7 + 2), 'confirmed', [3 + (w % 4), 44])
+  }
+  const caraway = shops.find((s) => s.id === 1)!
+  transfer(shops[3], caraway, addDays(today, -4), 'sent', [3, 7])
+  transfer(shops[5], caraway, today, 'sent', [21], { note: 'Also 2 sleeves of 16 oz cups' })
+  transfer(shops[6], shops[8], addDays(today, -3), 'mismatch', [3, 25], { mismatch_note: 'Only got 1 bag of Colombian, not 3.' })
+}
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')
 console.log(`seed.sql: ${stores.length} stores, ${people.length} people, ${shifts.length} shifts. Today is ${today}.`)

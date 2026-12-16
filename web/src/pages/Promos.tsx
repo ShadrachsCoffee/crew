@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { addDays, fmtMinutesOfDay, isSunday } from '../../../shared/dates'
+import { addDays, fmtDate, fmtMinutesOfDay, fmtTimeIn, isSunday, utcToZoned } from '../../../shared/dates'
 import { promoDates, promoRushText, validatePromo, PROMO_MAX_EXTRA_STAFF, type Promo, type PromoInput } from '../../../shared/promos'
 import { api, useAction, useApi } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
-import { Button, ErrorNote, Field, Input, Modal, Panel, Pill, Row, Select, Textarea, toast } from '../ui/kit'
+import { Button, cx, ErrorNote, Field, Input, Modal, Panel, Pill, Row, Select, Textarea, toast } from '../ui/kit'
 
 // Promo days (docs/promos.md): regional managers and admins add them; store managers get an alert;
 // the schedule grid and My schedule show them.
@@ -11,6 +11,7 @@ import { Button, ErrorNote, Field, Input, Modal, Panel, Pill, Row, Select, Texta
 interface ManagedPromo extends Promo {
   storeIds: number[]
   otherStores: number
+  acks: { storeId: number; sentAt: number | null; acknowledgedAt: number | null; acknowledgedBy: string | null }[]
   canEdit: boolean
 }
 
@@ -106,6 +107,42 @@ export function PromoList({ promos }: { promos: Promo[] }) {
 }
 
 /** Regional managers and admins: every current and upcoming promo at their stores, with add, edit and remove. */
+const TZ = 'America/Chicago'
+const fmtDateTime = (ms: number) => `${fmtDate(utcToZoned(ms, TZ).date)}, ${fmtTimeIn(ms, TZ, true)}`
+
+/** Which stores' managers have tapped Got it on this promo (docs/promos.md §2). */
+function PromoAcks({ acks, names }: { acks: ManagedPromo['acks']; names: Map<number, string> }) {
+  const [open, setOpen] = useState(false)
+  if (!acks.length) return null
+  const seen = acks.filter((a) => a.acknowledgedAt)
+  const waiting = acks.filter((a) => !a.acknowledgedAt)
+  const hours = seen.filter((a) => a.sentAt).map((a) => (a.acknowledgedAt! - a.sentAt!) / 3_600_000)
+  const avg = hours.length ? hours.reduce((x, y) => x + y, 0) / hours.length : null
+  const avgText = avg == null ? '' : avg < 1 ? ' · under an hour on average' : avg < 48 ? ` · ${Math.round(avg)} hr on average` : ` · ${Math.round(avg / 24)} days on average`
+  return (
+    <div className="mt-1 text-[12px]">
+      <button type="button" className={cx('text-left hover:underline', waiting.length ? 'text-accent' : 'text-muted')} onClick={() => setOpen(!open)} aria-expanded={open}>
+        {waiting.length ? `Seen by ${seen.length} of ${acks.length} store managers` : acks.length === 1 ? 'Seen by the store manager' : `Seen by all ${acks.length} store managers`}
+        {avgText}
+      </button>
+      {open && (
+        <ul className="mt-1 flex flex-col gap-0.5 text-muted">
+          {waiting.map((a) => (
+            <li key={a.storeId}>
+              {names.get(a.storeId)}: {a.sentAt ? `not yet (sent ${fmtDateTime(a.sentAt)})` : 'no alert on record'}
+            </li>
+          ))}
+          {seen.map((a) => (
+            <li key={a.storeId}>
+              {names.get(a.storeId)}: {a.acknowledgedBy} · {fmtDateTime(a.acknowledgedAt!)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 export function ManagePromos({ defaultStoreId }: { defaultStoreId: number }) {
   const q = useApi<Manage>('/promos/manage')
   const [editing, setEditing] = useState<ManagedPromo | 'new' | null>(null)
@@ -154,6 +191,7 @@ export function ManagePromos({ defaultStoreId }: { defaultStoreId: number }) {
             >
               <PromoDetails p={p} showDates={false} />
               <div className="mt-1 text-[12px] text-muted">{storesText(p)}</div>
+              <PromoAcks acks={p.acks} names={names} />
             </Row>
           ))}
         </div>

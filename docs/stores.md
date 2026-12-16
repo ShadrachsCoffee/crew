@@ -3,6 +3,8 @@
 All 15 locations. All are in US Central time (`America/Chicago`) and **closed on Sundays**.
 Use this as the seed data for the `stores` table. Hours are opening hours for customers, not shift limits.
 
+Downtown is also called **Underground** (UG) by the shops. Conway is a franchise: it uses Crew but not warehouse orders.
+
 | # | Name | Address | Phone | Mon–Fri | Sat | Regional |
 |---|---|---|---|---|---|---|
 | 1 | Caraway Road | 2916 South Caraway Road, Jonesboro, AR | (870) 530-3326 | 6:00 AM – 6:00 PM | 7:00 AM – 5:00 PM | TBD |

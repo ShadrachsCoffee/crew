@@ -20,7 +20,9 @@ import { DEFAULT_SETTINGS, ROLES, type Role } from '../../../shared/constants'
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
-import { buildTimesheet, missedPunches } from './timeclock'
+import { orderStoreIds } from './orders'
+import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
+import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
 import { promosFor } from '../lib/promos'
@@ -51,6 +53,12 @@ meRoutes.get('/', async (c) => {
     canSeeReportCards: canSeeReportCards(user, settings),
     // Store managers log admin time (docs/manager-admin-time.md).
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
+    // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
+    orderStoreIds: await orderStoreIds(db, user),
+    // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
+    transfersWaiting: await transfersWaiting(db, user),
+    transferIssues: await transferIssues(db, user),
+    transfersToPrice: await transfersToPrice(db, user),
     authMode: c.env.AUTH_MODE,
   })
 })
@@ -205,13 +213,20 @@ dashboardRoutes.get('/regional', async (c) => {
   const ids = await myManagedStoreIds(db, user)
   const stores = (await allStores(db)).filter((s) => ids.includes(s.id))
   const settings = await loadSettings(db)
-  const [timeOff, people, raises, followUps, allWeeks] = await Promise.all([
+  // Every store's numbers come from a few queries for all stores together, not a few per store.
+  const monday = mondayOf(todayIn('America/Chicago'))
+  const [timeOff, people, raises, followUps, allWeeks, allShifts, missed, alerts] = await Promise.all([
     db.select().from(schema.timeOff).where(and(inArray(schema.timeOff.storeId, ids), eq(schema.timeOff.status, 'pending'))),
     db.select().from(schema.users).where(and(inArray(schema.users.storeId, ids), eq(schema.users.active, true))),
     db.select().from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin']))),
     db.select().from(schema.followUps).where(and(inArray(schema.followUps.storeId, ids), isNull(schema.followUps.doneAt))),
     // One query for every store's weeks (deadlines and on-time rate), not one per store.
-    db.select().from(schema.weeks).where(and(inArray(schema.weeks.storeId, ids), gte(schema.weeks.weekStart, addDays(mondayOf(todayIn('America/Chicago')), -56)))),
+    db.select().from(schema.weeks).where(and(inArray(schema.weeks.storeId, ids), gte(schema.weeks.weekStart, addDays(monday, -56)))),
+    // A day of slack each side in case a store's time zone puts it in a different week.
+    db.select().from(schema.shifts).where(and(inArray(schema.shifts.storeId, ids), gte(schema.shifts.date, addDays(monday, -1)), lte(schema.shifts.date, addDays(monday, 7)))),
+    missedPunchesByStore(db, stores),
+    // Regional updates (hours, holidays, promos) in the last 30 days: open ones and how fast they were acknowledged.
+    db.select().from(schema.storeAlerts).where(and(inArray(schema.storeAlerts.storeId, ids), gte(schema.storeAlerts.createdAt, Date.now() - 30 * 86_400_000))),
   ])
   const out = []
   for (const s of stores) {
@@ -219,7 +234,9 @@ dashboardRoutes.get('/regional', async (c) => {
     const ws = mondayOf(today)
     const team = people.filter((p) => p.storeId === s.id)
     const growth = team.map((p) => growthSchedule(p, settings, today))
-    const weekShifts = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, s.id), gte(schema.shifts.date, ws), lte(schema.shifts.date, addDays(ws, 5))))
+    const weekShifts = allShifts.filter((x) => x.storeId === s.id && x.date >= ws && x.date <= addDays(ws, 5))
+    const myAlerts = alerts.filter((a) => a.storeId === s.id)
+    const ackHours = myAlerts.filter((a) => a.acknowledgedAt).map((a) => (a.acknowledgedAt! - a.createdAt) / 3_600_000)
     const myWeeks = allWeeks.filter((w) => w.storeId === s.id)
     const deadlines = deadlineStatus(myWeeks.filter((w) => w.weekStart >= ws).map((w) => ({ week: w.weekStart, firstPublishedAt: w.firstPublishedAt })), Date.now(), today, settings.scheduling, s.timezone, settings.scheduling.weeksAhead)
     // On-time publishing over the last 8 weeks whose deadline has passed (the full numbers belong to the shop report).
@@ -250,7 +267,9 @@ dashboardRoutes.get('/regional', async (c) => {
       })(),
       raiseRequests: raises.filter((r) => r.storeId === s.id).length,
       followUpsDue: followUps.filter((f) => f.storeId === s.id && f.audience === 'manager' && f.dueDate <= addDays(today, settings.reviews.dueSoonDays)).length,
-      missedPunches: (await missedPunches(db, s)).length,
+      missedPunches: missed.get(s.id)?.length ?? 0,
+      updatesUnread: myAlerts.filter((a) => !a.acknowledgedAt).length,
+      updatesAckHours: ackHours.length ? Math.round((ackHours.reduce((a, b) => a + b, 0) / ackHours.length) * 10) / 10 : null,
     })
   }
   return c.json(out)

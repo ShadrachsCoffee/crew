@@ -111,6 +111,7 @@ export function TeamPage() {
                   <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
                   <DuePill label="Raise check" state={p.raiseDue} date={p.nextRaise} />
                   {p.storeId != null && !p.hasPin && <Pill status="neutral">No PIN</Pill>}
+                  {p.access === 'crew' && p.orders && <Pill status="info">Orders</Pill>}
                   {scope === 'store' && p.active && avail.data && !avail.data.availability[p.id] && p.access !== 'manager' && <Pill status="pending">Availability not set</Pill>}
                   {avail.data?.pendingUserIds.includes(p.id) && <Pill status="info">Availability change waiting</Pill>}
                 </div>
@@ -185,6 +186,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const [reason, setReason] = useState('')
   const [access, setAccess] = useState<Access>(p.access)
   const [regional, setRegional] = useState<number[]>(p.regionalStoreIds ?? [])
+  const [canOrder, setCanOrder] = useState(p.orders)
   const [pinInput, setPinInput] = useState('')
   const [newPin, setNewPin] = useState<string | null>(null)
 
@@ -198,6 +200,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
       if (newWage !== p.wageCents) b.wageCents = newWage
       if (reason.trim()) b.reason = reason.trim()
     }
+    if (p.access === 'crew' && p.storeId != null && canOrder !== p.orders) b.canOrder = canOrder
     if (isAdmin && access !== p.access) b.access = access
     if (isAdmin && access === 'regional') b.regionalStoreIds = regional
     return api<{ awaitingAdmin?: boolean }>(`/team/${p.id}`, { method: 'PATCH', body: b })
@@ -293,6 +296,14 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
             <Field label="Reason (saved to the audit log)">
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Annual raise" />
             </Field>
+          </section>
+        )}
+
+        {p.access === 'crew' && p.storeId != null && (
+          <section className="flex flex-col gap-2 border-t border-line pt-4">
+            <Eyebrow>Warehouse orders</Eyebrow>
+            <Checkbox checked={canOrder} onChange={setCanOrder} label="Can place and change this shop’s warehouse orders" />
+            <div className="text-[12.5px] text-muted">The store manager can always order. Assistant managers can by default; turn it on for anyone else who orders for the shop.</div>
           </section>
         )}
 
