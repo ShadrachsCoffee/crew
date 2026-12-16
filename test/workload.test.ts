@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addDays } from '../shared/dates'
 import { emptyCounts, type DrinkCounts } from '../shared/touchpointReports'
-import { DEFAULT_TIMING, busierStation, wholePerson, measuredPace, mixFor, salesPerDrink, timingWith, workOf, workload, type ClockShift, type MixPull, type SalesHour } from '../shared/workload'
+import { DEFAULT_TIMING, busierStation, busyPercent, peopleNeeded, measuredPace, mixFor, salesPerDrink, timingWith, workOf, workload, type ClockShift, type MixPull, type SalesHour } from '../shared/workload'
 
 const counts = (c: Partial<DrinkCounts>): DrinkCounts => ({ ...emptyCounts(), ...c })
 const pull = (id: number, from: string, to: string, c: Partial<DrinkCounts>, hourFrom: number | null = null, hourTo: number | null = null): MixPull => {
@@ -79,7 +79,8 @@ describe('workload by weekday and hour', () => {
     expect(mon7.drinks).toBeCloseTo(drinks)
     expect(mon7.hotBarMinutes).toBeCloseTo((drinks * 45) / 60) // half the drinks hot (90 s) → 45 s per drink
     expect(mon7.middleMinutes).toBeCloseTo((drinks * 45) / 60)
-    expect(mon7.hotBarPeople).toBe(wholePerson(mon7.hotBarMinutes / 45))
+    expect(mon7.hotBarPeople).toBe(peopleNeeded(mon7.hotBarMinutes, 45))
+    expect(mon7.hotBarBusy).toBe(busyPercent(mon7.hotBarMinutes, 45))
     expect(w.hours).toEqual([7, 12])
     expect(w.busiest[0]).toMatchObject({ weekday: 0, hour: 7 })
   })
@@ -129,7 +130,10 @@ describe('measured pace', () => {
 })
 
 describe('whole people', () => {
-  it('never splits a person: under half is 0, half or more rounds up', () => {
-    expect([0.2, 0.49, 0.5, 0.9, 1.4, 1.5, 2.5].map(wholePerson)).toEqual([0, 0, 1, 1, 1, 2, 3])
+  it("rounds up: any work needs someone, and over one person's hour needs another", () => {
+    expect([0, 5, 22, 45, 46, 54, 90, 91].map((m) => peopleNeeded(m, 45))).toEqual([0, 1, 1, 1, 2, 2, 2, 3])
+  })
+  it("shows how busy that is, as a share of one person's hour", () => {
+    expect([0, 15.75, 45, 54].map((m) => busyPercent(m, 45))).toEqual([0, 35, 100, 120])
   })
 })

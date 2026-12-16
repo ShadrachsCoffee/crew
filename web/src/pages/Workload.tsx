@@ -24,7 +24,6 @@ interface Data {
 
 const hr = (h: number) => fmtMinutesOfDay(h * 60, true)
 const range = (a: string, b: string) => (a === b ? fmtDate(a, true) : `${fmtDate(a)} – ${fmtDate(b)}`)
-const people = (n: number) => String(Math.round(n))
 
 export function WorkloadPage() {
   const { store, isOverseer } = useApp()
@@ -62,13 +61,13 @@ export function WorkloadPage() {
                         {WEEKDAYS[b.weekday]} {hr(b.hour)} · <b>{b.station}</b>
                       </span>
                       <span className="tabular-nums text-muted">
-                        {Math.round(b.minutes)} min of work · {people(b.people)} {b.people === 1 ? 'person' : 'people'}
+                        {Math.round(b.minutes)} min of work · {b.people} {b.people === 1 ? 'person' : 'people'}, {b.busy}% busy
                       </span>
                     </li>
                   ))}
                 </ul>
                 <p className="mt-3 text-[12.5px] text-muted">
-                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded to a whole person (under half is 0). Window isn't counted.
+                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there. Under it, how busy that is as a share of one person's hour (35% leaves time for other jobs; 120% means one person would fall behind). Window isn't counted.
                   {d.workload.hourWindowPulls > 0 ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
                 </p>
               </Panel>
@@ -170,7 +169,7 @@ export function WorkloadPage() {
 }
 
 function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) {
-  const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople } : { min: c.middleMinutes, ppl: c.middlePeople })
+  const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople, busy: c.hotBarBusy } : { min: c.middleMinutes, ppl: c.middlePeople, busy: c.middleBusy })
   const byKey = new Map(w.cells.map((c) => [`${c.weekday}|${c.hour}`, c]))
   const max = Math.max(1, ...w.cells.map((c) => get(c).min))
   return (
@@ -193,17 +192,18 @@ function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) 
                 <td className="pr-1 text-right text-faint">{hr(h)}</td>
                 {WEEKDAYS.map((_, wd) => {
                   const c = byKey.get(`${wd}|${h}`)
-                  if (!c) return <td key={wd} className="h-8 rounded-md bg-sunken" />
+                  if (!c) return <td key={wd} className="h-11 rounded-md bg-sunken" />
                   const v = get(c)
                   const pct = Math.round((v.min / max) * 85)
                   return (
                     <td
                       key={wd}
-                      title={`${WEEKDAYS[wd]} ${hr(h)}: ${Math.round(c.drinks)} drinks, ${Math.round(v.min)} min of work`}
-                      className="h-8 rounded-md text-center"
+                      title={`${WEEKDAYS[wd]} ${hr(h)}: ${Math.round(c.drinks)} drinks, ${Math.round(v.min)} min of work, ${v.busy}% of one person's hour`}
+                      className="h-11 rounded-md text-center leading-tight"
                       style={{ background: `color-mix(in srgb, var(--accent) ${pct}%, var(--bg-sunken))`, color: pct > 50 ? 'var(--accent-fg)' : undefined }}
                     >
-                      {people(v.ppl)}
+                      <div className="text-[13px] font-semibold">{v.ppl}</div>
+                      {v.ppl > 0 && <div className="text-[10.5px] opacity-75">{v.busy}%</div>}
                     </td>
                   )
                 })}
