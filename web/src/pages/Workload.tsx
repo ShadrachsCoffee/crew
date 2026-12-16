@@ -68,7 +68,7 @@ export function WorkloadPage() {
                   ))}
                 </ul>
                 <p className="mt-3 text-[12.5px] text-muted">
-                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and one person can carry up to 110% of an hour. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
+                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and anything over one person's hour needs another. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
                   {d.workload.hourWindowPulls > 0 ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
                 </p>
               </Panel>
@@ -241,7 +241,7 @@ function CellTip({ tip }: { tip: Tip }) {
   // Mouse: below-right of the cursor (flipped near the right edge). Touch: above the finger, where it can be seen.
   const left = tip.touch ? Math.min(Math.max(8, tip.x - w / 2), window.innerWidth - w - 8) : tip.x + 14 + w > window.innerWidth - 8 ? tip.x - 14 - w : tip.x + 14
   const style = tip.touch ? { left, top: tip.y - 16, transform: 'translateY(-100%)' } : { left, top: tip.y + 16 }
-  const over = tip.busy > 110
+  const over = tip.busy > 100
   // Into <body>: the page's fade-in animation would otherwise shift a fixed-position box.
   return createPortal(
     <div role="tooltip" className="animate-scale-in pointer-events-none fixed z-50 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-[12.5px] shadow-md" style={{ ...style, width: w }}>
@@ -256,9 +256,7 @@ function CellTip({ tip }: { tip: Tip }) {
         {tip.people === 0
           ? 'No drink work'
           : tip.people === 1
-            ? tip.busy > 100
-              ? "Of one person's hour: slightly over, still one person"
-              : "Of one person's hour"
+            ? "Of one person's hour"
             : `Of one person's hour, so ${tip.people} people (about ${Math.round(tip.busy / tip.people)}% each)`}
       </p>
       <p className="mt-1.5 tabular-nums text-faint">
