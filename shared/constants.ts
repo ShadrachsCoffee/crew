@@ -117,8 +117,9 @@ export interface Settings {
   }
   approvals: {
     regionalChangesNeedAdmin: boolean // Open question 7
-    // Direct promotions (shared/promotions.ts): the starting wage for Barista and Animal, in cents. Null = keep the wage.
-    startingWageCents: { barista: number | null; animal: number | null }
+    // Wage per role, in cents, set by admins (decided by Dustin, Dec 16, 2026). Direct promotions move up to it
+    // (shared/promotions.ts); new hires and recommendations start from it. Null = not set.
+    startingWageCents: Record<Role, number | null>
   }
   permissions: {
     crewSeeReportCards: boolean
@@ -162,7 +163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
-  approvals: { regionalChangesNeedAdmin: false, startingWageCents: { barista: null, animal: null } },
+  approvals: { regionalChangesNeedAdmin: false, startingWageCents: { trainee: null, barista: null, animal: null, shift_leader: null, assistant_manager: null, manager: null } },
   permissions: { crewSeeReportCards: false, crewSeeReviews: false },
   adminTime: DEFAULT_ADMIN_TIME,
   touchpoint: { oldMenuGroups: DEFAULT_OLD_MENU_GROUPS },

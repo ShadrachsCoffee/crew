@@ -1,4 +1,4 @@
-import { PromoteNow } from './Promote'
+import { PromoteNow, useRoleWages, wageForRole } from './Promote'
 import { directPromotionTo } from '../../../shared/promotions'
 // Team → Follow-ups: automatic follow-ups (check-ins, late clock-ins, raise checks) plus the
 // manager's own, each with a summary of the employee for the conversation.
@@ -348,6 +348,7 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
   const ready = useAction(() => api(`/follow-ups/${s.followUp.id}/ready`, { body: { note } }))
   const first = s.person.name.split(' ')[0]
   const directTo = directPromotionTo(s.person.role as Role | null)
+  const roleWages = useRoleWages()
   if (r.needsReview && !r.reviewDone)
     return (
       <section className="flex flex-col gap-3 rounded-lg border border-line p-3">
@@ -412,7 +413,7 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="New role">
-              <Select value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
+              <Select value={role} onChange={(e) => (setRole(e.target.value as Role | ''), setWage(centsToDollars(wageForRole(e.target.value as Role | '', r.wageCents, roleWages))))}>
                 {roles.map((x) => (
                   <option key={x} value={x}>
                     {ROLE_LABEL[x]}

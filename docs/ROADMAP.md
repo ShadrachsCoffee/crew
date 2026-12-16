@@ -98,7 +98,8 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [ ] Robby's OK on shift swaps (the Give away / Trade links on My schedule, Shifts you can pick up, the approval panel)
 - [x] Birthdays (Dec 16): month and day on each person (Team → Edit, migration 0024), shown that day on everyone's My schedule at the shop and on the schedule builder header, and on the person page
 - [x] Store-level promotions (Dec 16): store managers promote Trainee → Barista and Barista → Animal without the regional, up to the starting wage admins set (Settings → Rules)
-- [ ] Admins: set the Barista and Animal starting wages (blank until then: the wage stays the same)
+- [x] Wage by role for every role (Dec 16): admins set it in Settings → Rules; new hires and recommendations start from it
+- [ ] Admins: fill in the real wage for each role (blank until then: promotions keep the wage, forms start empty)
 - [x] Manager report By store / By manager with Growing people and Keeping people (Dec 16)
 - [x] Training tracker for Trainees (Dec 16, `docs/training.md`): Phase I shifts and tests, Phase II critical-thinking test and decision, training shifts with a trainer on the schedule, dashboard list; Ready for Barista opens the raise check (migration 0026)
 - [ ] Robby / Nathan: confirm the training phases match the packet; whether trainers (Shift Leaders) should log training shifts themselves

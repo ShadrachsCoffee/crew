@@ -1,6 +1,7 @@
+import { useRoleWages, wageForRole } from './Promote'
 import { PromoteNow } from './Promote'
 import { BirthdayField } from './Birthdays'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLocation } from 'wouter'
 import { ACCESS, ACCESS_LABEL, LEFT_REASON_LABEL, LEFT_REASONS, ROLE_LABEL, ROLES, type Access, type LeftReason, type Role } from '../../../shared/constants'
 import { fmtDate, fmtMoney, fmtPhone } from '../../../shared/dates'
@@ -220,6 +221,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
   const [recRole, setRecRole] = useState<Role | ''>(p.role ?? '')
   const [recWage, setRecWage] = useState(centsToDollars(p.wageCents))
   const [recNote, setRecNote] = useState('')
+  const roleWagesRec = useRoleWages()
   const recommend = useAction(() => api('/raises', { body: { userId: p.id, toRole: recRole || null, toWageCents: dollarsToCents(recWage), note: recNote } }))
   const recPct = percentChange(p.wageCents, dollarsToCents(recWage))
   const editPct = percentChange(p.wageCents, dollarsToCents(wage))
@@ -348,7 +350,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
                 <p className="text-[12.5px] text-muted">Your regional manager reviews this with the employee’s report card before anything changes.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="New role">
-                    <Select value={recRole} onChange={(e) => setRecRole(e.target.value as Role | '')}>
+                    <Select value={recRole} onChange={(e) => (setRecRole(e.target.value as Role | ''), setRecWage(centsToDollars(wageForRole(e.target.value as Role | '', p.wageCents, roleWagesRec))))}>
                       {managerRoles.map((r) => (
                         <option key={r} value={r}>
                           {ROLE_LABEL[r]}
@@ -421,6 +423,12 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
   const [access, setAccess] = useState<Access>('crew')
   const [storeId, setStoreId] = useState<number>(store?.id ?? me.managedStores[0]?.id)
   const [wage, setWage] = useState('')
+  const [wageTyped, setWageTyped] = useState(false)
+  const roleWages = useRoleWages()
+  // New hires start at the role's wage (Settings → Rules) until the manager types their own.
+  useEffect(() => {
+    if (!wageTyped) setWage(centsToDollars(roleWages[role] ?? null))
+  }, [role, roleWages[role], wageTyped])
   const [hireDate, setHire] = useState(localToday())
   const noStore = access === 'admin' || access === 'regional'
   const add = useAction(() =>
@@ -505,7 +513,7 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
               </Field>
             )}
             <Field label="Starting wage ($/hr)">
-              <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => setWage(e.target.value)} />
+              <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => (setWage(e.target.value), setWageTyped(true))} />
             </Field>
           </>
         )}

@@ -48,3 +48,15 @@ export function PromoteNow({ personId, firstName, onDone }: { personId: number; 
     </div>
   )
 }
+
+/** The wage per role admins set (Settings → Rules). Empty until loaded; null = not set. */
+export function useRoleWages(): Partial<Record<Role, number | null>> {
+  return useApi<Partial<Record<Role, number | null>>>('/team/role-wages').data ?? {}
+}
+
+/** The wage to start a form from when a role is picked: the role's wage, but never below what they make now. */
+export function wageForRole(role: Role | '' | null, currentCents: number | null, roleWages: Partial<Record<Role, number | null>>): number | null {
+  const w = role ? (roleWages[role] ?? null) : null
+  if (w == null) return currentCents
+  return currentCents == null ? w : Math.max(currentCents, w)
+}

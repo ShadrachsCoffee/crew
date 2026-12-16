@@ -366,15 +366,15 @@ function Rules({ editable }: { editable: boolean }) {
           <NumField label="Show as due" unit="days ahead" value={s.reviews.dueSoonDays} onChange={(v) => set('reviews', { dueSoonDays: v ?? 0 })} disabled={ro} />
         </div>
         <div className="mt-5">
-          <Eyebrow>Starting wages for store promotions</Eyebrow>
+          <Eyebrow>Wage by role ($/hr)</Eyebrow>
           <p className="mt-1 max-w-2xl text-[12.5px] text-muted">
-            Store managers promote Trainee → Barista and Barista → Animal themselves. The wage rises to this starting wage if it's below it. Anything higher is a recommendation to the regional manager. Blank keeps their wage.
+            The usual wage for each role. New hires start at it, and recommendations start from it. Store managers promote Trainee → Barista and Barista → Animal themselves: the wage rises to the new role's wage if it's below it, and anything higher is a recommendation to the regional manager. Blank: not set.
           </p>
           <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {(['barista', 'animal'] as const).map((role) => {
+            {ROLES.map((role) => {
               const cents = s.approvals.startingWageCents[role]
               return (
-                <Field key={role} label={`${ROLE_LABEL[role]} starting wage ($/hr)`}>
+                <Field key={role} label={ROLE_LABEL[role]}>
                   <DollarInput cents={cents} disabled={ro} onChange={(v) => set('approvals', { startingWageCents: { ...s.approvals.startingWageCents, [role]: v } })} />
                 </Field>
               )

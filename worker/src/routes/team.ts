@@ -298,6 +298,13 @@ teamRoutes.patch('/:id', async (c) => {
 })
 
 /** Set or reset an employee's clock-in PIN. Omit `pin` to generate one. */
+/** The wage per role admins set (Settings → Rules), for anyone who sees wages: new-hire and recommendation forms start from it. */
+teamRoutes.get('/role-wages', async (c) => {
+  const user = c.get('user')
+  if (!['admin', 'regional', 'manager'].includes(user.access)) fail(403, 'Managers only.')
+  return c.json((await loadSettings(c.get('db'))).approvals.startingWageCents)
+})
+
 /** What a direct promotion would do (for the Promote button): new role, wage before and after, the starting wage. */
 teamRoutes.get('/:id/promote', async (c) => {
   const db = c.get('db')
@@ -313,7 +320,7 @@ teamRoutes.get('/:id/promote', async (c) => {
     toRole,
     fromWageCents: wages ? u.wageCents : null,
     toWageCents: wages ? promotionWage(u.wageCents, toRole, settings.approvals.startingWageCents) : null,
-    startingCents: wages ? (settings.approvals.startingWageCents[toRole as 'barista' | 'animal'] ?? null) : null,
+    startingCents: wages ? (settings.approvals.startingWageCents[toRole] ?? null) : null,
   })
 })
 
