@@ -3,6 +3,7 @@ import { DEFAULT_INSIGHTS, type InsightSettings } from './insightSettings'
 import { DEFAULT_COVERING, type CoveringSettings } from './covering'
 import { DEFAULT_SHOP_REPORT, type ShopReportSettings } from './shopReport'
 import { DEFAULT_ADMIN_TIME, type AdminTimeSettings } from './adminTime'
+import { DEFAULT_OLD_MENU_GROUPS, type DrinkType } from './touchpointReports'
 /**
  * Base positions: what people have preferences for and what colors are keyed on.
  * Shops with two drive-thru lanes split Window and Hot Bar into Left and Right (see shared/shopLayout.ts).
@@ -126,6 +127,9 @@ export interface Settings {
   covering: CoveringSettings // docs/covering.md
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
   adminTime: AdminTimeSettings // docs/manager-admin-time.md
+  touchpoint: {
+    oldMenuGroups: Record<string, DrinkType> // All Options before August 2026: size group → drink type (docs/touchpoint-import.md)
+  }
   hq: {
     timesheetApproverId: number | null // the accountant who approves Headquarters timesheets (Corey)
   }
@@ -159,6 +163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   approvals: { regionalChangesNeedAdmin: false },
   permissions: { crewSeeReportCards: false, crewSeeReviews: false },
   adminTime: DEFAULT_ADMIN_TIME,
+  touchpoint: { oldMenuGroups: DEFAULT_OLD_MENU_GROUPS },
   hq: { timesheetApproverId: null },
   payroll: { anchorPayday: '2026-12-11', periodDays: 14, periodEndsDaysBeforePayday: 5, deadlineDaysBeforePayday: 3, deadlineMinutes: 12 * 60, reminderMinutes: 8 * 60 },
 }

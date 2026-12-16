@@ -25,6 +25,7 @@ import { AttendancePage } from './pages/Attendance'
 import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
 import { TouchpointPage } from './pages/Touchpoint'
+import { WorkloadPage } from './pages/Workload'
 import { StoreCalendarPage } from './pages/Calendar'
 
 // ---------------------------------------------------------------------------
@@ -136,6 +137,7 @@ function Authed() {
             <>
               <Route path="/calendar" component={StoreCalendarPage} />
               <Route path="/touchpoint" component={TouchpointPage} />
+              <Route path="/workload" component={WorkloadPage} />
               <Route path="/team" component={TeamPage} />
               <Route path="/team/:id" component={PersonPage} />
               <Route path="/settings" component={SettingsPage} />
@@ -201,7 +203,8 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
-        ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint import', icon: 'upload' }] : []),
+        { href: '/workload', label: 'Station workload', icon: 'chart' },
+        { href: '/touchpoint', label: 'Touchpoint data', icon: 'upload' },
       ],
     })
   }

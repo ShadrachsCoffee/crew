@@ -38,6 +38,8 @@ This file answers three questions: **what's done, what's waiting on Robby, and w
 Each item's decisions are in its spec and in the decisions log below, marked "confirm with Robby".
 - [x] Store calendar: regular hours, holidays, special hours, alerts (`store-calendar.md`)
 - [x] Touchpoint Timecard Audit Log import: store hours now come from Touchpoint (`touchpoint-import.md`, timecards part)
+- [ ] **Automatic Touchpoint feed**, built on `touchpoint-data` (PR open, Dec 16, 2026): Crew reads the shared `touchpoint` D1 database the shadrachs-insights sync fills (binding `TP_DB`, read-only) and **never calls the Touchpoint API** (Touchpoint allows one request at a time; insights is the only caller). Every hour (and **Update now**) each shop with a Touchpoint store picked brings in timecards (punches, missed clock-outs, attendance, follow-ups), net sales by hour (matches Peak's Net Sales) and the daily drink mix, for today and back 8 weeks, rewriting only days that changed. People match by remembered Touchpoint ID or name; others are matched by hand on the page, now called **Touchpoint data**. File uploads stay as a backup for days the feed doesn't have. Off while Crew uses demo sign-in. Migration 0022 (sets Nettleton Ave = sc003). Tested with made-up data only
+- [x] Touchpoint sales, merged in PR #8 (Dec 16, 2026): Gross Revenue and All Options imports, report-type detection, several files at once, import history, editable older-menu size groups, and the **Station workload** page (per-store timing, capacity, Hot Bar / Middle heat maps, measured pace). Migration 0021. Built and tested with made-up files only: check against real exports before relying on it. Not wired into auto-schedule, report cards or the overview yet
 - [x] Automatic follow-ups (Trainees every 2 weeks, Animals through Assistant Managers every 2 months, more than 3 late clock-ins in 30 days)
 - [x] Raise checks: raises are based on performance; Recommend or Wait (with a note and a date)
 - [x] Manager report: time as Trainee and turnover per Store Manager
@@ -83,7 +85,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 | `docs/attendance.md` | Late and no clock-ins, log or disregard | On `dustin-1210` |
 | `docs/manager-admin-time.md` | Managers' time away from the shop | On `dustin-1210` (4 open questions use defaults) |
 | `docs/shop-report.md` | Regional scorecard | On `dustin-1210` |
-| `docs/touchpoint-import.md` | Touchpoint reports | Timecards on `dustin-1210`; sales next |
+| `docs/touchpoint-import.md` | Touchpoint reports | Timecards on `dustin-1210`; sales, drink mix, bulk import and workload on `touchpoint-sales-mix` (PR) |
 | `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
 | `docs/orders.md` | Warehouse orders and transfers between shops | Orders built on `dustin-1215` (Dustin, Dec 15); transfers next; confirm with Robby |
 
@@ -94,8 +96,8 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Building faster (Dec 16, `docs/auto-schedule.md` §6b): Who can work this? picker with Fill and Replace, check before publishing, shift templates, copy a day, drag to move or copy, lock shifts, generate one day, fairness counts (and auto-schedule spreads closes and Saturdays), changes after generating tracked, optional draft waiting before each deadline. Migration 0021
 - [x] Shift swaps (Dec 16, `docs/shift-swaps.md`): give away or trade in published weeks, not within 12 hours; teammate picks up or accepts; store manager approves (Dashboard, Schedule page, menu count); both texted. No open shifts. Migration 0022
 - [ ] Robby's OK on shift swaps (the Give away / Trade links on My schedule, Shifts you can pick up, the approval panel)
-- [x] Labor % target on sample sales (Dec 16, `auto-schedule.md` §5): hourly sales table (`sales_hours`, migration 0027) with 6 weeks of made-up sample sales per shop; projected sales per weekday; the labor target adds extras only while under it; busy-day Floaters; slow-day closing Middle; labor % in Draft ready and next to the shift count on the Schedule page
-- [ ] **Robby's Touchpoint branch:** the Gross Revenue import should write hourly sales into `sales_hours` (or we switch `worker/src/lib/sales.ts` to his table when merging)
+- [x] Labor % target on sample sales (Dec 16, `auto-schedule.md` §5): reads Robby's `touchpoint_hourly_sales`; 6 weeks of made-up sample sales per shop (a "Sample sales (made up)" Gross Revenue import that real imports and the feed replace); projected sales per weekday; the labor target adds extras only while under it; busy-day Floaters; slow-day closing Middle; labor % in Draft ready and next to the shift count on the Schedule page
+- [x] Merged main (Robby's Touchpoint sales, feed and Station workload) into `dustin-1216` (Dec 16). This branch's six migrations are now one, `0023_schedule_swaps_records_covers`, after Robby's 0021–0022
 - [ ] Robby's OK on the new patterns: drag and drop on the schedule, the templates row and Who can work this? list in the shift window, the check list in the Publish window
 
 - [x] Manager screens checked at phone size (Dec 16, `docs/phone-layout.md`): row buttons drop below the text, descriptions wrap, tab rows scroll by themselves, Timesheets shows totals only on phones, Schedule fits nearly 3 days with names wrapping
@@ -140,7 +142,7 @@ Suggested order. Each one says what it needs first.
 | 4 | `feature/schedule-deadlines` **(built on `dustin-1210`; full regional numbers wait for the shop report)** | schedule-deadlines.md | — | Small; enforces the company standard from day one |
 | 5 | `feature/promos` **(built on `dustin-1210`; acknowledgement stats and auto-schedule use still to build)** | promos.md | 2 | Reuses the alert system from #2 |
 | 6 | `feature/attendance` **(built on `dustin-1210`)** | attendance.md | 1 | Checks Touchpoint clock-ins against the published schedule |
-| 7 | `feature/touchpoint-sales` | touchpoint-import.md (Gross Revenue, All Options, bulk import, workload) | 1 | Starts Phase 4: sales and drink-mix history |
+| 7 | `feature/touchpoint-sales` **(built on `touchpoint-sales-mix`, PR open)** | touchpoint-import.md (Gross Revenue, All Options, bulk import, workload) | 1 | Starts Phase 4: sales and drink-mix history |
 | 8 | `feature/report-cards` | CLAUDE.md feature 8 | 7 | Grades by position, heat map, best crew |
 | 9 | `feature/shop-report` **(built on `dustin-1210`; sales trend and report card scores show "No data" until their sources exist)** | shop-report.md | 1, 2, 4, 6 (7 for trends) | Pulls the numbers from all of the above |
 | 10 | `feature/regional-overview` | CLAUDE.md feature 9 | 7 | Sales and labor per store |

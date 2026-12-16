@@ -1,8 +1,8 @@
 # Touchpoint import: real report formats
 
-**Status:** proposed by Dustin Laster, December 2026. **Timecard Audit Log import built on `dustin-1210`** (Dec 10, 2026): preview, name matching (remembered per person), flags, re-import replaces those days. Gross Revenue, All Options and bulk import are still to build. This fills in CLAUDE.md feature 7 and answers open question 11 ("Touchpoint export: need a real sample file"): the prototype was built and tested against **real Touchpoint exports** from store #101.
+**Status:** proposed by Dustin Laster, December 2026. **Timecard Audit Log import built on `dustin-1210`** (Dec 10, 2026): preview, name matching (remembered per person), flags, re-import replaces those days. **Gross Revenue, All Options, bulk import, import history and the station workload model built on `touchpoint-sales-mix`** (Dec 16, 2026), tested with made-up files only. Not done yet: matching sales to who was scheduled each hour (report cards, feature 8), the "other exports" below, the payroll report's missing-days warning, raw files to R2, and feeding the workload into auto-schedule. This fills in CLAUDE.md feature 7 and answers open question 11 ("Touchpoint export: need a real sample file"): the prototype was built and tested against **real Touchpoint exports** from store #101.
 **Source:** the prototype's **Touchpoint import** page and station-workload model in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
-**Sales table (Dec 16, 2026):** hourly sales live in `sales_hours` (store, date, hour, net cents, `source` = `touchpoint` or `sample`). The Gross Revenue import should write there and replace a store's rows for the dates it covers, sample rows included. Demo stores carry 6 weeks of made-up sample sales so the labor target can be tried before real files exist.
+**Auto-schedule uses these sales (Dec 16, 2026):** the labor % target and busy days read `touchpoint_hourly_sales`. Demo stores carry 6 weeks of made-up sample sales as a Gross Revenue import named "Sample sales (made up)"; a real import or the feed replaces them for the dates it covers.
 
 **Sample files:** real exports contain employee names and sales. **Don't commit them to this repo (it's public).** Ask Dustin for them directly, or create anonymized copies.
 
@@ -79,7 +79,7 @@ Used by the auto-scheduler (`docs/auto-schedule.md`) and the report card / heat 
 
 - **Capacity:** one person keeps up with **45 minutes of drink work per hour** (default).
 - **Workload by weekday and hour:** hourly sales (last 4 weeks of Gross Revenue) ÷ sales per drink (from All Options over the same dates) = drinks per hour. Drinks × mix × seconds = minutes of work at Hot Bar and at Middle. Hour-specific All Options pulls are used for the hours they cover.
-- **Heat maps:** people needed per hour at Hot Bar and at Middle (minutes ÷ capacity, rounded to half a person), plus a list of the busiest station-hours.
+- **Heat maps:** people needed per hour at Hot Bar and at Middle (minutes ÷ capacity, rounded to a whole person: under half is 0, half or more is 1), plus a list of the busiest station-hours.
 - **Measured pace:** with a few weeks of timecards and sales for the same dates (at least 40 hours with crew on the clock), Crew measures the store's real capacity from its fastest busy hours (top 15% by drinks, then the top quarter by drinks per person). That gives minutes of drink work per person besides Window, kept between 20 and 60 minutes. The manager can click "Use N minutes for #101".
 
 ## 4. Permissions and data
@@ -98,6 +98,18 @@ touchpoint_flags          store_id, user_id, business_date, kind, text
 station_timing            store_id, step, seconds;  store_capacity (store_id, minutes_per_hour)
 imports                   id, user_id, kind, stores, from_date, to_date, rows, created_at
 ```
+
+## 5. Automatic feed (built Dec 16, 2026)
+
+Touchpoint data now comes in by itself. The shadrachs-insights sync is the **only** caller of the Touchpoint API at Shadrach's (one request at a time is allowed) and writes a shared D1 database, `touchpoint`. Crew binds it as `TP_DB` and only reads it (`worker/src/lib/touchpointFeed.ts`, rules in `shared/touchpointFeed.ts`):
+
+- **Which shop is which:** each Crew shop picks its Touchpoint store (service ID, e.g. Nettleton Ave = sc003) on the Touchpoint data page. Regionals (their stores) and admins. Audited.
+- **When:** the hourly cron and **Update now** (at most once a minute per shop). Each run reads today, the last 3 days, and any day in the last 8 weeks not read yet or read before insights' nightly run finished it, up to 14 days. A day is only rewritten when its data changed. Days with nothing in the feed are left alone, so uploaded files for older days are kept.
+- **Timecards** (`tp_timecards`, `tp_employees`) become Touchpoint punches, replacing that day's Touchpoint punches. Same rules as the Timecard Audit Log: under 15 minutes is a duplicate; over 16 hours or ending another day is a missed clock-out (left open, flagged). Then attendance and auto follow-ups run. The feed has no edit history, so "entered later" and "edited" flags still need the Audit Log file.
+- **People** match by the remembered Touchpoint employee ID (`users.touchpoint_employee_id`), else by name when exactly one person has it (then remembered). The rest are listed for matching by hand (audited); matching re-reads every day.
+- **Sales by hour** = insights' `orders.net_sales_cents` (paid orders, after discounts, no gift or VIP cards), which matches Touchpoint Peak's Net Sales exactly. Gross Revenue uploads were before discounts, so feed days read a little lower.
+- **Drink mix** per day from `order_line_options` (sale lines, comps included), counted with the same groups as All Options.
+- Off while Crew uses demo sign-in (`TOUCHPOINT_FEED_ALLOW_DEMO=yes` in `.dev.vars` for local testing with made-up data).
 
 ## Open questions
 

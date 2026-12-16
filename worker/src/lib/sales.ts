@@ -5,13 +5,16 @@ import { addDays } from '../../../shared/dates'
 import { dailyTotals, projectWeek, PROJECTION_LOOKBACK_WEEKS } from '../../../shared/sales'
 import { calendarDays, regularHours } from '../routes/calendar'
 
+// Hourly sales from Touchpoint Gross Revenue (imports and the automatic feed; demo stores get sample rows).
+const H = schema.touchpointHourlySales
+
 /** Daily sales totals for a store between two dates (inclusive). */
 export async function salesTotals(db: DB, storeId: number, from: string, to: string) {
   const rows = await db
-    .select({ date: schema.salesHours.date, cents: sql<number>`sum(${schema.salesHours.netCents})` })
-    .from(schema.salesHours)
-    .where(and(eq(schema.salesHours.storeId, storeId), gte(schema.salesHours.date, from), lte(schema.salesHours.date, to)))
-    .groupBy(schema.salesHours.date)
+    .select({ date: H.businessDate, cents: sql<number>`sum(${H.salesCents})` })
+    .from(H)
+    .where(and(eq(H.storeId, storeId), gte(H.businessDate, from), lte(H.businessDate, to)))
+    .groupBy(H.businessDate)
   return dailyTotals(rows.map((r) => ({ date: r.date, cents: Number(r.cents) })))
 }
 
@@ -28,9 +31,9 @@ export async function projectedWeek(db: DB, storeId: number, days: string[]) {
 /** Whether a store has any sales in the 12 weeks before a date (the labor target needs some). */
 export async function hasSales(db: DB, storeId: number, before: string) {
   const row = await db
-    .select({ id: schema.salesHours.id })
-    .from(schema.salesHours)
-    .where(and(eq(schema.salesHours.storeId, storeId), gte(schema.salesHours.date, addDays(before, -7 * PROJECTION_LOOKBACK_WEEKS)), lte(schema.salesHours.date, before)))
+    .select({ hour: H.hour })
+    .from(H)
+    .where(and(eq(H.storeId, storeId), gte(H.businessDate, addDays(before, -7 * PROJECTION_LOOKBACK_WEEKS)), lte(H.businessDate, before)))
     .limit(1)
   return row.length > 0
 }

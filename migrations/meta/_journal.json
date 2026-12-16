@@ -152,43 +152,22 @@
     {
       "idx": 21,
       "version": "6",
-      "when": 1797443138921,
-      "tag": "0021_schedule_helpers",
+      "when": 1797441702830,
+      "tag": "0021_touchpoint_sales_mix",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "6",
-      "when": 1797444073421,
-      "tag": "0022_shift_swaps",
+      "when": 1797451672885,
+      "tag": "0022_touchpoint_feed",
       "breakpoints": true
     },
     {
       "idx": 23,
       "version": "6",
-      "when": 1797446124984,
-      "tag": "0023_team_records",
-      "breakpoints": true
-    },
-    {
-      "idx": 24,
-      "version": "6",
-      "when": 1797447565886,
-      "tag": "0024_leadership_bench",
-      "breakpoints": true
-    },
-    {
-      "idx": 25,
-      "version": "6",
-      "when": 1797450711218,
-      "tag": "0025_suggestion_dismissals",
-      "breakpoints": true
-    },
-    {
-      "idx": 26,
-      "version": "6",
-      "when": 1797451834081,
-      "tag": "0026_covers",
+      "when": 1797454646594,
+      "tag": "0023_schedule_swaps_records_covers",
       "breakpoints": true
     }
   ]

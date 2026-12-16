@@ -18,6 +18,10 @@ export interface Env {
   // Email (orders to the warehouse): a Resend API key and the From address, both Wrangler secrets/vars. Unset = not sent.
   RESEND_API_KEY?: string
   EMAIL_FROM?: string
+  // The shared "touchpoint" D1 database the shadrachs-insights sync fills. Crew only reads it (lib/touchpointFeed.ts).
+  TP_DB?: D1Database
+  // Real Touchpoint data isn't brought into a Crew that uses demo sign-in, unless this is "yes" (local dev only).
+  TOUCHPOINT_FEED_ALLOW_DEMO?: string
 }
 
 export type DB = DrizzleD1Database<typeof schema>
