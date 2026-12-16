@@ -33,6 +33,13 @@ export function SchedulePage() {
   const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy', { body: { storeId: store!.id, week } }))
   const clear = useAction(() => api<{ removed: number }>('/schedule/clear', { body: { storeId: store!.id, week } }))
   const publish = useAction(() => api<{ notified: number }>('/schedule/publish', { body: { storeId: store!.id, week } }))
+  const [copyDay, setCopyDay] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<string | null>(null)
+  // Drag a shift to another person or day to move it; hold Option (Alt) while dropping to copy it instead.
+  const drop = useAction((a: { shift: Shift; userId: number; date: string; copy: boolean }) => {
+    const payload = { storeId: a.shift.storeId, userId: a.userId, date: a.date, startMin: a.shift.startMin, endMin: a.shift.endMin, segments: a.shift.segments, note: a.shift.note }
+    return a.copy ? api('/schedule/shifts', { body: payload }) : api(`/schedule/shifts/${a.shift.id}`, { method: 'PUT', body: payload })
+  })
 
   const d = q.data
   const hours = useMemo(() => {
@@ -155,6 +162,11 @@ export function SchedulePage() {
                   )}
                   {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-1 overflow-hidden whitespace-nowrap" />}
                   <PromoHeaderBadge promos={promosOn(day, d.promos)} />
+                  {d.editable && day >= d.today && d.shifts.some((x) => x.date === day) && (
+                    <button type="button" onClick={() => setCopyDay(day)} className="mt-1 cursor-pointer text-[11.5px] font-medium text-accent hover:underline">
+                      Copy day
+                    </button>
+                  )}
                 </th>
               ))}
               <th className="w-[4.5rem] rounded-tr-xl bg-surface px-1.5 pb-2 pt-2.5 text-right align-top shadow-[inset_0_-1px_0_var(--line)] lg:sticky lg:top-0 lg:z-10 xl:w-24 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Hours</th>
@@ -180,11 +192,40 @@ export function SchedulePage() {
                     const unavailable = !!avail && !dayFor(avail, day)?.on
                     const closed = d.dayHours[day]?.closed
                     return (
-                      <td key={day} className={cx('group/cell px-0.5 py-1.5 align-top xl:px-1', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')} style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
+                      <td
+                        key={day}
+                        className={cx('group/cell px-0.5 py-1.5 align-top xl:px-1', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40', dropAt === `${p.id}|${day}` && 'outline-2 -outline-offset-2 outline-accent outline-dashed')}
+                        style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}
+                        onDragOver={(e) => {
+                          if (!d.editable || closed || day < d.today || !e.dataTransfer.types.includes('application/x-crew-shift')) return
+                          e.preventDefault()
+                          e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move'
+                          setDropAt(`${p.id}|${day}`)
+                        }}
+                        onDragLeave={() => setDropAt((x) => (x === `${p.id}|${day}` ? null : x))}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          setDropAt(null)
+                          const shift = d.shifts.find((x) => x.id === Number(e.dataTransfer.getData('application/x-crew-shift')))
+                          if (!shift) return
+                          const copy = e.altKey
+                          if (!copy && shift.userId === p.id && shift.date === day) return
+                          drop.mutate(
+                            { shift, userId: p.id, date: day, copy },
+                            { onSuccess: () => toast(`${copy ? 'Copied' : 'Moved'} to ${p.firstName}, ${dowLabel(day)}.`), onError: (err) => toast(err.message) },
+                          )
+                        }}
+                      >
                         <div className="flex flex-col gap-1">
                           {off && <Pill status={off.status === 'approved' ? 'inert' : 'pending'}>{off.status === 'approved' ? 'Time off' : 'Requested off'}</Pill>}
                           {shifts.map((s) => (
-                            <ShiftChip key={s.id} shift={s} unavailable={unavailable} onClick={() => d.editable && setEditing({ shift: s })} />
+                            <ShiftChip
+                              key={s.id}
+                              shift={s}
+                              unavailable={unavailable}
+                              draggable={d.editable && s.date >= d.today}
+                              onClick={() => d.editable && setEditing({ shift: s })}
+                            />
                           ))}
                           {closed && <span className="px-1 py-1 text-[11.5px] text-faint">Closed</span>}
                           {!closed && !off && !shifts.length && unavailable && <span className="px-1 pt-1 text-[11.5px] text-faint">Unavailable</span>}
@@ -252,6 +293,7 @@ export function SchedulePage() {
       </div>
 
       {editing && <ShiftModal data={d} init={editing} onClose={() => setEditing(null)} />}
+      {copyDay && <CopyDayModal data={d} from={copyDay} onClose={() => setCopyDay(null)} />}
 
       <Modal
         open={confirm === 'clear'}
@@ -298,14 +340,19 @@ export function SchedulePage() {
   )
 }
 
-function ShiftChip({ shift, unavailable, onClick }: { shift: Shift; unavailable?: boolean; onClick: () => void }) {
+function ShiftChip({ shift, unavailable, draggable, onClick }: { shift: Shift; unavailable?: boolean; draggable?: boolean; onClick: () => void }) {
   const hybrid = shift.segments.length > 1
   const positions = shift.segments.map((s) => POSITION_LABEL[s.position]).join(' → ')
   return (
     <button
       type="button"
       onClick={onClick}
-      title={`${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
+      draggable={draggable}
+      onDragStart={(e) => {
+        e.dataTransfer.setData('application/x-crew-shift', String(shift.id))
+        e.dataTransfer.effectAllowed = 'copyMove'
+      }}
+      title={`${draggable ? 'Drag to move · hold Option (Alt) to copy\n' : ''}${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
       className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-1 py-1.5 text-left xl:px-1.5 transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover"
     >
       <span className="flex items-center gap-1">
@@ -672,5 +719,58 @@ function Templates({ data, current, onPick }: { data: SchedulePayload; current: 
       )}
       <ErrorNote error={add.error ?? remove.error} />
     </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Copy a day to other days of the week
+// ---------------------------------------------------------------------------
+
+function CopyDayModal({ data, from, onClose }: { data: SchedulePayload; from: string; onClose: () => void }) {
+  const targets = data.days.filter((x) => x !== from && x >= data.today && !data.dayHours[x]?.closed)
+  const [to, setTo] = useState<string[]>([])
+  const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy-day', { body: { storeId: data.store.id, from, to } }))
+  const n = data.shifts.filter((x) => x.date === from).length
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Copy ${dowLabel(from)} ${fmtDate(from)}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            icon="copy"
+            disabled={!to.length}
+            loading={copy.isPending}
+            onClick={() =>
+              copy.mutate(undefined, {
+                onSuccess: (r) => (onClose(), toast(r.skipped.length ? `Copied ${r.copied} shifts. Skipped ${r.skipped.length} that broke a rule (time off or overlaps).` : `Copied ${r.copied} shifts.`)),
+              })
+            }
+          >
+            Copy to {to.length || ''} day{to.length === 1 ? '' : 's'}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-[13.5px]">
+        <p className="text-muted">Adds the {n} shift{n === 1 ? '' : 's'} on this day to the days you pick, same people and times. Shifts already there stay; anyone off or already on at that time is skipped.</p>
+        <div className="flex flex-col gap-1.5">
+          {targets.map((x) => (
+            <label key={x} className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" className="accent-[var(--accent)]" checked={to.includes(x)} onChange={(e) => setTo(e.target.checked ? [...to, x] : to.filter((y) => y !== x))} />
+              <span>
+                {dowLabel(x)} {fmtDate(x)}
+                <span className="text-muted"> · {data.shifts.filter((s) => s.date === x).length} shifts now</span>
+              </span>
+            </label>
+          ))}
+          {!targets.length && <span className="text-muted">No other open days left this week.</span>}
+        </div>
+        <ErrorNote error={copy.error} />
+      </div>
+    </Modal>
   )
 }

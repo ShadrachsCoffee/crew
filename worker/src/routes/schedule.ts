@@ -341,6 +341,41 @@ scheduleRoutes.post('/copy', async (c) => {
   return c.json({ copied, skipped })
 })
 
+/** Copy one day's shifts to other days of the same week. Shifts that break a rule there (time off, overlaps) are skipped. */
+scheduleRoutes.post('/copy-day', async (c) => {
+  const db = c.get('db')
+  const b = await body<{ storeId: number; from: string; to: string[] }>(c)
+  const storeId = intParam(String(b.storeId), 'store')
+  requireManager(c.get('user'), storeId)
+  const store = await storeById(db, storeId)
+  if (!isValidDate(b.from)) fail(422, 'Pick a day to copy.')
+  const week = mondayOf(b.from)
+  const to = Array.isArray(b.to) ? [...new Set(b.to.map(String))] : []
+  if (!to.length || to.some((d) => !isValidDate(d) || mondayOf(d) !== week || d === b.from)) fail(422, 'Pick other days in the same week.')
+  const source = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), eq(schema.shifts.date, b.from)))
+  if (!source.length) fail(422, 'That day has no shifts to copy.')
+  const people = new Map((await db.select().from(schema.users).where(eq(schema.users.storeId, storeId))).map((p) => [p.id, p]))
+  let copied = 0
+  const skipped: string[] = []
+  for (const date of to.sort()) {
+    for (const s of source) {
+      const person = people.get(s.userId)
+      if (!person?.active) continue
+      const o = shiftOut(s, store.timezone)
+      const input = { userId: s.userId, date, startMin: o.startMin, endMin: o.endMin, segments: s.segments }
+      const { errors, startsAt, endsAt } = await checkShift(db, store, input)
+      if (errors.length) {
+        skipped.push(`${displayName(person)} ${date}: ${errors[0]}`)
+        continue
+      }
+      await db.insert(schema.shifts).values({ storeId, userId: s.userId, date, startsAt, endsAt, segments: s.segments, note: s.note, createdAt: Date.now() })
+      copied++
+    }
+  }
+  if (copied) await markEdited(db, storeId, week)
+  return c.json({ copied, skipped })
+})
+
 scheduleRoutes.post('/clear', async (c) => {
   const db = c.get('db')
   const b = await body<{ storeId: number; week: string }>(c)
