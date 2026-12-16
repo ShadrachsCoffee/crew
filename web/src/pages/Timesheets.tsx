@@ -83,13 +83,13 @@ export function TimesheetsPage() {
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full min-w-[860px] border-collapse text-left">
+        <table className="w-full sm:min-w-[860px] border-collapse text-left">
           <thead>
             <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
               <th className="w-8 px-3 py-2.5" />
               <th className="px-2 py-2.5">Team member</th>
               {d.days.map((day) => (
-                <th key={day} className="px-2 py-2.5 text-right">
+                <th key={day} className="hidden px-2 py-2.5 text-right sm:table-cell">
                   {dowLabel(day)} <span className="normal-case tracking-normal">{fmtDate(day).split(' ')[1]}</span>
                 </th>
               ))}
@@ -116,7 +116,7 @@ export function TimesheetsPage() {
                   </td>
                   <td className="px-2 py-2.5 text-[14px] font-medium">{r.name}</td>
                   {r.byDay.map((b) => (
-                    <td key={b.date} className="px-2 py-2.5 text-right tabular-nums">
+                    <td key={b.date} className="hidden px-2 py-2.5 text-right tabular-nums sm:table-cell">
                       <div className={cx('text-[13px]', b.workedMinutes === 0 && 'text-faint')}>{b.workedMinutes ? fmtHours(b.workedMinutes) : '–'}</div>
                       {b.scheduledMinutes > 0 && <div className="text-[11px] text-faint">{fmtHours(b.scheduledMinutes)}</div>}
                     </td>
@@ -140,6 +140,7 @@ export function TimesheetsPage() {
         </table>
       </div>
       <p className="mt-2 text-[12px] text-faint">
+        <span className="sm:hidden">Tap a name to see each day. </span>
         Top number is hours worked; smaller number is hours scheduled. Unpaid breaks are not counted. Overtime starts after {d.overtimeThreshold / 60} hours.
         {d.admin.length > 0 && ' Admin time is the manager’s work away from the shop: the regional approves it on the Admin time page, and approved hours are added on the payroll report.'}
       </p>

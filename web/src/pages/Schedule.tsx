@@ -146,10 +146,10 @@ export function SchedulePage() {
       {!d.editable && <div className="mb-4 text-[12.5px] text-muted">This week can’t be edited (it’s in the past or more than 13 weeks out).</div>}
 
       <div className="overflow-x-auto rounded-xl border border-line bg-surface lg:overflow-visible">
-        <table className="w-full min-w-[760px] table-fixed border-collapse text-left lg:min-w-0">
+        <table className="w-full min-w-[760px] table-fixed border-collapse text-left lg:min-w-0 max-sm:min-w-[690px]">
           <thead>
             <tr>
-              <th className="sticky left-0 z-20 w-28 rounded-tl-xl bg-surface px-2 pb-2 pt-2.5 align-top shadow-[inset_0_-1px_0_var(--line)] lg:top-0 xl:w-44 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
+              <th className="sticky left-0 z-20 w-24 sm:w-28 rounded-tl-xl bg-surface px-2 pb-2 pt-2.5 align-top shadow-[inset_0_-1px_0_var(--line)] lg:top-0 xl:w-44 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
               {d.days.map((day) => (
                 <th key={day} className="bg-surface px-1 pb-2 pt-2.5 align-top font-normal shadow-[inset_0_-1px_0_var(--line)] lg:sticky lg:top-0 lg:z-10 xl:px-1.5" style={headTint(day)}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{dowLabel(day)}</div>
@@ -184,7 +184,7 @@ export function SchedulePage() {
               return (
                 <tr key={p.id} className="border-b border-line last:border-b-0">
                   <td className="sticky left-0 z-10 bg-surface px-2 py-2 align-top xl:px-3">
-                    <div className="truncate text-[14px] font-medium">{p.name}</div>
+                    <div className="break-words text-[14px] font-medium leading-snug sm:truncate">{p.name}</div>
                     <div className="text-[12px] text-muted">{p.role ? ROLE_LABEL[p.role] : '—'}</div>
                     {d.preferences[p.id] && preferenceSummary(d.preferences[p.id]) !== 'No strong preferences' && <div className="mt-0.5 hidden truncate text-[11px] text-faint 2xl:block" title={preferenceSummary(d.preferences[p.id])}>{preferenceSummary(d.preferences[p.id])}</div>}
                   </td>

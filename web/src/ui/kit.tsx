@@ -160,13 +160,13 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
 /** Segmented control for small option sets (tabs, filters). */
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[] }) {
   return (
-    <div className="inline-flex rounded-[10px] border border-line bg-sunken p-0.5">
+    <div className="inline-flex max-w-full overflow-x-auto rounded-[10px] border border-line bg-sunken p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={cx('h-8 cursor-pointer rounded-lg px-3 text-[13px] font-medium transition-[background-color,color] duration-150', value === o.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
+          className={cx('h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 text-[13px] font-medium transition-[background-color,color] duration-150', value === o.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
         >
           {o.label}
         </button>
@@ -298,18 +298,19 @@ export function Stat({ label, value, sub, onClick, attention }: { label: string;
 export function Row({ stripe, title, meta, children, actions, attention, onClick }: { stripe?: string; title: ReactNode; meta?: ReactNode; children?: ReactNode; actions?: ReactNode; attention?: boolean; onClick?: () => void }) {
   return (
     <div
-      className="group relative flex items-stretch overflow-hidden rounded-xl border bg-surface transition-colors"
+      className="group relative flex flex-wrap items-stretch overflow-hidden rounded-xl border bg-surface transition-colors"
       style={attention ? { background: 'var(--accent-wash)', borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' } : undefined}
     >
-      {stripe && <span className="w-[3px] shrink-0" style={{ background: stripe }} />}
-      <div className={cx('flex min-w-0 flex-1 flex-col gap-0.5 px-3.5 py-3', onClick && 'cursor-pointer')} onClick={onClick}>
+      {stripe && <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: stripe }} />}
+      {/* On a phone, buttons that don't fit beside the text drop below it instead of squeezing it. */}
+      <div className={cx('flex min-w-[11rem] flex-1 basis-0 flex-col gap-0.5 px-3.5 py-3', stripe && 'pl-[17px]', onClick && 'cursor-pointer')} onClick={onClick}>
         <div className="flex min-w-0 items-center gap-2">
           <div className="truncate text-[14.5px] font-medium tracking-[-0.01em]">{title}</div>
         </div>
-        {meta && <div className="truncate text-[12.5px] text-muted">{meta}</div>}
+        {meta && <div className="line-clamp-2 text-[12.5px] text-muted sm:line-clamp-none sm:truncate">{meta}</div>}
         {children}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-1.5 pr-3">{actions}</div>}
+      {actions && <div className="ml-auto flex shrink-0 items-center gap-1.5 py-2 pl-3.5 pr-3 sm:py-0 sm:pl-0">{actions}</div>}
     </div>
   )
 }
