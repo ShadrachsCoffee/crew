@@ -614,27 +614,6 @@ export const touchpointImports = sqliteTable('touchpoint_imports', {
   createdAt: integer('created_at').notNull(),
 })
 
-/**
- * Net sales per store, business date and hour (Touchpoint Gross Revenue by hour). Feeds projected sales for the
- * auto-schedule labor target and busy days. `source = 'sample'` rows are made-up demo data; a real import for the
- * same store and date replaces them.
- */
-export const salesHours = sqliteTable(
-  'sales_hours',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    storeId: integer('store_id')
-      .notNull()
-      .references(() => stores.id),
-    date: text('date').notNull(),
-    hour: integer('hour').notNull(), // 0–23, store local time
-    netCents: integer('net_cents').notNull(),
-    source: text('source', { enum: ['touchpoint', 'sample'] }).notNull(),
-    createdAt: integer('created_at').notNull(),
-  },
-  (t) => [uniqueIndex('sales_hours_store_date_hour').on(t.storeId, t.date, t.hour)],
-)
-
 /** Timecard problems from the last import covering a date: missed clock-outs, after-the-fact entries, edits. */
 export const touchpointFlags = sqliteTable(
   'touchpoint_flags',
