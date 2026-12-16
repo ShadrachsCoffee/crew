@@ -7,7 +7,7 @@ import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
 import { ShopLayoutPanel } from './ShopLayout'
 import { CoveringPanel } from './Covering'
-import { DailyVersesPanel } from './Verses'
+import { WeeklyVersesPanel } from './Verses'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
 type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'verse' | 'audit' | 'texts'
@@ -24,7 +24,7 @@ export function SettingsPage() {
           { value: 'payroll' as Tab, label: 'Payroll export' },
           { value: 'import' as Tab, label: 'Import' },
           { value: 'rules' as Tab, label: 'Rules' },
-          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }, { value: 'verse' as Tab, label: 'Daily verse' }] : []),
+          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }, { value: 'verse' as Tab, label: 'Weekly verse' }] : []),
           { value: 'audit' as Tab, label: 'Audit log' },
           ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
         ]
@@ -51,7 +51,7 @@ export function SettingsPage() {
       {tab === 'import' && isOverseer && <ImportTeam store={store} />}
       {tab === 'rules' && isOverseer && <Rules editable={admin} />}
       {tab === 'stores' && admin && <Stores />}
-      {tab === 'verse' && admin && <DailyVersesPanel />}
+      {tab === 'verse' && admin && <WeeklyVersesPanel />}
       {tab === 'audit' && isOverseer && <Audit storeId={admin ? null : store.id} />}
       {tab === 'texts' && admin && <TextLog />}
     </div>

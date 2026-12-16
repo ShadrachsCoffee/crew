@@ -1,17 +1,18 @@
 /**
- * Verse of the day (decided by Dustin, Dec 16, 2026): one King James Version verse per day, the same for every
- * shop, shown on My schedule and the manager and regional dashboards. Admins choose verses ahead in Settings →
- * Daily verse; a day nobody chose uses the starter list below in rotation. No devotionals. Anyone can hide it for
- * themselves (users.hide_verse). The KJV is in the public domain.
+ * Weekly Bible verse (decided by Dustin, Dec 16, 2026; weekly instead of daily the same day): one King James Version
+ * verse per Mon–Sat week, the same for every shop, shown on My schedule and the manager and regional dashboards.
+ * Admins choose verses ahead in Settings → Weekly verse; a week nobody chose uses the starter list below in rotation.
+ * No devotionals. Anyone can hide it for themselves (users.hide_verse). The KJV is in the public domain.
+ * Stored in daily_verses keyed by the week's Monday.
  */
-import { daysBetween } from './dates'
+import { daysBetween, mondayOf } from './dates'
 
 export interface Verse {
   reference: string
   text: string
 }
 
-export type DayVerse = Verse & { chosen: boolean } // chosen = picked by an admin for that day
+export type DayVerse = Verse & { chosen: boolean } // chosen = picked by an admin for that week
 
 export const MAX_REFERENCE = 60
 export const MAX_VERSE_TEXT = 600
@@ -74,16 +75,16 @@ export const STARTER_VERSES: Verse[] = [
 /** Counting from this Monday, so the rotation is steady and every shop sees the same verse. */
 const ROTATION_START = '2026-01-05'
 
-/** The starter verse for a date (rotates through the list one day at a time). */
+/** The starter verse for a week (any date in it): rotates through the list one week at a time. */
 export function starterVerse(date: string): Verse {
   const n = STARTER_VERSES.length
-  const i = ((daysBetween(ROTATION_START, date) % n) + n) % n
-  return STARTER_VERSES[i]
+  const w = Math.floor(daysBetween(ROTATION_START, mondayOf(date)) / 7)
+  return STARTER_VERSES[((w % n) + n) % n]
 }
 
-/** The verse for a date: an admin's choice if there is one, else the starter verse. */
+/** The verse for a week (any date in it): an admin's choice for that Monday if there is one, else the starter verse. */
 export function verseFor(date: string, chosen: Map<string, Verse>): DayVerse {
-  const c = chosen.get(date)
+  const c = chosen.get(mondayOf(date))
   return c ? { ...c, chosen: true } : { ...starterVerse(date), chosen: false }
 }
 

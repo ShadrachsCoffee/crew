@@ -103,7 +103,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Manager report By store / By manager with Growing people and Keeping people (Dec 16)
 - [x] Training tracker for Trainees (Dec 16, `docs/training.md`): Phase I shifts and tests, Phase II critical-thinking test and decision, training shifts with a trainer on the schedule, dashboard list; Ready for Barista opens the raise check (migration 0026)
 - [ ] Robby / Nathan: confirm the training phases match the packet; whether trainers (Shift Leaders) should log training shifts themselves
-- [x] Verse of the day (Dec 16): one KJV verse a day for every shop on My schedule, the manager dashboard and Regional overview; admins choose in Settings → Daily verse, starter list otherwise; anyone can hide it (migration 0025)
+- [x] Weekly Bible verse (Dec 16; daily at first, weekly the same day): one KJV verse a week for every shop at the top of My schedule, the manager dashboard and Regional overview; admins choose in Settings → Weekly verse, starter list otherwise; anyone can hide it (migration 0025)
 - [ ] Owner reads the 48-verse starter list (`shared/verses.ts`); Robby's OK on the verse look (book icon, the line on each day, the dashboard card); a quick HR check that showing it with a hide switch is fine
 - [x] Crew set their own birthday on Me → Availability (Dec 16, Dustin); managers can too in Team → Edit
 - [ ] Robby's OK on the birthday look (cake icon, the line on My schedule, the builder header, the Your birthday card)
@@ -207,6 +207,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 |---|---|---|---|
 | Dec 16, 2026 | Trainee → Barista and Barista → Animal need no regional approval; the wage moves up to a starting wage per role set by admins; more than that is a recommendation. Regionals compare stores on growth and turnover instead | Dustin | CLAUDE.md feature 6, 9 |
 | Dec 16, 2026 | Training tracker from the training packet: 8 shifts + 4 tests + evaluation, then the critical-thinking test 4–8 shifts later; Ready for Barista opens the raise check; no recipes or test answers in Crew | Dustin | docs/training.md |
+| Dec 16, 2026 | Bible verse weekly instead of daily (one per Mon–Sat week, top of My schedule and dashboards) | Dustin | CLAUDE.md feature 3 |
 | Dec 16, 2026 | Verse of the day: KJV, one per day, same for every shop, no devotionals, chosen by admins, on My schedule and manager and regional dashboards; anyone can hide it | Dustin | CLAUDE.md feature 3 |
 | Dec 16, 2026 | Birthdays on the schedule: month and day only (no year), set by each person (optional) or their manager, shown to the whole shop that day | Dustin | CLAUDE.md feature 3 |
 | Dec 16, 2026 | Build the labor % target now on made-up sample sales; real Touchpoint sales replace them when imported | Dustin | auto-schedule.md §5 |

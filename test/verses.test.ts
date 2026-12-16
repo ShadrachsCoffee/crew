@@ -2,24 +2,29 @@ import { describe, expect, it } from 'vitest'
 import { addDays } from '../shared/dates'
 import { STARTER_VERSES, starterVerse, verseFor, verseProblems } from '../shared/verses'
 
-describe('verse of the day', () => {
-  it('rotates through the starter list one day at a time and repeats', () => {
-    const n = STARTER_VERSES.length
+describe('weekly verse', () => {
+  it('the same verse all week, the next one the following week', () => {
     expect(starterVerse('2026-01-05')).toBe(STARTER_VERSES[0])
-    expect(starterVerse('2026-01-06')).toBe(STARTER_VERSES[1])
-    expect(starterVerse(addDays('2026-01-05', n))).toBe(STARTER_VERSES[0])
-    expect(starterVerse('2025-12-31')).toBe(STARTER_VERSES[n - 5]) // before the start date too
+    expect(starterVerse('2026-01-10')).toBe(STARTER_VERSES[0]) // Saturday, same week
+    expect(starterVerse('2026-01-12')).toBe(STARTER_VERSES[1])
   })
 
-  it('neighbouring days get different verses', () => {
-    const days = Array.from({ length: 30 }, (_, i) => starterVerse(addDays('2026-12-01', i)).reference)
-    expect(new Set(days).size).toBe(30)
+  it('rotates through the list and repeats; works before the start date', () => {
+    const n = STARTER_VERSES.length
+    expect(starterVerse(addDays('2026-01-05', n * 7))).toBe(STARTER_VERSES[0])
+    expect(starterVerse('2025-12-31')).toBe(STARTER_VERSES[n - 1])
   })
 
-  it("an admin's choice wins over the starter verse", () => {
-    const chosen = new Map([['2026-12-25', { reference: 'Luke 2:11', text: 'For unto you is born this day in the city of David a Saviour, which is Christ the Lord.' }]])
+  it('neighbouring weeks get different verses', () => {
+    const weeks = Array.from({ length: 30 }, (_, i) => starterVerse(addDays('2026-12-14', i * 7)).reference)
+    expect(new Set(weeks).size).toBe(30)
+  })
+
+  it("an admin's choice for the week wins on every day of it", () => {
+    const chosen = new Map([['2026-12-21', { reference: 'Luke 2:11', text: 'For unto you is born this day in the city of David a Saviour, which is Christ the Lord.' }]])
+    expect(verseFor('2026-12-21', chosen)).toMatchObject({ reference: 'Luke 2:11', chosen: true })
     expect(verseFor('2026-12-25', chosen)).toMatchObject({ reference: 'Luke 2:11', chosen: true })
-    expect(verseFor('2026-12-24', chosen)).toMatchObject({ chosen: false })
+    expect(verseFor('2026-12-28', chosen)).toMatchObject({ chosen: false })
   })
 
   it('checks an admin verse', () => {
