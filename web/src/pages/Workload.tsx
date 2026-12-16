@@ -47,7 +47,7 @@ export function WorkloadPage() {
           {!d.workload ? (
             <Panel title="People needed by hour">
               <Empty title="Not enough Touchpoint data yet" icon="chart">
-                {isOverseer ? 'Import' : 'Once your regional manager imports'} a few weeks of Gross Revenue and an All Options pull for the same dates{isOverseer ? ' on the Touchpoint import page, and' : ','} this shows the work at each station by weekday and hour.
+                Once a few weeks of Touchpoint sales and drink mix are in (they come in automatically on the Touchpoint data page), this shows the work at each station by weekday and hour.
               </Empty>
             </Panel>
           ) : (
@@ -89,7 +89,8 @@ export function WorkloadPage() {
                   At the fastest busy hours ({d.pace.hoursUsed} hours with {d.pace.busyDrinks}+ drinks), the crew made about <b>{Math.round(d.pace.avgDrinks)} drinks an hour with {Math.round(d.pace.avgCrew)} people</b> on the clock. That's about <b>{d.pace.capacity} minutes of drink work an hour</b> for each person besides Window
                   {d.pace.capacity === d.capacity ? ', which is what the grid uses now.' : ` (the grid uses ${d.capacity}).`}
                 </p>
-                {d.pace.capacity !== d.capacity && (
+                {d.pace.capacity !== d.capacity && !isOverseer && <p className="text-muted">Your regional manager can switch the grid to it.</p>}
+                {d.pace.capacity !== d.capacity && isOverseer && (
                   <Button className="self-start" loading={save.isPending} onClick={() => save.mutate({ capacity: d.pace!.capacity }, { onSuccess: done(`${store.name} now uses ${d.pace!.capacity} minutes.`) })}>
                     Use {d.pace.capacity} minutes for {store.name}
                   </Button>
@@ -98,9 +99,17 @@ export function WorkloadPage() {
             )}
           </Panel>
 
-          <Panel title="Station timing" actions={d.custom ? <Pill status="info">Custom</Pill> : <Pill>Defaults</Pill>}>
+          <Panel
+            title="Station timing"
+            actions={
+              <>
+                {!isOverseer && <Pill dot={false}>Locked</Pill>}
+                {d.custom ? <Pill status="info">Custom</Pill> : <Pill>Defaults</Pill>}
+              </>
+            }
+          >
             <div className="flex flex-col gap-3 text-sm">
-              <p className="text-muted">Seconds of hands-on work per drink.</p>
+              <p className="text-muted">Seconds of hands-on work per drink.{!isOverseer && ' Set by your regional manager.'}</p>
               {TIMING_STEPS.map((k) => (
                 <div key={k} className="flex items-center justify-between gap-3">
                   <span className="min-w-0">
@@ -110,7 +119,7 @@ export function WorkloadPage() {
                       {d.timing[k] !== d.defaults[k] && ` · default ${d.defaults[k]}`}
                     </span>
                   </span>
-                  <Input type="number" inputMode="numeric" min={5} max={600} className="w-20 shrink-0 text-right tabular-nums" aria-label={`${TIMING_LABEL[k].label}, seconds`} value={edit[k] ?? String(d.timing[k])} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
+                  <Input type="number" inputMode="numeric" min={5} max={600} className="w-20 shrink-0 text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60" disabled={!isOverseer} aria-label={`${TIMING_LABEL[k].label}, seconds`} value={edit[k] ?? String(d.timing[k])} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
                 </div>
               ))}
               <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
@@ -118,9 +127,10 @@ export function WorkloadPage() {
                   Capacity: minutes of drink work one person keeps up with per hour
                   <span className="block text-[12px] text-muted">Default {d.defaultCapacity}</span>
                 </span>
-                <Input type="number" inputMode="numeric" min={15} max={60} className="w-20 shrink-0 text-right tabular-nums" aria-label="Capacity, minutes per hour" value={cap ?? String(d.capacity)} onChange={(e) => setCap(e.target.value)} />
+                <Input type="number" inputMode="numeric" min={15} max={60} className="w-20 shrink-0 text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60" disabled={!isOverseer} aria-label="Capacity, minutes per hour" value={cap ?? String(d.capacity)} onChange={(e) => setCap(e.target.value)} />
               </div>
               <ErrorNote error={save.error} />
+              {isOverseer && (
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="primary"
@@ -141,6 +151,7 @@ export function WorkloadPage() {
                   </Button>
                 )}
               </div>
+              )}
             </div>
           </Panel>
 

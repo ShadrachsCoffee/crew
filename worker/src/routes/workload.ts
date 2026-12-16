@@ -6,6 +6,7 @@ import { and, asc, desc, eq, gte, isNotNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { auditRow, body, fail, intParam, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
 import { addDays, utcToZoned, zonedToUtc } from '../../../shared/dates'
+import { canOverseeStore } from '../../../shared/rules'
 import { emptyCounts, type DrinkCounts } from '../../../shared/touchpointReports'
 import {
   DEFAULT_CAPACITY,
@@ -104,7 +105,8 @@ workloadRoutes.put('/timing', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; timing?: Record<string, unknown>; capacity?: unknown; reset?: boolean }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(user, storeId)
+  // Store managers see the timing but can't change it (Robby, Dec 16, 2026).
+  if (!canOverseeStore(user, storeId)) fail(403, 'Only regional managers (for their stores) and admins can change station timing.')
   const store = await storeById(db, storeId)
   if (store.kind !== 'store') fail(422, 'Pick a store.')
   const before = await timingFor(db, storeId)
