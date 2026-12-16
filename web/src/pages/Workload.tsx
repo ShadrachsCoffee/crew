@@ -1,6 +1,7 @@
 // Station workload (docs/touchpoint-import.md §3): seconds of work per drink at Hot Bar and Middle, the capacity
 // setting, people needed by weekday and hour, and the store's measured pace. Store managers and above.
-import { useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { WEEKDAYS } from '../../../shared/constants'
 import { fmtDate, fmtMinutesOfDay, fmtMoney } from '../../../shared/dates'
 import { TIMING_LABEL, TIMING_STEPS, type MeasuredPace, type StationTiming, type Workload, type WorkloadCell } from '../../../shared/workload'
@@ -24,7 +25,6 @@ interface Data {
 
 const hr = (h: number) => fmtMinutesOfDay(h * 60, true)
 const range = (a: string, b: string) => (a === b ? fmtDate(a, true) : `${fmtDate(a)} – ${fmtDate(b)}`)
-const people = (n: number) => String(Math.round(n))
 
 export function WorkloadPage() {
   const { store, isOverseer } = useApp()
@@ -47,7 +47,7 @@ export function WorkloadPage() {
           {!d.workload ? (
             <Panel title="People needed by hour">
               <Empty title="Not enough Touchpoint data yet" icon="chart">
-                {isOverseer ? 'Import' : 'Once your regional manager imports'} a few weeks of Gross Revenue and an All Options pull for the same dates{isOverseer ? ' on the Touchpoint import page, and' : ','} this shows the work at each station by weekday and hour.
+                Once a few weeks of Touchpoint sales and drink mix are in (they come in automatically on the Touchpoint data page), this shows the work at each station by weekday and hour.
               </Empty>
             </Panel>
           ) : (
@@ -62,13 +62,13 @@ export function WorkloadPage() {
                         {WEEKDAYS[b.weekday]} {hr(b.hour)} · <b>{b.station}</b>
                       </span>
                       <span className="tabular-nums text-muted">
-                        {Math.round(b.minutes)} min of work · {people(b.people)} {b.people === 1 ? 'person' : 'people'}
+                        {Math.round(b.minutes)} min of work · {b.people} {b.people === 1 ? 'person' : 'people'}, {b.busy}% busy
                       </span>
                     </li>
                   ))}
                 </ul>
                 <p className="mt-3 text-[12.5px] text-muted">
-                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded to a whole person (under half is 0). Window isn't counted.
+                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and anything over one person's hour needs another. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
                   {d.workload.hourWindowPulls > 0 ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
                 </p>
               </Panel>
@@ -89,7 +89,8 @@ export function WorkloadPage() {
                   At the fastest busy hours ({d.pace.hoursUsed} hours with {d.pace.busyDrinks}+ drinks), the crew made about <b>{Math.round(d.pace.avgDrinks)} drinks an hour with {Math.round(d.pace.avgCrew)} people</b> on the clock. That's about <b>{d.pace.capacity} minutes of drink work an hour</b> for each person besides Window
                   {d.pace.capacity === d.capacity ? ', which is what the grid uses now.' : ` (the grid uses ${d.capacity}).`}
                 </p>
-                {d.pace.capacity !== d.capacity && (
+                {d.pace.capacity !== d.capacity && !isOverseer && <p className="text-muted">Your regional manager can switch the grid to it.</p>}
+                {d.pace.capacity !== d.capacity && isOverseer && (
                   <Button className="self-start" loading={save.isPending} onClick={() => save.mutate({ capacity: d.pace!.capacity }, { onSuccess: done(`${store.name} now uses ${d.pace!.capacity} minutes.`) })}>
                     Use {d.pace.capacity} minutes for {store.name}
                   </Button>
@@ -98,9 +99,17 @@ export function WorkloadPage() {
             )}
           </Panel>
 
-          <Panel title="Station timing" actions={d.custom ? <Pill status="info">Custom</Pill> : <Pill>Defaults</Pill>}>
+          <Panel
+            title="Station timing"
+            actions={
+              <>
+                {!isOverseer && <Pill dot={false}>Locked</Pill>}
+                {d.custom ? <Pill status="info">Custom</Pill> : <Pill>Defaults</Pill>}
+              </>
+            }
+          >
             <div className="flex flex-col gap-3 text-sm">
-              <p className="text-muted">Seconds of hands-on work per drink.</p>
+              <p className="text-muted">Seconds of hands-on work per drink.{!isOverseer && ' Set by your regional manager.'}</p>
               {TIMING_STEPS.map((k) => (
                 <div key={k} className="flex items-center justify-between gap-3">
                   <span className="min-w-0">
@@ -110,7 +119,7 @@ export function WorkloadPage() {
                       {d.timing[k] !== d.defaults[k] && ` · default ${d.defaults[k]}`}
                     </span>
                   </span>
-                  <Input type="number" inputMode="numeric" min={5} max={600} className="w-20 shrink-0 text-right tabular-nums" aria-label={`${TIMING_LABEL[k].label}, seconds`} value={edit[k] ?? String(d.timing[k])} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
+                  <Input type="number" inputMode="numeric" min={5} max={600} className="w-20 shrink-0 text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60" disabled={!isOverseer} aria-label={`${TIMING_LABEL[k].label}, seconds`} value={edit[k] ?? String(d.timing[k])} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} />
                 </div>
               ))}
               <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
@@ -118,9 +127,10 @@ export function WorkloadPage() {
                   Capacity: minutes of drink work one person keeps up with per hour
                   <span className="block text-[12px] text-muted">Default {d.defaultCapacity}</span>
                 </span>
-                <Input type="number" inputMode="numeric" min={15} max={60} className="w-20 shrink-0 text-right tabular-nums" aria-label="Capacity, minutes per hour" value={cap ?? String(d.capacity)} onChange={(e) => setCap(e.target.value)} />
+                <Input type="number" inputMode="numeric" min={15} max={60} className="w-20 shrink-0 text-right tabular-nums disabled:cursor-not-allowed disabled:opacity-60" disabled={!isOverseer} aria-label="Capacity, minutes per hour" value={cap ?? String(d.capacity)} onChange={(e) => setCap(e.target.value)} />
               </div>
               <ErrorNote error={save.error} />
+              {isOverseer && (
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="primary"
@@ -141,6 +151,7 @@ export function WorkloadPage() {
                   </Button>
                 )}
               </div>
+              )}
             </div>
           </Panel>
 
@@ -169,8 +180,108 @@ export function WorkloadPage() {
   )
 }
 
+// Cell details: on a computer they appear next to the cursor after resting on a cell; on a phone or tablet,
+// after pressing and holding. 400 ms is long enough not to flicker while the mouse passes over the grid, and
+// close to the phone's own long-press.
+const TIP_DELAY = 400
+
+interface Tip {
+  x: number
+  y: number
+  touch: boolean
+  title: string
+  people: number
+  busy: number
+  drinks: number
+  minutes: number
+}
+
+function useCellTip() {
+  const [tip, setTip] = useState<Tip | null>(null)
+  const timer = useRef<number | undefined>(undefined)
+  const pos = useRef({ x: 0, y: 0 })
+  const shown = useRef(false)
+  shown.current = !!tip
+  const clear = () => window.clearTimeout(timer.current)
+  // A touch tip stays until the next tap or scroll anywhere.
+  useEffect(() => {
+    if (!tip?.touch) return
+    const close = () => setTip(null)
+    const t = window.setTimeout(() => {
+      document.addEventListener('pointerdown', close)
+      window.addEventListener('scroll', close, true)
+    })
+    return () => (window.clearTimeout(t), document.removeEventListener('pointerdown', close), window.removeEventListener('scroll', close, true))
+  }, [tip?.touch])
+  useEffect(() => clear, [])
+  const handlers = (data: Omit<Tip, 'x' | 'y' | 'touch'>) => ({
+    onPointerEnter: (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      pos.current = { x: e.clientX, y: e.clientY }
+      clear()
+      // Already showing one: move straight to this cell.
+      if (shown.current) setTip({ ...data, ...pos.current, touch: false })
+      else timer.current = window.setTimeout(() => setTip({ ...data, ...pos.current, touch: false }), TIP_DELAY)
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      pos.current = { x: e.clientX, y: e.clientY }
+      if (shown.current) setTip((t) => (t && !t.touch ? { ...t, ...pos.current } : t))
+    },
+    onPointerLeave: (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'mouse') return
+      clear()
+      setTip(null)
+    },
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.pointerType === 'mouse') return
+      const at = { x: e.clientX, y: e.clientY }
+      clear()
+      timer.current = window.setTimeout(() => setTip({ ...data, ...at, touch: true }), TIP_DELAY)
+    },
+    // Lifting the finger early, or scrolling, cancels it.
+    onPointerUp: clear,
+    onPointerCancel: clear,
+    onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+  })
+  return { tip, handlers }
+}
+
+function CellTip({ tip }: { tip: Tip }) {
+  const w = 208
+  // Mouse: below-right of the cursor (flipped near the right edge). Touch: above the finger, where it can be seen.
+  const left = tip.touch ? Math.min(Math.max(8, tip.x - w / 2), window.innerWidth - w - 8) : tip.x + 14 + w > window.innerWidth - 8 ? tip.x - 14 - w : tip.x + 14
+  const style = tip.touch ? { left, top: tip.y - 16, transform: 'translateY(-100%)' } : { left, top: tip.y + 16 }
+  const over = tip.busy > 100
+  // Into <body>: the page's fade-in animation would otherwise shift a fixed-position box.
+  return createPortal(
+    <div role="tooltip" className="animate-scale-in pointer-events-none fixed z-50 rounded-[10px] border border-line bg-surface px-3 py-2.5 text-[12.5px] shadow-md" style={{ ...style, width: w }}>
+      <div className="font-medium">{tip.title}</div>
+      <div className="mt-1.5 flex items-baseline justify-between gap-2">
+        <span className="text-muted">Busy</span>
+        <span className="text-[15px] font-semibold tabular-nums" style={over ? { color: 'var(--accent)' } : undefined}>
+          {tip.busy}%
+        </span>
+      </div>
+      <p className="mt-0.5 text-muted">
+        {tip.people === 0
+          ? 'No drink work'
+          : tip.people === 1
+            ? "Of one person's hour"
+            : `Of one person's hour, so ${tip.people} people (about ${Math.round(tip.busy / tip.people)}% each)`}
+      </p>
+      <p className="mt-1.5 tabular-nums text-faint">
+        {Math.round(tip.drinks)} drinks · {Math.round(tip.minutes)} min of work
+      </p>
+    </div>,
+    document.body,
+  )
+}
+
 function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) {
-  const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople } : { min: c.middleMinutes, ppl: c.middlePeople })
+  const { tip, handlers } = useCellTip()
+  const name = station === 'hotBar' ? 'Hot Bar' : 'Middle'
+  const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople, busy: c.hotBarBusy } : { min: c.middleMinutes, ppl: c.middlePeople, busy: c.middleBusy })
   const byKey = new Map(w.cells.map((c) => [`${c.weekday}|${c.hour}`, c]))
   const max = Math.max(1, ...w.cells.map((c) => get(c).min))
   return (
@@ -193,17 +304,18 @@ function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) 
                 <td className="pr-1 text-right text-faint">{hr(h)}</td>
                 {WEEKDAYS.map((_, wd) => {
                   const c = byKey.get(`${wd}|${h}`)
-                  if (!c) return <td key={wd} className="h-8 rounded-md bg-sunken" />
+                  if (!c) return <td key={wd} className="h-9 rounded-md bg-sunken" />
                   const v = get(c)
                   const pct = Math.round((v.min / max) * 85)
                   return (
                     <td
                       key={wd}
-                      title={`${WEEKDAYS[wd]} ${hr(h)}: ${Math.round(c.drinks)} drinks, ${Math.round(v.min)} min of work`}
-                      className="h-8 rounded-md text-center"
+                      {...handlers({ title: `${WEEKDAYS[wd]} ${hr(h)} · ${name}`, people: v.ppl, busy: v.busy, drinks: c.drinks, minutes: v.min })}
+                      aria-label={`${WEEKDAYS[wd]} ${hr(h)}: ${v.ppl} ${v.ppl === 1 ? 'person' : 'people'}, ${v.busy}% busy, ${Math.round(c.drinks)} drinks`}
+                      className="h-9 cursor-default select-none rounded-md text-center [-webkit-touch-callout:none]"
                       style={{ background: `color-mix(in srgb, var(--accent) ${pct}%, var(--bg-sunken))`, color: pct > 50 ? 'var(--accent-fg)' : undefined }}
                     >
-                      {people(v.ppl)}
+                      {v.ppl}
                     </td>
                   )
                 })}
@@ -212,6 +324,7 @@ function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) 
           </tbody>
         </table>
       </div>
+      {tip && <CellTip tip={tip} />}
     </Panel>
   )
 }
