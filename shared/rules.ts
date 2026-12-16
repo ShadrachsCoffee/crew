@@ -115,6 +115,29 @@ export function lastSchedulableDate(today: string, weeksAhead: number): string {
   return addDays(mondayOf(today), weeksAhead * 7 - 2)
 }
 
+/**
+ * No shift under 3 hours, and nobody works more than 8 hours in a day (decided by Dustin, Dec 16, 2026). Two shifts in
+ * one day are fine within the 8 hours. Auto-schedule never breaks these; for hand-built shifts they're warnings the
+ * manager can schedule past.
+ */
+export const MIN_SHIFT_MINUTES = 3 * 60
+export const DAY_MAX_MINUTES = 8 * 60
+
+/** Warnings (not errors) for a hand-built shift: under 3 hours, or the person's day going over 8 hours. */
+export function shiftLengthWarnings(firstName: string, shift: { startMin: number; endMin: number }, otherShiftsThatDay: { startMin: number; endMin: number }[]): string[] {
+  const len = shift.endMin - shift.startMin
+  if (!(len > 0)) return []
+  const out: string[] = []
+  if (len < MIN_SHIFT_MINUTES) out.push(`This shift is under ${MIN_SHIFT_MINUTES / 60} hours.`)
+  const day = otherShiftsThatDay.reduce((a, s) => a + s.endMin - s.startMin, 0) + len
+  if (day > DAY_MAX_MINUTES) {
+    const h = Math.floor(day / 60)
+    const m = day % 60
+    out.push(`${firstName} would work ${h}${m ? `h ${m}m` : ' hours'} that day, over ${DAY_MAX_MINUTES / 60}.`)
+  }
+  return out
+}
+
 export function validateShift(args: {
   shift: ShiftDraft
   startsAt: number

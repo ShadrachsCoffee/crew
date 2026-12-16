@@ -54,6 +54,7 @@ The generator builds a **draft** week for one store. Nothing is published automa
 - Inside **store hours**, and not on closed days or Sundays
 - **8 hours a day at most, and no overlaps** *(decided by Dustin, Dec 16, 2026; replaces one shift per person per day)*. Two shifts in one day are fine, for example a student free 5:30–10a and 1–10p working 7–10a and 1–4p, as long as the day adds up to 8 hours or less (or less than that if their max hours for the day is lower).
 - **No shift under 3 hours** *(decided by Dustin, Dec 16, 2026)*. A hard rule, not a store setting.
+- For **hand-built** shifts both of these are only warnings: the manager sees them and can press Schedule anyway.
 - **40-hour weekly cap**
 - **12-hour max per shift.** With the 8-hour day above, generated shifts are 3–8 hours. A slot over 8 hours is retried as 8 hours.
 - **A Shift Leader or above** (Shift Leader, Assistant Manager or Manager) leads every opening and closing crew

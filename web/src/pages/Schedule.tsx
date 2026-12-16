@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
-import { coverage, shiftMinutes } from '../../../shared/rules'
+import { coverage, shiftLengthWarnings, shiftMinutes } from '../../../shared/rules'
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
@@ -356,9 +356,15 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   const prefs = data.preferences[userId] ?? null
   const day = data.dayHours[date]
   const hoursWarning = total > 0 && day ? storeHoursWarning(day, startMin, endMin, data.hoursLimits) : null
-  const warnings = [...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []), ...(hoursWarning ? [hoursWarning] : [])]
+  // The same person's other shifts that day at this store (not this one, if editing).
+  const sameDay = data.shifts.filter((x) => x.userId === userId && x.date === date && x.id !== s?.id)
+  const warnings = [
+    ...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []),
+    ...(hoursWarning ? [hoursWarning] : []),
+    ...(person ? shiftLengthWarnings(person.firstName, { startMin, endMin }, sameDay) : []),
+  ]
   const avoided = prefs ? segments.filter((x) => prefs.positions[POSITION_BASE[x.position]] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
-  // Availability is a soft rule: warn once, then save on the second press.
+  // Availability, store hours, short shifts and long days are soft rules: warn once, then save on the second press.
   const [warned, setWarned] = useState('')
   const warnKey = warnings.join('|')
   const needsConfirm = warnings.length > 0 && warned !== warnKey

@@ -115,6 +115,7 @@ The original tablet design, kept for reference:
 - Daily coverage count per position; flag positions with nobody on them.
 - Weekly hours per person; warn over 40 hours.
 - Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
+- **Short shifts and long days** *(decided by Dustin, Dec 16, 2026)*: a shift under 3 hours, or someone working more than 8 hours in a day (two shifts in a day are fine), is a **warning** on hand-built shifts: the manager can press Schedule anyway. Auto-schedule never breaks either (`shared/rules.ts`).
 - Shifts may start up to 60 min before opening and end up to 60 min after closing (prep and cleanup); further is a warning. No shifts on closed days.
 - **Store calendar** (`docs/store-calendar.md`): Regional Managers and Admins set regular hours per weekday, holidays and special hours for their stores; store managers get alerts (Got it) and a text for closures and special hours.
 

@@ -11,6 +11,7 @@ import { POSITION_BASE, POSITION_LABEL, type Position, type Role, type ShiftPosi
 import type { Availability, Preferences } from './availability'
 import type { DayHours } from './calendar'
 import type { Promo } from './promos'
+import { DAY_MAX_MINUTES, MIN_SHIFT_MINUTES } from './rules'
 
 // ---------------------------------------------------------------------------
 // Rules (per store, Rules dialog) and scoring weights
@@ -71,10 +72,8 @@ export const DEFAULT_AUTO_RULES: AutoRules = {
 }
 
 /** Every scoring number in one place, so they can be tuned (docs/auto-schedule.md §5). */
-/** Hard rules, not store settings (decided by Dustin, Dec 16, 2026): no shift shorter than 3 hours, and nobody works
- * more than 8 hours in a day. Two shifts in one day are fine within the 8 hours (e.g. a student 5:30–10a and 1–5p). */
-export const MIN_SHIFT_MINUTES = 3 * 60
-export const DAY_MAX_MINUTES = 8 * 60
+// Hard rules for auto-schedule, warnings for hand-built shifts: no shift under 3 hours, 8 hours a day at most.
+export { DAY_MAX_MINUTES, MIN_SHIFT_MINUTES } from './rules'
 
 export const AUTO_WEIGHTS = {
   skillFallback: 68, // report card score with no data (store average = 75)

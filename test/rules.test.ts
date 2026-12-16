@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, type Settings } from '../shared/constants'
 import { dayHours } from '../shared/calendar'
 import { addDays, mondayOf, normalizePhone, utcToZoned, weekDays, zonedToUtc } from '../shared/dates'
 import {
+  shiftLengthWarnings,
   allowedActions,
   buildSessions,
   canDecideRaise,
@@ -330,5 +331,22 @@ describe('canHavePaidTimeOff', () => {
   it('keeps everyone else to unpaid', () => {
     for (const role of ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager'] as const) expect(canHavePaidTimeOff({ access: 'crew', role })).toBe(false)
     expect(canHavePaidTimeOff({ access: 'crew', role: null })).toBe(false)
+  })
+})
+
+describe('hand-built shift length warnings', () => {
+  const at = (h: number, h2: number) => ({ startMin: h * 60, endMin: h2 * 60 })
+  it('warns under 3 hours', () => {
+    expect(shiftLengthWarnings('Sam', at(7, 9), [])).toEqual(['This shift is under 3 hours.'])
+    expect(shiftLengthWarnings('Sam', at(7, 10), [])).toEqual([])
+  })
+  it('warns when the day goes over 8 hours, counting other shifts that day', () => {
+    expect(shiftLengthWarnings('Sam', at(6, 14), [])).toEqual([])
+    expect(shiftLengthWarnings('Sam', at(6, 15), [])).toEqual(['Sam would work 9 hours that day, over 8.'])
+    expect(shiftLengthWarnings('Sam', at(13, 17), [at(6, 10.5)])).toEqual(['Sam would work 8h 30m that day, over 8.'])
+    expect(shiftLengthWarnings('Sam', at(13, 16), [at(6, 10)])).toEqual([])
+  })
+  it('says nothing for an invalid time range', () => {
+    expect(shiftLengthWarnings('Sam', at(10, 9), [])).toEqual([])
   })
 })
