@@ -106,8 +106,8 @@ describe('permissions', () => {
     expect(canDecideRaise(regional, { ...req, requestedBy: 2 }, S)).toBe(false) // not your own
     const awaiting = { ...req, status: 'awaiting_admin' }
     expect(canDecideRaise(admin, awaiting, S)).toBe(false)
-    expect(canDecideRaise(admin, awaiting, { ...S, approvals: { regionalChangesNeedAdmin: true } })).toBe(true)
-    expect(canDecideRaise(regional, awaiting, { ...S, approvals: { regionalChangesNeedAdmin: true } })).toBe(false)
+    expect(canDecideRaise(admin, awaiting, { ...S, approvals: { ...DEFAULT_SETTINGS.approvals, regionalChangesNeedAdmin: true } })).toBe(true)
+    expect(canDecideRaise(regional, awaiting, { ...S, approvals: { ...DEFAULT_SETTINGS.approvals, regionalChangesNeedAdmin: true } })).toBe(false)
   })
 
   it('report cards are a permission setting, off for crew by default', () => {

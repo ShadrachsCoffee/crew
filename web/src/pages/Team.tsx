@@ -1,3 +1,4 @@
+import { PromoteNow } from './Promote'
 import { BirthdayField } from './Birthdays'
 import { useState } from 'react'
 import { useLocation } from 'wouter'
@@ -343,6 +344,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
               <p className="text-[13px] text-muted">{recommendBlock}</p>
             ) : (
               <>
+                <PromoteNow personId={p.id} firstName={p.firstName} onDone={onClose} />
                 <p className="text-[12.5px] text-muted">Your regional manager reviews this with the employee’s report card before anything changes.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="New role">

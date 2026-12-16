@@ -420,7 +420,16 @@ for (const s of stores) {
     const pace = 21 + ((s.id * 9) % 40)
     team.forEach((p, i) => {
       if (i < 2 || p.role === 'trainee' || !p.hire || p.hire < addDays(today, -730)) return
-      change(p.id, s.id, 'trainee', 'barista', addDays(p.hire, pace + ((i * 5) % 15)))
+      const barista = addDays(p.hire, pace + ((i * 5) % 15))
+      change(p.id, s.id, 'trainee', 'barista', barista)
+      // Animals and leaders also moved up from Barista, each store at its own pace (about 4 to 9 months).
+      if (!['animal', 'shift_leader', 'assistant_manager'].includes(p.role)) return
+      const animal = addDays(barista, 120 + ((s.id * 23 + i * 11) % 150))
+      if (animal >= today) return
+      change(p.id, s.id, 'barista', 'animal', animal)
+      if (p.role === 'animal') return
+      const leader = addDays(animal, 150 + ((s.id * 17 + i * 7) % 120))
+      if (leader < today) change(p.id, s.id, 'animal', 'shift_leader', leader)
     })
     // People who've left in the last year (more at some stores than others).
     const n = 2 + ((s.id * 7) % 5)

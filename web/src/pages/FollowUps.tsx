@@ -1,3 +1,5 @@
+import { PromoteNow } from './Promote'
+import { directPromotionTo } from '../../../shared/promotions'
 // Team → Follow-ups: automatic follow-ups (check-ins, late clock-ins, raise checks) plus the
 // manager's own, each with a summary of the employee for the conversation.
 // Raise checks (decided Dec 10, 2026): raises are based on performance, not time. A raise check closes only by
@@ -329,7 +331,7 @@ function RaiseFacts({ s }: { s: Summary }) {
 /** Close a raise check: recommend (managers) or change (regionals and admins) a raise or promotion, or wait. */
 function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
   const r = s.raise!
-  const [mode, setMode] = useState<'raise' | 'wait' | 'ready' | null>(null)
+  const [mode, setMode] = useState<'promote' | 'raise' | 'wait' | 'ready' | null>(null)
   const [reviewing, setReviewing] = useState(false)
   const [role, setRole] = useState<Role | ''>(s.person.role ?? '')
   const [wage, setWage] = useState(centsToDollars(r.wageCents))
@@ -345,6 +347,7 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
   const wait = useAction(() => api(`/follow-ups/${s.followUp.id}/wait`, { body: { nextDate, note } }))
   const ready = useAction(() => api(`/follow-ups/${s.followUp.id}/ready`, { body: { note } }))
   const first = s.person.name.split(' ')[0]
+  const directTo = directPromotionTo(s.person.role as Role | null)
   if (r.needsReview && !r.reviewDone)
     return (
       <section className="flex flex-col gap-3 rounded-lg border border-line p-3">
@@ -368,6 +371,11 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
         <p className="text-ink-muted">You can choose Wait. A raise or promotion for this person goes through the regional manager.</p>
       ) : null}
       <div className="flex flex-wrap gap-2">
+        {!r.canEditPay && directTo && (
+          <Button variant={mode === 'promote' ? 'primary' : 'secondary'} onClick={() => setMode('promote')}>
+            Promote to {ROLE_LABEL[directTo]}
+          </Button>
+        )}
         {(r.canRecommend || r.canEditPay) && (
           <Button variant={mode === 'raise' ? 'primary' : 'secondary'} icon="send" onClick={() => setMode('raise')}>
             {r.canEditPay ? 'Raise or promote' : 'Recommend a raise or promotion'}
@@ -383,6 +391,7 @@ function RaiseDecide({ s, onDone }: { s: Summary; onDone: () => void }) {
         </Button>
       </div>
       {r.onBench && <p className="text-ink-muted">On the leadership bench: ready for {ROLE_LABEL[r.benchFor!]}, waiting for a spot.</p>}
+      {mode === 'promote' && <PromoteNow personId={s.person.id} firstName={first} onDone={onDone} />}
       {mode === 'ready' && r.benchFor && (
         <>
           <p className="text-ink-muted">

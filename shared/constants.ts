@@ -117,6 +117,8 @@ export interface Settings {
   }
   approvals: {
     regionalChangesNeedAdmin: boolean // Open question 7
+    // Direct promotions (shared/promotions.ts): the starting wage for Barista and Animal, in cents. Null = keep the wage.
+    startingWageCents: { barista: number | null; animal: number | null }
   }
   permissions: {
     crewSeeReportCards: boolean
@@ -160,7 +162,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
-  approvals: { regionalChangesNeedAdmin: false },
+  approvals: { regionalChangesNeedAdmin: false, startingWageCents: { barista: null, animal: null } },
   permissions: { crewSeeReportCards: false, crewSeeReviews: false },
   adminTime: DEFAULT_ADMIN_TIME,
   touchpoint: { oldMenuGroups: DEFAULT_OLD_MENU_GROUPS },

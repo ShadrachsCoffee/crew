@@ -302,6 +302,18 @@ const TBD = (
   </Pill>
 )
 
+/** Dollars typed freely; saved as cents when you leave the field. Blank = not set. */
+function DollarInput({ cents, disabled, onChange }: { cents: number | null; disabled: boolean; onChange: (v: number | null) => void }) {
+  const [text, setText] = useState(cents == null ? '' : (cents / 100).toFixed(2))
+  useEffect(() => setText(cents == null ? '' : (cents / 100).toFixed(2)), [cents])
+  const commit = () => {
+    const v = text.trim() === '' || !Number.isFinite(Number(text)) ? null : Math.round(Number(text) * 100)
+    onChange(v)
+    setText(v == null ? '' : (v / 100).toFixed(2))
+  }
+  return <Input type="number" min={0} step={0.05} placeholder="Not set" disabled={disabled} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />
+}
+
 function NumField({ label, value, onChange, disabled, hint, unit, nullable, tbd }: { label: string; value: number | null; onChange: (v: number | null) => void; disabled: boolean; hint?: ReactNode; unit?: string; nullable?: boolean; tbd?: boolean }) {
   return (
     <Field
@@ -352,6 +364,22 @@ function Rules({ editable }: { editable: boolean }) {
           <NumField tbd label="Trainee review after" unit="days" value={s.reviews.traineeReviewDays} onChange={(v) => set('reviews', { traineeReviewDays: v ?? 0 })} disabled={ro} />
           <NumField tbd label="Review every" unit="days" value={s.reviews.reviewDays} onChange={(v) => set('reviews', { reviewDays: v ?? 0 })} disabled={ro} />
           <NumField label="Show as due" unit="days ahead" value={s.reviews.dueSoonDays} onChange={(v) => set('reviews', { dueSoonDays: v ?? 0 })} disabled={ro} />
+        </div>
+        <div className="mt-5">
+          <Eyebrow>Starting wages for store promotions</Eyebrow>
+          <p className="mt-1 max-w-2xl text-[12.5px] text-muted">
+            Store managers promote Trainee → Barista and Barista → Animal themselves. The wage rises to this starting wage if it's below it. Anything higher is a recommendation to the regional manager. Blank keeps their wage.
+          </p>
+          <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {(['barista', 'animal'] as const).map((role) => {
+              const cents = s.approvals.startingWageCents[role]
+              return (
+                <Field key={role} label={`${ROLE_LABEL[role]} starting wage ($/hr)`}>
+                  <DollarInput cents={cents} disabled={ro} onChange={(v) => set('approvals', { startingWageCents: { ...s.approvals.startingWageCents, [role]: v } })} />
+                </Field>
+              )
+            })}
+          </div>
         </div>
         <div className="mt-5 overflow-x-auto">
           <Eyebrow>Check-ins and raise checks by role (days, from their last promotion or raise)</Eyebrow>

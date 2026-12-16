@@ -13,12 +13,13 @@ import {
   loadSettings,
   myManagedStoreIds,
   requireManager,
+  storeById,
   usersByIds,
   type AppEnv,
   type CurrentUser,
   type DB,
 } from '../lib/core'
-import { ACCESS, LEFT_REASONS, ROLES, type Role } from '../../../shared/constants'
+import { ACCESS, LEFT_REASONS, ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
 import { benchTarget, FOLLOW_UP_KIND_LABEL, gradeSinceOf, reviewCountsForCheck, timingFor, validateWait, waitStreak } from '../../../shared/followups'
 import { closeRaiseCheck, raiseCheckAfterDenial, readyOnRaiseCheck, reviewMissingForCheck, syncAutoFollowUps, waitOnRaiseCheck } from '../lib/followups'
@@ -41,6 +42,7 @@ import { canPlaceOrders } from '../../../shared/orders'
 import { latestReviews } from './people'
 
 import { parseBirthday } from '../../../shared/birthdays'
+import { directPromotionTo, promotionWage } from '../../../shared/promotions'
 
 type UserRow = typeof schema.users.$inferSelect
 
@@ -296,6 +298,60 @@ teamRoutes.patch('/:id', async (c) => {
 })
 
 /** Set or reset an employee's clock-in PIN. Omit `pin` to generate one. */
+/** What a direct promotion would do (for the Promote button): new role, wage before and after, the starting wage. */
+teamRoutes.get('/:id/promote', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, intParam(c.req.param('id'))) })
+  if (!u || !u.active || u.storeId == null) fail(404, 'Person not found.')
+  requireManager(user, u.storeId)
+  const toRole = u.id === user.id ? null : directPromotionTo(u.role as Role | null)
+  if (!toRole) return c.json({ toRole: null })
+  const settings = await loadSettings(db)
+  const wages = canSeeWages(user, u.storeId)
+  return c.json({
+    toRole,
+    fromWageCents: wages ? u.wageCents : null,
+    toWageCents: wages ? promotionWage(u.wageCents, toRole, settings.approvals.startingWageCents) : null,
+    startingCents: wages ? (settings.approvals.startingWageCents[toRole as 'barista' | 'animal'] ?? null) : null,
+  })
+})
+
+/**
+ * Promote Trainee → Barista or Barista → Animal directly (shared/promotions.ts): store managers (their shop), regionals,
+ * admins. Not covering Assistant Managers. The wage rises to the new role's starting wage if it's below it.
+ */
+teamRoutes.post('/:id/promote', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, intParam(c.req.param('id'))) })
+  if (!u || !u.active || u.storeId == null) fail(404, 'Person not found.')
+  requireManager(user, u.storeId)
+  if (u.id === user.id) fail(403, "You can't promote yourself.")
+  const toRole = directPromotionTo(u.role as Role | null) ?? fail(422, 'Only Trainees and Baristas are promoted here. Recommend other promotions to your regional manager.')
+  const b = await body<{ reason?: string }>(c)
+  const reason = b.reason?.trim()
+  if (!reason) fail(422, 'Add a short note on why they are ready.')
+  const pending = await db.query.raiseRequests.findFirst({ where: and(eq(schema.raiseRequests.userId, u.id), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin'])) })
+  if (pending) fail(409, 'A recommendation for this person is waiting with your regional manager.')
+  const store = await storeById(db, u.storeId)
+  const today = todayIn(store.timezone)
+  const noReview = await reviewMissingForCheck(db, u, today)
+  if (noReview) fail(422, noReview)
+  const settings = await loadSettings(db)
+  const wage = promotionWage(u.wageCents, toRole, settings.approvals.startingWageCents)
+  const patch: Partial<UserRow> = { role: toRole, gradeSince: today, benchRole: null }
+  if (wage !== u.wageCents) {
+    patch.wageCents = wage
+    patch.lastRaiseDate = today
+  }
+  await db.update(schema.users).set(patch).where(eq(schema.users.id, u.id))
+  await db.insert(schema.roleChanges).values(roleChangeRow(u, u.role, toRole, user.id, today))
+  await audit(db, user, { action: 'promote', entity: 'user', entityId: u.id, storeId: u.storeId, before: { role: u.role, wageCents: u.wageCents }, after: { role: toRole, wageCents: wage }, reason })
+  await closeRaiseCheck(db, u, user, 'raised', `Promoted to ${ROLE_LABEL[toRole]}. ${reason}`)
+  return c.json({ ok: true, role: toRole, wageCents: canSeeWages(user, u.storeId) ? wage : null })
+})
+
 teamRoutes.post('/:id/pin', async (c) => {
   const db = c.get('db')
   const user = c.get('user')

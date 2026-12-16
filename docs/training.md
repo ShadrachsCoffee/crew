@@ -20,7 +20,7 @@ A **Training** panel on a Trainee's person page (Team → a name), for store man
 - **Tests**: Hot Bar, Middle, Customer service, Comprehensive, and later Critical thinking. Result **Passed** or **Retake** (every attempt is kept). Only the result; never the answers.
 - **Phase I evaluation**: Passed or Not yet. Needs all 8 shifts and the 4 tests passed.
 - **Phase II decision** (after the critical-thinking test is passed): **Ready for Barista** or **Not a fit** (note required).
-  - Ready for Barista opens the Trainee's **raise check now** ("Passed training on …: ready for Barista?"), instead of waiting for 90 days. The promotion itself still goes through the usual recommendation and regional approval (Feature 6). The 90-day check stays as a backstop for anyone not tracked here.
+  - Ready for Barista opens the Trainee's **raise check now** ("Passed training on …: ready for Barista?"), instead of waiting for 90 days. The store manager then **promotes them directly** (no regional approval since Dec 16, 2026; the wage rises to the Barista starting wage). The 90-day check stays as a backstop for anyone not tracked here.
   - Not a fit adds a follow-up for the store manager to talk it over with their regional. Crew doesn't deactivate anyone on its own.
 
 The panel shows where they are and what's next, e.g. "Phase I · 5 of 8 shifts · started Dec 1 (2 weeks)" and "Next: Middle 3, then the Middle test". In Phase II it counts **shifts worked since Phase I** (from the published schedule) against the 4–8 window, and weeks against 2–6, and flags **over 6 weeks**.

@@ -385,6 +385,17 @@ adminRoutes.put('/settings', async (c) => {
         const d = defaults[k] as unknown[]
         if (!Array.isArray(v) || v.length !== d.length || v.some((x) => typeof x !== 'number' || !Number.isFinite(x) || x < 0)) fail(422, `${k} must be ${d.length} positive numbers.`)
         clean[k] = v
+      } else if (t === 'object' && Object.values(defaults[k] as object).every((x) => x === null || typeof x === 'number')) {
+        // A flat map of amounts, e.g. approvals.startingWageCents = { barista: 1200, animal: null }
+        const d = defaults[k] as Record<string, unknown>
+        if (typeof v !== 'object' || v === null || Array.isArray(v)) fail(422, `${k} must be a set of amounts.`)
+        const out: Record<string, number | null> = {}
+        for (const [kk, vv] of Object.entries(v as Record<string, unknown>)) {
+          if (!(kk in d)) fail(422, `Unknown setting: ${key}.${k}.${kk}`)
+          if (vv !== null && (typeof vv !== 'number' || !Number.isInteger(vv) || vv < 0 || vv > 10_000)) fail(422, `${k}.${kk} must be an amount in cents.`)
+          out[kk] = vv as number | null
+        }
+        clean[k] = { ...d, ...out }
       }
     }
     await db.insert(schema.settings).values({ key, value: { ...(before[key as keyof typeof before] as object), ...clean } }).onConflictDoUpdate({ target: schema.settings.key, set: { value: { ...(before[key as keyof typeof before] as object), ...clean } } })
