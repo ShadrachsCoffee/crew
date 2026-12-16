@@ -130,6 +130,9 @@ function Box({ title, children }: { title: string; children: React.ReactNode }) 
   )
 }
 
+/** A small text link with a finger-sized tap area on phones (the visible text stays small). */
+const TAP_LINK = "relative font-medium text-accent hover:underline after:absolute after:-inset-x-1.5 after:-inset-y-3 after:content-['']"
+
 /** Under one of my shifts: Give away / Trade, or where its request stands. */
 export function ShiftSwapControls({ shift, requests, published }: { shift: SwapShift; requests: SwapReq[]; published: boolean }) {
   const [open, setOpen] = useState<'give' | 'trade' | null>(null)
@@ -140,11 +143,11 @@ export function ShiftSwapControls({ shift, requests, published }: { shift: SwapS
   // A trade someone asked of me on this shift is shown in the panels above.
   if (!published || shift.startsAt <= Date.now()) return null
   return (
-    <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
       {current ? (
         <>
           <Pill status={STATUS_PILL[current.status]}>{statusText(current)}</Pill>
-          <button type="button" className="font-medium text-accent hover:underline" onClick={() => cancel.mutate(current.id, { onSuccess: () => toast('Request cancelled. The shift is still yours.') })}>
+          <button type="button" className={TAP_LINK} onClick={() => cancel.mutate(current.id, { onSuccess: () => toast('Request cancelled. The shift is still yours.') })}>
             Cancel request
           </button>
         </>
@@ -159,10 +162,10 @@ export function ShiftSwapControls({ shift, requests, published }: { shift: SwapS
             <span className="text-faint">Starts within 12 hours: call your manager to swap it.</span>
           ) : (
             <>
-              <button type="button" className="font-medium text-accent hover:underline" onClick={() => setOpen('give')}>
+              <button type="button" className={TAP_LINK} onClick={() => setOpen('give')}>
                 Give away
               </button>
-              <button type="button" className="font-medium text-accent hover:underline" onClick={() => setOpen('trade')}>
+              <button type="button" className={TAP_LINK} onClick={() => setOpen('trade')}>
                 Trade
               </button>
             </>
@@ -202,7 +205,7 @@ function GiveModal({ shift, onClose }: { shift: SwapShift; onClose: () => void }
       <div className="flex flex-col gap-3 text-[13.5px]">
         <div className="font-medium tabular-nums">{shiftLine(shift)}</div>
         <div className="text-muted">Teammates who can work it will see it and can pick it up. Your manager approves. Until then it's still your shift.</div>
-        <Field label="Why are you giving it away?" hint="Only your manager sees this.">
+        <Field label="Why are you giving it away?" hint="Only your manager (or whoever covers for them) sees this.">
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
         </Field>
         {give.error && <ErrorNote error={give.error} />}
@@ -282,7 +285,7 @@ function TradeModal({ shift, onClose }: { shift: SwapShift; onClose: () => void 
             {showAll ? 'Only shifts that work' : `Show all ${options.length} (and why the others can't)`}
           </button>
         )}
-        <Field label="Why do you want to trade?" hint="Only your manager sees this.">
+        <Field label="Why do you want to trade?" hint="Only your manager (or whoever covers for them) sees this.">
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} />
         </Field>
         {ask.error && <ErrorNote error={ask.error} />}

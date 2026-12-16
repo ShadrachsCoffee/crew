@@ -114,10 +114,6 @@ function ReadTable({ a }: { a: Availability }) {
           <span className={cx('tabular-nums', !a.days[i]?.on && 'text-faint')}>{dayText(a.days[i])}</span>
         </div>
       ))}
-      <div className="flex justify-between py-1.5 text-faint">
-        <span>Sunday</span>
-        <span>Closed</span>
-      </div>
       <div className="flex justify-between border-t border-line pt-2 font-medium">
         <span>Hours I'd like per week</span>
         <span className="tabular-nums">{hoursText(a.weekMinutes)}</span>
@@ -225,10 +221,6 @@ function AvailabilityForm({ initial, askNote, submitLabel, onCancel, onDone }: {
             </div>
           )
         })}
-        <div className="flex gap-4 border-t border-line py-2.5 text-[13.5px] text-faint">
-          <span className="w-32 pl-6">Sunday</span>
-          <span>Closed</span>
-        </div>
       </div>
       <Field label="Hours I'd like per week">
         <Input type="number" min={1} max={60} step={1} value={week} onChange={(e) => setWeek(e.target.value)} className="w-28" />
