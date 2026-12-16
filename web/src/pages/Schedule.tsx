@@ -432,6 +432,15 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
             <Input type="time" step={900} value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+        <Templates
+          data={data}
+          current={total > 0 && segments.length === 1 ? { startMin, endMin, position: segments[0].position } : null}
+          onPick={(t) => {
+            setStart(toTimeInput(t.startMin))
+            setEnd(toTimeInput(t.endMin))
+            setSegs([{ position: t.position, hours: '' }])
+          }}
+        />
         {total > 0 && segments.length > 0 && (
           <WhoCanWork data={data} date={date} startMin={startMin} endMin={endMin} position={segments[0].position} ignoreShiftId={s?.id} replacing={!!s} picked={userId} onPick={setUserId} />
         )}
@@ -596,6 +605,72 @@ function IssueList({ issues, onOpen }: { issues: Issue[]; onOpen: (x: Issue) => 
         ))}
       </ul>
       <p className="text-[12.5px] text-muted">You can still publish: these are reminders, not blocks.</p>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Shift templates: the shop's usual shifts, one tap to fill the times and position
+// ---------------------------------------------------------------------------
+
+type Template = SchedulePayload['templates'][number]
+
+function Templates({ data, current, onPick }: { data: SchedulePayload; current: { startMin: number; endMin: number; position: ShiftPosition } | null; onPick: (t: Template) => void }) {
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState(false)
+  const add = useAction(() => api('/schedule/templates', { body: { storeId: data.store.id, name, ...current } }))
+  const remove = useAction((id: number) => api(`/schedule/templates/${id}`, { method: 'DELETE' }))
+  const matches = (t: Template) => !!current && t.startMin === current.startMin && t.endMin === current.endMin && t.position === current.position
+  const saved = data.templates.some(matches)
+  return (
+    <div className="-mt-1 flex flex-col gap-1.5">
+      {data.templates.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {data.templates.map((t) => (
+            <span key={t.id} className="inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => onPick(t)}
+                className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px] transition-colors', matches(t) ? 'border-accent bg-accent-wash' : 'border-line hover:bg-hover')}
+                title={`${fmtMinutesOfDay(t.startMin, true)}–${fmtMinutesOfDay(t.endMin, true)} · ${POSITION_LABEL[t.position]}`}
+              >
+                <PositionSwatch position={t.position} className="h-2 w-2 rounded-[2px]" />
+                <span className="font-medium">{t.name}</span>
+                <span className="tabular-nums text-muted">
+                  {fmtMinutesOfDay(t.startMin, true)}–{fmtMinutesOfDay(t.endMin, true)}
+                </span>
+              </button>
+              {editing && <IconButton icon="x" label={`Remove ${t.name}`} onClick={() => remove.mutate(t.id, { onSuccess: () => toast(`Removed ${t.name}.`) })} />}
+            </span>
+          ))}
+        </div>
+      )}
+      {naming ? (
+        <div className="flex items-center gap-2">
+          <Input className="max-w-48" autoFocus maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Opener" />
+          <Button size="sm" variant="primary" disabled={!name.trim()} loading={add.isPending} onClick={() => add.mutate(undefined, { onSuccess: () => (setNaming(false), setName(''), toast('Template saved for this shop.')) })}>
+            Save
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="flex gap-3 text-[12px]">
+          {current && !saved && (
+            <button type="button" onClick={() => setNaming(true)} className="cursor-pointer font-medium text-accent hover:underline">
+              Save these times as a template
+            </button>
+          )}
+          {data.templates.length > 0 && (
+            <button type="button" onClick={() => setEditing(!editing)} className="cursor-pointer text-muted hover:underline">
+              {editing ? 'Done' : 'Edit templates'}
+            </button>
+          )}
+        </div>
+      )}
+      <ErrorNote error={add.error ?? remove.error} />
     </div>
   )
 }

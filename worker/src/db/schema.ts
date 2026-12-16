@@ -127,6 +127,8 @@ export const shifts = sqliteTable(
     note: text('note'),
     // 'auto' when the auto-scheduler made it (shared/autoSchedule.ts); editing it by hand makes it 'manual'.
     source: text('source', { enum: ['manual', 'auto'] }).notNull().default('manual'),
+    // Locked by the manager: Generate (fill or replace, week or day) never removes or moves it.
+    locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('shifts_store_date_idx').on(t.storeId, t.date), index('shifts_user_date_idx').on(t.userId, t.date)],
@@ -137,9 +139,27 @@ export const autoScheduleSettings = sqliteTable('auto_schedule_settings', {
   storeId: integer('store_id').primaryKey().references(() => stores.id),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
   rules: text('rules', { mode: 'json' }).$type<Record<string, unknown>>(),
+  // A draft of the next week due is generated before its deadline (only if that week is still empty).
+  autoDraft: integer('auto_draft', { mode: 'boolean' }).notNull().default(false),
   updatedBy: integer('updated_by').references(() => users.id),
   updatedAt: integer('updated_at'),
 })
+
+/** A shop's usual shifts, one tap in the shift window (e.g. "Opener" 5:30a–1:30p Window). */
+export const shiftTemplates = sqliteTable(
+  'shift_templates',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    name: text('name').notNull(),
+    startMin: integer('start_min').notNull(),
+    endMin: integer('end_min').notNull(),
+    position: text('position').notNull(),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('shift_templates_store_idx').on(t.storeId)],
+)
 
 /** Each Generate: what it removed and made, so it can be undone, and its Draft ready summary. */
 export const autoScheduleRuns = sqliteTable(

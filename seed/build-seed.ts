@@ -26,7 +26,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['shift_templates', 'transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -556,6 +556,9 @@ for (const s of stores) {
 sql.push("UPDATE users SET grade_since = NULLIF(MAX(COALESCE(hire_date, ''), COALESCE(last_raise_date, ''), COALESCE((SELECT MAX(date) FROM role_changes WHERE role_changes.user_id = users.id), '')), '');")
 // Auto-schedule is on at Caraway Road (store 1) so it can be tried; other stores start off (docs/auto-schedule.md).
 insert('auto_schedule_settings', { store_id: 1, enabled: 1, rules: null, updated_by: null, updated_at: null })
+// Caraway Road's usual shifts (shift templates in the shift window).
+for (const [name, start, end, position] of [['Opener', 330, 810, 'window'], ['Rush', 420, 660, 'line_buster'], ['Midday', 600, 960, 'hot_bar'], ['Closer', 630, 1110, 'window']] as const)
+  insert('shift_templates', { store_id: 1, name, start_min: start, end_min: end, position, created_by: 1, created_at: now })
 
 // Warehouse orders (docs/orders.md): the product list and
 // eight weeks of orders so the order report has something to show. Some stores order late or skip deliveries.

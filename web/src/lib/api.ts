@@ -91,6 +91,7 @@ export interface Shift {
   segments: Segment[]
   note: string | null
   source?: 'manual' | 'auto'
+  locked?: boolean
 }
 
 export interface SchedulePayload {
@@ -117,6 +118,7 @@ export interface SchedulePayload {
   promos: Promo[]
   hoursLimits: HoursLimits
   unreadAlerts: number
+  templates: { id: number; name: string; startMin: number; endMin: number; position: ShiftPosition }[]
 }
 
 export interface Person {

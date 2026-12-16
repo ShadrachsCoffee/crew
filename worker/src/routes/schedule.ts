@@ -27,6 +27,7 @@ export function shiftOut(s: ShiftRow, tz: string) {
     segments: s.segments,
     note: s.note,
     source: s.source,
+    locked: s.locked,
   }
 }
 
@@ -110,6 +111,7 @@ scheduleRoutes.get('/', async (c) => {
     unreadAlertCount(db, storeId),
     promosFor(db, storeId, days[0], days[5]),
   ])
+  const templates = await db.select().from(schema.shiftTemplates).where(eq(schema.shiftTemplates.storeId, storeId)).orderBy(asc(schema.shiftTemplates.startMin), asc(schema.shiftTemplates.name))
   const today = todayIn(store.timezone)
   return c.json({
     dayHours,
@@ -132,7 +134,43 @@ scheduleRoutes.get('/', async (c) => {
     ...(await storeAvailability(db, storeId)),
     shifts: shifts.map((s) => shiftOut(s, store.timezone)),
     timeOff: timeOff.map((t) => ({ id: t.id, userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status, type: t.type })),
+    templates: templates.map((t) => ({ id: t.id, name: t.name, startMin: t.startMin, endMin: t.endMin, position: t.position })),
   })
+})
+
+// ---------------------------------------------------------------------------
+// Shift templates: a shop's usual shifts, one tap in the shift window
+// ---------------------------------------------------------------------------
+
+const MAX_TEMPLATES = 16
+
+scheduleRoutes.post('/templates', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId: number; name: string; startMin: number; endMin: number; position: string }>(c)
+  const storeId = intParam(String(b.storeId), 'store')
+  requireManager(user, storeId)
+  const store = await storeById(db, storeId)
+  if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
+  const name = typeof b.name === 'string' ? b.name.trim() : ''
+  if (!name || name.length > 30) fail(422, 'Give it a short name (up to 30 characters).')
+  const { startMin, endMin } = b
+  if (!Number.isInteger(startMin) || !Number.isInteger(endMin) || startMin < 0 || endMin > 24 * 60 || endMin <= startMin) fail(422, 'Pick a start and an end after it.')
+  if (!layoutPositions(shopLayout(store.layout)).includes(b.position as never)) fail(422, 'Pick one of this shop’s positions.')
+  const existing = await db.select({ id: schema.shiftTemplates.id }).from(schema.shiftTemplates).where(eq(schema.shiftTemplates.storeId, storeId))
+  if (existing.length >= MAX_TEMPLATES) fail(422, `A shop can keep up to ${MAX_TEMPLATES} templates. Remove one first.`)
+  const [row] = await db.insert(schema.shiftTemplates).values({ storeId, name, startMin, endMin, position: b.position, createdBy: user.id, createdAt: Date.now() }).returning()
+  return c.json({ id: row.id })
+})
+
+scheduleRoutes.delete('/templates/:id', async (c) => {
+  const db = c.get('db')
+  const id = intParam(c.req.param('id'), 'template')
+  const row = await db.query.shiftTemplates.findFirst({ where: eq(schema.shiftTemplates.id, id) })
+  if (!row) fail(404, 'Template not found.')
+  requireManager(c.get('user'), row.storeId)
+  await db.delete(schema.shiftTemplates).where(eq(schema.shiftTemplates.id, id))
+  return c.json({ ok: true })
 })
 
 // ---------------------------------------------------------------------------
