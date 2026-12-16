@@ -1,5 +1,6 @@
 import { swapsWaiting } from './swaps'
 import { Hono } from 'hono'
+import { storeBirthdays } from '../lib/birthdays'
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
@@ -126,11 +127,14 @@ meRoutes.get('/schedule', async (c) => {
   const dayHours = home && home.kind === 'store' ? await calendarDays(db, home.id, days) : {}
   // Promo days at the home store, shown to everyone whether or not they work that day (docs/promos.md §3).
   const promos = home && home.kind === 'store' ? await promosFor(db, home.id, days[0], days[5]) : []
+  // Birthdays at the home store, shown to everyone whether or not they work that day (shared/birthdays.ts).
+  const birthdays = home && home.kind === 'store' ? await storeBirthdays(db, home.id, days, user.id) : []
   return c.json({
     week: ws,
     days,
     dayHours,
     promos,
+    birthdays,
     published: homePublished,
     everyone,
     shifts: visible.map((s) => {

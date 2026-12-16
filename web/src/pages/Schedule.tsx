@@ -1,3 +1,4 @@
+import { BirthdayHeaderBadge } from './Birthdays'
 import { useMemo, useState } from 'react'
 import { SwapApprovals } from './Swaps'
 import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
@@ -173,6 +174,7 @@ export function SchedulePage() {
                   )}
                   {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-1 overflow-hidden whitespace-nowrap" />}
                   <PromoHeaderBadge promos={promosOn(day, d.promos)} />
+                  <BirthdayHeaderBadge birthdays={d.birthdays.filter((b) => b.date === day)} />
                   {d.editable && day >= d.today && d.shifts.some((x) => x.date === day) && (
                     <button type="button" onClick={() => setCopyDay(day)} className="mt-1 cursor-pointer text-[11.5px] font-medium text-accent hover:underline">
                       Copy day

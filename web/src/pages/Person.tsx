@@ -1,4 +1,5 @@
 // The person page (docs/team-records.md §4): everything about one team member, plus reviews and coaching notes.
+import { birthdayText } from '../../../shared/birthdays'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useRoute } from 'wouter'
 import { POSITION_LABEL, ROLE_LABEL, type Position, type Role } from '../../../shared/constants'
@@ -260,7 +261,7 @@ export function PersonPage() {
             {!p.active && <span className="text-faint"> (former)</span>}
           </span>
         }
-        subtitle={[p.role ? ROLE_LABEL[p.role as Role] : null, p.storeName, p.hireDate ? `hired ${withYear(p.hireDate)} (${tenure(p.daysEmployed)})` : null, p.wageCents != null ? `${fmtMoney(p.wageCents)}/hr` : null].filter(Boolean).join(' · ')}
+        subtitle={[p.role ? ROLE_LABEL[p.role as Role] : null, p.storeName, p.hireDate ? `hired ${withYear(p.hireDate)} (${tenure(p.daysEmployed)})` : null, p.birthday ? `birthday ${birthdayText(p.birthday)}` : null, p.wageCents != null ? `${fmtMoney(p.wageCents)}/hr` : null].filter(Boolean).join(' · ')}
         actions={
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>

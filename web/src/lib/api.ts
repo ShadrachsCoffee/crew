@@ -126,6 +126,15 @@ export interface SchedulePayload {
   fairness: { counts: Record<number, FairCounts>; avg: FairCounts; from: string }
   /** The week's wages / projected sales; null without Touchpoint sales or for people who can't see wages. */
   labor: { pct: number | null; salesCents: number; targetPct: number | null } | null
+  birthdays: Birthday[]
+}
+
+/** Someone at the shop celebrating a birthday that day (shared/birthdays.ts). */
+export interface Birthday {
+  date: string
+  userId: number
+  name: string
+  mine: boolean
 }
 
 export interface Person {
@@ -138,6 +147,7 @@ export interface Person {
   role: Role | null
   storeId: number | null
   hireDate: string | null
+  birthday: string | null // 'MM-DD', no year
   lastReviewDate: string | null
   lastRaiseDate: string | null
   wageCents: number | null

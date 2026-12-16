@@ -16,6 +16,7 @@ import { canSeeWages } from '../../../shared/rules'
 import { autoRules } from '../../../shared/autoSchedule'
 import { laborPct } from '../../../shared/sales'
 import { projectedWeek } from '../lib/sales'
+import { storeBirthdays } from '../lib/birthdays'
 import { buildMinutesFor, deadlineStatus, publishDeadline, publishedOnTime, standardText } from '../../../shared/deadlines'
 
 type Store = typeof schema.stores.$inferSelect
@@ -137,6 +138,7 @@ scheduleRoutes.get('/', async (c) => {
   }
   return c.json({
     labor,
+    birthdays: await storeBirthdays(db, storeId, days, c.get('user').id),
     dayHours,
     promos,
     hoursLimits: { minutesBeforeOpen: settings.scheduling.minutesBeforeOpen, minutesAfterClose: settings.scheduling.minutesAfterClose },

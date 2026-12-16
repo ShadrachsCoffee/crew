@@ -61,6 +61,8 @@ export const users = sqliteTable(
     benchRole: text('bench_role'),
     benchSince: text('bench_since'),
     benchNote: text('bench_note'),
+    // Birthday, month and day only ('MM-DD', no year): shown on the shop's schedules that day (shared/birthdays.ts).
+    birthday: text('birthday'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [

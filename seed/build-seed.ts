@@ -71,9 +71,22 @@ function addPerson(p: Omit<Person, 'id'>, extra: Record<string, unknown> = {}) {
     left_date: extra.leftDate ?? null,
     left_reason: extra.leftReason ?? null,
     left_note: null,
+    birthday: demoBirthday(id, p.storeId),
     created_at: now,
   })
   return person
+}
+
+/**
+ * Demo birthdays (month and day only): spread over the year, about 1 in 4 left unset. At Caraway Road two land
+ * near today so they show on the schedules: user 12 tomorrow and user 11 next Wednesday.
+ */
+function demoBirthday(id: number, storeId: number | null): string | null {
+  if (storeId == null) return null
+  if (id === 12) return addDays(today, 1).slice(5)
+  if (id === 11) return addDays(mondayOf(today), 9).slice(5)
+  if (id % 4 === 0) return null
+  return addDays('2027-01-01', (id * 37) % 365).slice(5)
 }
 
 // Headquarters (from CLAUDE.md). Phone numbers are placeholders; update them in Team before switching on real texts.

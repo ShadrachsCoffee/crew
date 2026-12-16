@@ -1,3 +1,4 @@
+import { BirthdayField } from './Birthdays'
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { ACCESS, ACCESS_LABEL, LEFT_REASON_LABEL, LEFT_REASONS, ROLE_LABEL, ROLES, type Access, type LeftReason, type Role } from '../../../shared/constants'
@@ -183,6 +184,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
   const [lastName, setLast] = useState(p.lastName)
   const [phone, setPhone] = useState(fmtPhone(p.phone))
   const [hireDate, setHire] = useState(p.hireDate ?? '')
+  const [birthday, setBirthday] = useState(p.birthday ?? '')
   const [role, setRole] = useState<Role | ''>(p.role ?? '')
   const [wage, setWage] = useState(centsToDollars(p.wageCents))
   const [reason, setReason] = useState('')
@@ -195,6 +197,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
   const save = useAction(() => {
     const b: Record<string, unknown> = { firstName, lastName, phone }
     if (hireDate) b.hireDate = hireDate
+    if (birthday !== (p.birthday ?? '')) b.birthday = birthday || null
     if (canEditPay) {
       const newRole = role || null
       const newWage = dollarsToCents(wage)
@@ -273,6 +276,9 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
           </Field>
           <Field label="Hire date">
             <Input type="date" value={hireDate} onChange={(e) => setHire(e.target.value)} />
+          </Field>
+          <Field label="Birthday" hint="Month and day only. The shop sees it on the schedule that day.">
+            <BirthdayField value={birthday} onChange={setBirthday} />
           </Field>
         </section>
 

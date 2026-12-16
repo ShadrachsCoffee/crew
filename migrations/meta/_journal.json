@@ -169,6 +169,13 @@
       "when": 1797454646594,
       "tag": "0023_schedule_swaps_records_covers",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797455545459,
+      "tag": "0024_birthdays",
+      "breakpoints": true
     }
   ]
 }

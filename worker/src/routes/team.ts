@@ -40,6 +40,8 @@ import { hqStore } from './hq'
 import { canPlaceOrders } from '../../../shared/orders'
 import { latestReviews } from './people'
 
+import { parseBirthday } from '../../../shared/birthdays'
+
 type UserRow = typeof schema.users.$inferSelect
 
 export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, settings: Awaited<ReturnType<typeof loadSettings>>) {
@@ -54,6 +56,7 @@ export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, set
     role: u.role,
     storeId: u.storeId,
     hireDate: u.hireDate,
+    birthday: u.birthday,
     lastReviewDate: u.lastReviewDate,
     lastRaiseDate: wages ? u.lastRaiseDate : null,
     wageCents: wages ? u.wageCents : null,
@@ -164,7 +167,7 @@ teamRoutes.patch('/:id', async (c) => {
   const user = c.get('user')
   const u = await getPerson(db, intParam(c.req.param('id')))
   requireCanManagePerson(user, u)
-  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; canOrder: boolean | null; leftDate: string; leftReason: string; leftNote: string }>>(c)
+  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; birthday: string | null; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; canOrder: boolean | null; leftDate: string; leftReason: string; leftNote: string }>>(c)
   const settings = await loadSettings(db)
   const patch: Partial<UserRow> = {}
   if (b.firstName !== undefined) patch.firstName = String(b.firstName).trim() || fail(422, 'First name is required.')
@@ -184,6 +187,10 @@ teamRoutes.patch('/:id', async (c) => {
   if (b.hireDate !== undefined) {
     if (!isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')
     patch.hireDate = b.hireDate
+  }
+  if (b.birthday !== undefined) {
+    // Month and day only, no year (shared/birthdays.ts). Empty clears it.
+    patch.birthday = b.birthday === null || b.birthday === '' ? null : (parseBirthday(b.birthday) ?? fail(422, 'Pick a month and day for the birthday.'))
   }
   if (b.active !== undefined && !!b.active !== u.active) {
     if (u.id === user.id) fail(422, "You can't deactivate yourself.")
