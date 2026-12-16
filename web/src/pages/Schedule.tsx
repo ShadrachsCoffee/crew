@@ -380,6 +380,7 @@ function ShiftChip({ shift, unavailable, draggable, onClick }: { shift: Shift; u
       </span>
       <SegmentBar segments={shift.segments} />
       <span className="truncate text-[11.5px] leading-tight text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>
+      {shift.trainerId ? <span className="truncate text-[11px] font-medium leading-tight text-accent">Training</span> : null}
       {unavailable && <span className="truncate text-[11px] font-medium leading-tight text-accent">Unavailable</span>}
     </button>
   )
@@ -408,6 +409,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
   const nextPosition = () => data.positions.find((p) => !segs.some((x) => x.position === p)) ?? data.positions[0]
   const [note, setNote] = useState(s?.note ?? '')
   const [locked, setLocked] = useState(s?.locked ?? false)
+  const [trainerId, setTrainerId] = useState<number>(s?.trainerId ?? 0)
   const startMin = fromTimeInput(start)
   const endMin = fromTimeInput(end)
   const total = endMin - startMin
@@ -422,7 +424,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
   }, [segs, total])
 
   const save = useAction(() => {
-    const payload = { storeId: data.store.id, userId, date, startMin, endMin, segments, note, locked }
+    const payload = { storeId: data.store.id, userId, date, startMin, endMin, segments, note, locked, trainerId: isTrainee ? trainerId || null : null }
     return s ? api(`/schedule/shifts/${s.id}`, { method: 'PUT', body: payload }) : api('/schedule/shifts', { body: payload })
   })
   const remove = useAction(() => api(`/schedule/shifts/${s!.id}`, { method: 'DELETE' }))
@@ -433,6 +435,10 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
     : !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
   const off = data.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
   const person = data.people.find((p) => p.id === userId)
+  const isTrainee = person?.role === 'trainee'
+  const trainers = data.people.filter((p) => p.id !== userId && p.role !== 'trainee')
+  // Warning only: the trainer should be working the whole training shift.
+  const trainerCovers = !trainerId || data.shifts.some((x) => x.userId === trainerId && x.date === date && x.startMin <= startMin && x.endMin >= endMin)
   const avail = data.availability[userId] ?? null
   const prefs = data.preferences[userId] ?? null
   const day = data.dayHours[date]
@@ -561,8 +567,20 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
           {segments.length > 0 && <SegmentBar segments={segments} className="mt-1 h-2.5" />}
         </div>
 
+        {isTrainee && (
+          <Field label="Training shift" hint={trainerId ? (trainerCovers ? 'Shows as training on their schedule. Put what to study before it in the note.' : `${trainers.find((t) => t.id === trainerId)?.name ?? 'The trainer'} isn't scheduled for this whole shift.`) : 'For Phase I training shifts with a trainer watching.'}>
+            <Select value={trainerId} onChange={(e) => setTrainerId(Number(e.target.value))}>
+              <option value={0}>Not a training shift</option>
+              {trainers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Training with {t.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field label="Note (optional)">
-          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Training on Hot Bar" />
+          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={isTrainee && trainerId ? 'e.g. Study the Hot Bar section before this shift' : 'e.g. Bring the new menu boards'} />
         </Field>
         <Checkbox checked={locked} onChange={setLocked} label={<span>Lock this shift <span className="text-muted">· Generate and Clear week leave it alone</span></span>} />
         <ErrorNote error={save.error ?? remove.error ?? (localError && total !== 0 ? localError : null)} />

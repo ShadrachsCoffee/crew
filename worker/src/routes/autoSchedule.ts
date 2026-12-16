@@ -1,3 +1,4 @@
+import { trainingStatus } from '../../../shared/training'
 import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
@@ -123,7 +124,12 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
   if (days[0] > lastSchedulableDate(today, settings.scheduling.weeksAhead)) fail(422, `Schedules can only be built ${settings.scheduling.weeksAhead} weeks ahead.`)
   if (day != null && (!days.includes(day) || day < today)) fail(422, 'Pick a day from today on in this week.')
 
-  const people = await db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true)))
+  const everyone = await db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true)))
+  // Trainees in Phase I of their training (docs/training.md §3) get training shifts by hand, never generated ones.
+  const traineeIds = everyone.filter((p) => p.role === 'trainee').map((p) => p.id)
+  const trainingRows = traineeIds.length ? await db.select().from(schema.trainingEntries).where(inArray(schema.trainingEntries.userId, traineeIds)) : []
+  const inPhase1 = new Set(traineeIds.filter((id) => { const rows = trainingRows.filter((r) => r.userId === id); return rows.length > 0 && trainingStatus(rows, todayIn(store.timezone)).phase === 1 }))
+  const people = everyone.filter((p) => !inPhase1.has(p.id))
   const ids = people.map((p) => p.id)
   const [hours, promos, avail, weekShifts, history, off, wk, sales] = await Promise.all([
     calendarDays(db, storeId, days),

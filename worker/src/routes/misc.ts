@@ -130,6 +130,8 @@ meRoutes.get('/schedule', async (c) => {
   const promos = home && home.kind === 'store' ? await promosFor(db, home.id, days[0], days[5]) : []
   // Birthdays at the home store, shown to everyone whether or not they work that day (shared/birthdays.ts).
   const birthdays = home && home.kind === 'store' ? await storeBirthdays(db, home.id, days, user.id) : []
+  const trainerIds = visible.map((s) => s.trainerId).filter((x): x is number => x != null)
+  const trainerNames = new Map((trainerIds.length ? await usersByIds(db, trainerIds) : []).map((p) => [p.id, p.firstName]))
   return c.json({
     week: ws,
     days,
@@ -143,6 +145,7 @@ meRoutes.get('/schedule', async (c) => {
       return {
         ...shiftOut(s, st.timezone),
         storeName: st.name,
+        trainer: s.trainerId ? (trainerNames.get(s.trainerId) ?? null) : null,
         with: coworkers.filter((x) => x.s.date === s.date && x.s.storeId === s.storeId && x.s.userId !== user.id && x.s.startsAt < s.endsAt && s.startsAt < x.s.endsAt).map((x) => x.firstName),
       }
     }),

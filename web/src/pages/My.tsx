@@ -18,7 +18,7 @@ import { useVerses, VerseLine, VerseToggle } from './Verses'
 import type { Birthday } from '../lib/api'
 import { MySwapPanels, ShiftSwapControls, type MySwaps } from './Swaps'
 
-type MyShift = Shift & { storeName: string; with: string[] }
+type MyShift = Shift & { storeName: string; with: string[]; trainer?: string | null }
 
 interface MySchedule {
   week: string
@@ -217,6 +217,7 @@ export function MySchedulePage() {
                     <SegmentBar segments={s.segments} className="h-2" />
                     <div className="text-[13px] text-muted">{segmentText(s)}</div>
                     {s.storeId !== me.user.storeId && <div className="text-[12.5px] text-muted">At {s.storeName}</div>}
+                    {s.trainer && <div className="text-[12.5px] font-medium text-accent">Training with {s.trainer}</div>}
                     {s.with.length > 0 && <div className="text-[12.5px] text-muted">Working with: {s.with.join(', ')}</div>}
                     {s.note && <div className="text-[12.5px] text-muted">Note: {s.note}</div>}
                     {s.storeId === me.user.storeId && <ShiftSwapControls shift={s} requests={swaps.data?.requests ?? []} published={d.published} />}

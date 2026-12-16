@@ -142,6 +142,8 @@ export const shifts = sqliteTable(
     source: text('source', { enum: ['manual', 'auto'] }).notNull().default('manual'),
     // Locked by the manager: Generate (fill or replace, week or day) never removes or moves it.
     locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
+    // A Trainee's training shift (docs/training.md): who trains them. Null = a regular shift.
+    trainerId: integer('trainer_id'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('shifts_store_date_idx').on(t.storeId, t.date), index('shifts_user_date_idx').on(t.userId, t.date)],
@@ -1023,3 +1025,26 @@ export const dailyVerses = sqliteTable('daily_verses', {
     .references(() => users.id),
   updatedAt: integer('updated_at').notNull(),
 })
+
+/** Training tracker (docs/training.md, shared/training.ts): a Trainee's logged training shifts, test results and phase decisions. Never the content. */
+export const trainingEntries = sqliteTable(
+  'training_entries',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    kind: text('kind', { enum: ['shift', 'test', 'phase1', 'phase2'] }).notNull(),
+    item: text('item').notNull(),
+    result: text('result', { enum: ['done', 'passed', 'retake', 'not_yet', 'ready', 'not_fit'] }).notNull(),
+    date: text('date').notNull(),
+    trainerId: integer('trainer_id').references(() => users.id),
+    note: text('note'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('training_entries_user').on(t.userId, t.date)],
+)

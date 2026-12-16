@@ -95,6 +95,8 @@ export interface Shift {
   note: string | null
   source?: 'manual' | 'auto'
   locked?: boolean
+  /** A Trainee's training shift: who trains them (docs/training.md). */
+  trainerId?: number | null
 }
 
 export interface SchedulePayload {

@@ -1,3 +1,4 @@
+import { TrainingSection } from './Training'
 import { VerseCard } from './Verses'
 import { useState, type ReactNode } from 'react'
 import { SwapApprovals, type SwapReq } from './Swaps'
@@ -82,6 +83,7 @@ export function DashboardPage() {
 
       <Panel title="Needs your attention" className="mb-5">
         <div className="flex flex-col gap-4">
+          {!covering && <TrainingSection storeId={store.id} />}
           {swapCount > 0 && (
             <Section label="Shift swaps" count={swapCount}>
               <SwapApprovals storeId={store.id} compact />

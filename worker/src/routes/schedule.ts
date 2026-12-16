@@ -36,6 +36,7 @@ export function shiftOut(s: ShiftRow, tz: string) {
     note: s.note,
     source: s.source,
     locked: s.locked,
+    trainerId: s.trainerId ?? null,
   }
 }
 
@@ -94,7 +95,18 @@ async function checkShift(db: DB, store: Store, input: { userId: number; date: s
 
 function parseShiftBody(b: Record<string, unknown>) {
   const segments = Array.isArray(b.segments) ? (b.segments as Segment[]).map((s) => ({ position: String(s.position), minutes: Number(s.minutes) })) : []
-  return { userId: Number(b.userId), date: String(b.date), startMin: Number(b.startMin), endMin: Number(b.endMin), segments, note: typeof b.note === 'string' ? b.note.trim() || null : null, locked: typeof b.locked === 'boolean' ? b.locked : undefined }
+  return { userId: Number(b.userId), date: String(b.date), startMin: Number(b.startMin), endMin: Number(b.endMin), segments, note: typeof b.note === 'string' ? b.note.trim() || null : null, locked: typeof b.locked === 'boolean' ? b.locked : undefined, trainerId: b.trainerId == null || b.trainerId === 0 ? null : Number(b.trainerId) }
+}
+
+/** A training shift (docs/training.md): only for a Trainee, with a trainer from the same shop. */
+async function checkTrainer(db: DB, storeId: number, input: { userId: number; trainerId: number | null }) {
+  if (input.trainerId == null) return
+  const [person, trainer] = await Promise.all([
+    db.query.users.findFirst({ where: eq(schema.users.id, input.userId) }),
+    db.query.users.findFirst({ where: eq(schema.users.id, input.trainerId) }),
+  ])
+  if (person?.role !== 'trainee') fail(422, 'Only Trainees have training shifts.')
+  if (!trainer || !trainer.active || trainer.storeId !== storeId || trainer.id === input.userId || trainer.role === 'trainee') fail(422, 'Pick a trainer from this shop.')
 }
 
 export const scheduleRoutes = new Hono<AppEnv>()
@@ -297,9 +309,10 @@ scheduleRoutes.post('/shifts', async (c) => {
   const input = parseShiftBody(b)
   const { errors, startsAt, endsAt } = await checkShift(db, store, input)
   if (errors.length) return c.json({ error: errors[0], errors }, 422)
+  await checkTrainer(db, storeId, input)
   const [row] = await db
     .insert(schema.shifts)
-    .values({ storeId, userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, locked: input.locked ?? false, createdAt: Date.now() })
+    .values({ storeId, userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, locked: input.locked ?? false, trainerId: input.trainerId, createdAt: Date.now() })
     .returning()
   await markEdited(db, storeId, input.date)
   return c.json(shiftOut(row, store.timezone))
@@ -316,9 +329,10 @@ scheduleRoutes.put('/shifts/:id', async (c) => {
   const input = parseShiftBody(await body(c))
   const { errors, startsAt, endsAt } = await checkShift(db, store, input, id)
   if (errors.length) return c.json({ error: errors[0], errors }, 422)
+  await checkTrainer(db, store.id, input)
   const [row] = await db
     .update(schema.shifts)
-    .set({ userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, source: 'manual', ...(input.locked === undefined ? {} : { locked: input.locked }) })
+    .set({ userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, trainerId: input.trainerId, source: 'manual', ...(input.locked === undefined ? {} : { locked: input.locked }) })
     .where(eq(schema.shifts.id, id))
     .returning()
   await markEdited(db, store.id, existing.date)
@@ -363,7 +377,7 @@ scheduleRoutes.post('/copy', async (c) => {
       skipped.push(`${displayName(person)} ${input.date}: ${errors[0]}`)
       continue
     }
-    await db.insert(schema.shifts).values({ storeId, userId: s.userId, date: input.date, startsAt, endsAt, segments: s.segments, note: s.note, createdAt: Date.now() })
+    await db.insert(schema.shifts).values({ storeId, userId: s.userId, date: input.date, startsAt, endsAt, segments: s.segments, note: s.note, trainerId: s.trainerId, createdAt: Date.now() })
     copied++
   }
   if (copied) await markEdited(db, storeId, week)
@@ -397,7 +411,7 @@ scheduleRoutes.post('/copy-day', async (c) => {
         skipped.push(`${displayName(person)} ${date}: ${errors[0]}`)
         continue
       }
-      await db.insert(schema.shifts).values({ storeId, userId: s.userId, date, startsAt, endsAt, segments: s.segments, note: s.note, createdAt: Date.now() })
+      await db.insert(schema.shifts).values({ storeId, userId: s.userId, date, startsAt, endsAt, segments: s.segments, note: s.note, trainerId: s.trainerId, createdAt: Date.now() })
       copied++
     }
   }

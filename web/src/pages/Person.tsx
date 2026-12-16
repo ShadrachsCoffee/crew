@@ -1,3 +1,4 @@
+import { TrainingPanel } from './Training'
 // The person page (docs/team-records.md §4): everything about one team member, plus reviews and coaching notes.
 import { birthdayText } from '../../../shared/birthdays'
 import { useEffect, useState } from 'react'
@@ -297,6 +298,7 @@ export function PersonPage() {
             </Panel>
           )}
 
+          <TrainingPanel userId={p.id} firstName={p.firstName} />
           {ins.data?.readiness && <ReadinessCard r={ins.data.readiness} />}
 
           {d.checklist && (

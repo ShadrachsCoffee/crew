@@ -183,6 +183,13 @@
       "when": 1797456224912,
       "tag": "0025_daily_verses",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797457267976,
+      "tag": "0026_training",
+      "breakpoints": true
     }
   ]
 }
