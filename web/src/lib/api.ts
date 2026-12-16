@@ -69,6 +69,7 @@ export interface Me {
   canSeeReportCards: boolean
   adminTime: boolean
   transfersWaiting: number
+  swapsWaiting: number
   transferIssues: number
   transfersToPrice: number // Admins: transfers to price
   orderStoreIds: number[] // stores this person can order for (docs/orders.md)

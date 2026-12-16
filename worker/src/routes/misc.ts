@@ -1,3 +1,4 @@
+import { swapsWaiting } from './swaps'
 import { Hono } from 'hono'
 import { and, asc, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
@@ -61,6 +62,7 @@ meRoutes.get('/', async (c) => {
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
     transfersToPrice: await transfersToPrice(db, user),
+    swapsWaiting: await swapsWaiting(db, user),
     authMode: c.env.AUTH_MODE,
   })
 })

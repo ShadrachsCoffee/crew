@@ -183,7 +183,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       title: isOverseer ? store?.name : 'Store',
       items: [
         { href: '/dashboard', label: 'Dashboard', icon: 'home', mobile: !isOverseer },
-        { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true },
+        { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true, count: me.swapsWaiting },
         { href: '/time-off', label: 'Time off', icon: 'plane', count: dash.data?.timeOff.length, mobile: true },
         { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
         { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },

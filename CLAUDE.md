@@ -10,7 +10,7 @@ This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` fo
 - **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
 - **Stores:** `docs/stores.md` (seed data for all 15 locations)
 - **Roadmap:** `docs/ROADMAP.md` (what's done, what's waiting on Robby, which feature branch comes next). Read it at the start of a session; update it when a branch is merged or a decision is made.
-- **Feature specs (proposed, pending Robby's OK):** `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
+- **Feature specs (proposed, pending Robby's OK):** `docs/shift-swaps.md`, `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
 - **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
 
 ---
@@ -218,7 +218,9 @@ Touchpoint import, report cards, insights, regional overview.
 
 **Auto-schedule** *(built Dec 11, 2026 at Dustin's request; confirm with Robby)*: draft-week generator on the Schedule page, spec **`docs/auto-schedule.md`**, rules in `shared/autoSchedule.ts`. Store managers, regionals and admins can run it and change their store's rules. Report-card skill scores, busy days and the labor target are wired in once Touchpoint sales exist.
 
-**Later ideas (don't build yet):** labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
+**Shift swaps** *(decided by Dustin, Dec 16, 2026; `docs/shift-swaps.md`)*: crew give away or trade their own shifts in published weeks (not within 12 hours of the start); the store manager approves; leader spots go only to Shift Leaders and above; both people are texted on the decision. **No open shifts** for now.
+
+**Later ideas (don't build yet):** labor budget targets with live cost while scheduling; open shifts; training progress by position.
 
 ---
 

@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
 import { notify } from '../lib/sms'
+import { cancelSwapsFor } from './swaps'
 import { runEdits } from '../lib/autoEdits'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
@@ -303,6 +304,8 @@ scheduleRoutes.put('/shifts/:id', async (c) => {
     .returning()
   await markEdited(db, store.id, existing.date)
   if (input.date !== existing.date) await markEdited(db, store.id, input.date)
+  // A changed shift cancels any swap on it (docs/shift-swaps.md §2).
+  if (input.userId !== existing.userId || input.date !== existing.date || startsAt !== existing.startsAt || endsAt !== existing.endsAt) await cancelSwapsFor(db, [id])
   return c.json(shiftOut(row, store.timezone))
 })
 
@@ -316,6 +319,7 @@ scheduleRoutes.delete('/shifts/:id', async (c) => {
   if (existing.date < mondayOf(todayIn(store.timezone))) fail(422, "Past weeks can't be changed.")
   await db.delete(schema.shifts).where(eq(schema.shifts.id, id))
   await markEdited(db, existing.storeId, existing.date)
+  await cancelSwapsFor(db, [id])
   return c.json({ ok: true })
 })
 

@@ -20,6 +20,7 @@ import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
 import { orderDeliveredJob, orderRoutes } from './routes/orders'
 import { autoDraftJob } from './routes/autoSchedule'
+import { swapRoutes } from './routes/swaps'
 import { transferRoutes } from './routes/transfers'
 import { adminTimeRoutes } from './routes/adminTime'
 import { reportRoutes } from './routes/reports'
@@ -75,6 +76,7 @@ app.route('/admin-time', adminTimeRoutes)
 app.route('/auto-schedule', autoScheduleRoutes)
 app.route('/orders', orderRoutes)
 app.route('/transfers', transferRoutes)
+app.route('/swaps', swapRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

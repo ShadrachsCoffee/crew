@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { SwapApprovals, type SwapReq } from './Swaps'
 import { DeadlineBanner } from '../ui/DeadlineBanner'
 import { deadlineText } from '../../../shared/deadlines'
 import { useLocation } from 'wouter'
@@ -53,12 +54,14 @@ export function DashboardPage() {
   const [, navigate] = useLocation()
   const q = useApi<Dash>(store ? `/dashboard?storeId=${store.id}` : null, { refetchInterval: 60_000 })
   const weeks = useApi<WeekStatus[]>(store ? `/schedule/weeks?storeId=${store.id}` : null)
+  const swaps = useApi<{ requests: SwapReq[] }>(store ? `/swaps?storeId=${store.id}` : null)
+  const swapCount = swaps.data?.requests.length ?? 0
   const review = useAction((id: number) => api(`/team/${id}/review`, { body: {} }))
   const [openFollowUp, setOpenFollowUp] = useState<number | null>(null)
   if (!store) return <Empty title="No store assigned">Ask an admin to assign you to a store.</Empty>
   if (q.isLoading || !q.data) return <Loading />
   const d = q.data
-  const nothing = d.missed.length + d.attendance.length + d.timeOff.length + d.reviewsDue.length + d.followUps.length === 0
+  const nothing = d.missed.length + d.attendance.length + d.timeOff.length + d.reviewsDue.length + d.followUps.length + swapCount === 0
 
   return (
     <div className="animate-fade-in">
@@ -70,6 +73,11 @@ export function DashboardPage() {
 
       <Panel title="Needs your attention" className="mb-5">
         <div className="flex flex-col gap-4">
+          {swapCount > 0 && (
+            <Section label="Shift swaps" count={swapCount}>
+              <SwapApprovals storeId={store.id} compact />
+            </Section>
+          )}
           {d.missed.length > 0 && (
             <Section label="Missed punches" count={d.missed.length} onAll={() => navigate('/timesheets')}>
               {d.missed.slice(0, SHOW).map((m, i) => (

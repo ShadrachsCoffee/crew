@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { SwapApprovals } from './Swaps'
 import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftLengthWarnings, shiftMinutes } from '../../../shared/rules'
@@ -127,6 +128,7 @@ export function SchedulePage() {
         </div>
       ) : null}
       <DeadlineBanner storeId={store.id} currentWeek={week} compact />
+      <SwapApprovals storeId={store.id} />
       <AutoScheduleBar data={d} week={week} onFill={(u) => setEditing({ date: u.date, startMin: u.startMin, endMin: u.endMin, position: u.position })} />
       {d.unreadAlerts > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-line bg-surface px-3 py-2 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>

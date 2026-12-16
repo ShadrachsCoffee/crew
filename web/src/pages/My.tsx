@@ -13,6 +13,7 @@ import { Link } from 'wouter'
 import type { DayHours } from '../../../shared/calendar'
 import { promosOn, type Promo } from '../../../shared/promos'
 import { PromoNote } from './Promos'
+import { MySwapPanels, ShiftSwapControls, type MySwaps } from './Swaps'
 
 type MyShift = Shift & { storeName: string; with: string[] }
 
@@ -37,6 +38,7 @@ export function MySchedulePage() {
   const [week, setWeek] = useWeekParam()
   const q = useApi<MySchedule>(`/me/schedule?week=${week}`)
   const avail = useApi<{ availability: unknown }>('/availability/me')
+  const swaps = useApi<MySwaps>(`/swaps/mine?week=${week}`)
   const d = q.data
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
@@ -74,6 +76,7 @@ export function MySchedulePage() {
           </Link>
         </div>
       )}
+      {swaps.data && <MySwapPanels data={swaps.data} />}
       {q.isLoading || !d ? (
         <Loading />
       ) : view === 'everyone' ? (
@@ -191,6 +194,7 @@ export function MySchedulePage() {
                     {s.storeId !== me.user.storeId && <div className="text-[12.5px] text-muted">At {s.storeName}</div>}
                     {s.with.length > 0 && <div className="text-[12.5px] text-muted">Working with: {s.with.join(', ')}</div>}
                     {s.note && <div className="text-[12.5px] text-muted">Note: {s.note}</div>}
+                    {s.storeId === me.user.storeId && <ShiftSwapControls shift={s} requests={swaps.data?.requests ?? []} published={d.published} />}
                   </div>
                 ))}
                 {wx && <WeatherLine day={wx} className="mt-2.5" />}

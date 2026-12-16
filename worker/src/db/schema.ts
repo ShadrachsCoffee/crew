@@ -145,6 +145,29 @@ export const autoScheduleSettings = sqliteTable('auto_schedule_settings', {
   updatedAt: integer('updated_at'),
 })
 
+/** Shift swaps (docs/shift-swaps.md): a shift given away or traded, waiting for a teammate and then the store manager. */
+export const shiftRequests = sqliteTable(
+  'shift_requests',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    kind: text('kind', { enum: ['give', 'trade'] }).notNull(),
+    shiftId: integer('shift_id').notNull(), // not a foreign key: the shift may be deleted later and the request stays (cancelled)
+    fromUserId: integer('from_user_id').notNull().references(() => users.id),
+    targetShiftId: integer('target_shift_id'), // trade: the teammate's shift
+    toUserId: integer('to_user_id').references(() => users.id), // give: who picked it up; trade: the teammate
+    status: text('status', { enum: ['offered', 'asked', 'waiting', 'approved', 'denied', 'declined', 'cancelled', 'expired'] }).notNull(),
+    note: text('note'),
+    startsAt: integer('starts_at').notNull(), // the earliest shift start: the request expires then
+    claimedAt: integer('claimed_at'),
+    decidedBy: integer('decided_by').references(() => users.id),
+    decidedAt: integer('decided_at'),
+    decisionNote: text('decision_note'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('shift_requests_store_status_idx').on(t.storeId, t.status), index('shift_requests_shift_idx').on(t.shiftId)],
+)
+
 /** A shop's usual shifts, one tap in the shift window (e.g. "Opener" 5:30a–1:30p Window). */
 export const shiftTemplates = sqliteTable(
   'shift_templates',
