@@ -71,6 +71,11 @@ export const DEFAULT_AUTO_RULES: AutoRules = {
 }
 
 /** Every scoring number in one place, so they can be tuned (docs/auto-schedule.md §5). */
+/** Hard rules, not store settings (decided by Dustin, Dec 16, 2026): no shift shorter than 3 hours, and nobody works
+ * more than 8 hours in a day. Two shifts in one day are fine within the 8 hours (e.g. a student 5:30–10a and 1–5p). */
+export const MIN_SHIFT_MINUTES = 3 * 60
+export const DAY_MAX_MINUTES = 8 * 60
+
 export const AUTO_WEIGHTS = {
   skillFallback: 68, // report card score with no data (store average = 75)
   skillFallbackTrainee: 55,
@@ -87,6 +92,8 @@ export const AUTO_WEIGHTS = {
   leaderNewPosition: 24, // Manager/AM on a position they haven't worked this week
   leaderFloat: 20, // Manager/AM on Floater (first pick)
   random: 6, // ± half of this, so identical weeks don't come out the same
+  secondShift: -18, // already working that day: a second shift goes to them only when it suits better than someone off
+  partShift: -10, // a shift cut to fit someone's availability: only when no one can work it all
 }
 
 const int = (v: unknown, d: number, min: number, max: number) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : d)
@@ -244,6 +251,10 @@ export interface GenSummary {
   samePosBent: number
   /** Rush and midday extras given as 4 hours because no one could work the full length. */
   shortened: number
+  /** Extras cut to fit inside someone's availability (at least 3 hours). */
+  fitted: number
+  /** Opening or closing spots split between two people because no one could work all of it. */
+  split: number
   prefs: { favorite: number; ratherNot: number; preferredTime: number }
   belowRequested: { userId: number; name: string; minutes: number; target: number }[]
   noAvailability: { userId: number; name: string }[]
@@ -368,8 +379,9 @@ export function generateWeek(input: GenInput): GenResult {
 
   // ---- Eligibility ----
   const weekMinutes = (id: number) => all().filter((s) => s.userId === id).reduce((a, s) => a + (s.endMin - s.startMin), 0)
-  const onDay = (id: number, date: string) => [...all(), ...input.history].find((s) => s.userId === id && s.date === date)
-  const worksPos = (id: number, date: string, pos: string) => onDay(id, date)?.segments.some((x) => x.position === pos) ?? false
+  const shiftsOn = (id: number, date: string) => [...all(), ...input.history].filter((s) => s.userId === id && s.date === date)
+  const onDay = (id: number, date: string) => shiftsOn(id, date).length > 0
+  const worksPos = (id: number, date: string, pos: string) => shiftsOn(id, date).some((s) => s.segments.some((x) => x.position === pos))
   const offOn = (list: GenInput['approvedOff'], id: number, date: string) => list.some((t) => t.userId === id && t.startDate <= date && date <= t.endDate)
 
   /** Why someone can't take a slot: 'hard' for always-applied rules, a rule key for store rules, null when they can. */
@@ -395,9 +407,13 @@ export function generateWeek(input: GenInput): GenResult {
     const a = p.availability
     if (!a) return 'hard'
     const d = a.days[weekdayIndex(date)]
-    if (!d?.on || !d.windows.some((w) => w.from <= start && end <= w.to) || len > d.maxMinutes) return 'hard'
+    if (!d?.on || !d.windows.some((w) => w.from <= start && end <= w.to)) return 'hard'
     if (offOn(input.approvedOff, p.id, date)) return 'hard'
-    if (onDay(p.id, date)) return 'hard'
+    if (len < MIN_SHIFT_MINUTES) return 'hard'
+    // Two shifts a day are fine: no overlap, 8 hours a day in all (decided by Dustin, Dec 16, 2026).
+    const today = shiftsOn(p.id, date)
+    if (today.some((s) => s.startMin < end && start < s.endMin)) return 'hard'
+    if (today.reduce((a, s) => a + s.endMin - s.startMin, 0) + len > Math.min(DAY_MAX_MINUTES, d.maxMinutes)) return 'hard'
     if (len > input.limits.maxShiftMinutes || weekMinutes(p.id) + len > input.limits.weeklyMaxMinutes) return 'hard'
     if (rules.leadersOnly && !isLeader(p.role)) return 'leadersOnly'
     if (p.role === 'trainee' && (rules.traineesOff || (rules.traineesNoOpenClose && (kind === 'open' || kind === 'close')))) return 'trainees'
@@ -436,6 +452,7 @@ export function generateWeek(input: GenInput): GenResult {
       if (p.preferences.time === 'pm') s += am ? W.oppositeTime : W.preferredTime
     }
     if (offOn(input.pendingOff, p.id, date)) s += W.pendingTimeOff
+    if (onDay(p.id, date)) s += W.secondShift
     if (p.role === 'trainee' && (base === 'window' || leadSlot)) s += W.traineeWindowOrLead
     if (p.role === 'manager') s += W.manager
     if (isMgr(p.role)) {
@@ -469,6 +486,45 @@ export function generateWeek(input: GenInput): GenResult {
   const place = (p: GenPerson, date: string, start: number, end: number, pos: ShiftPosition, note: string) =>
     created.push({ userId: p.id, date, startMin: start, endMin: end, segments: [{ position: pos, minutes: end - start }], note })
 
+  /**
+   * Best person for part of a slot that fits inside one of their availability blocks, at least 3 hours, or null.
+   * `anchor` keeps the slot's start or end (an opener must be there at the start, a closer at the end); 'any' takes
+   * the biggest piece of the slot the block covers.
+   */
+  function pickFit(date: string, start: number, end: number, pos: ShiftPosition, kind: SlotKind, anchor: 'start' | 'end' | 'any', allowWhole = false) {
+    let best: { p: GenPerson; s: number; e: number } | null = null
+    let bestScore = -Infinity
+    for (const p of people) {
+      for (const w of p.availability?.days[weekdayIndex(date)]?.windows ?? []) {
+        let s = Math.max(start, w.from)
+        let e = Math.min(end, w.to)
+        if ((anchor === 'start' && s !== start) || (anchor === 'end' && e !== end)) continue
+        if (!allowWhole && e - s >= end - start) continue // fits whole: the normal pick already tried them
+        // Keep within 8 hours a day, cutting from the end that isn't anchored.
+        const room = Math.min(DAY_MAX_MINUTES, p.availability!.days[weekdayIndex(date)].maxMinutes) - shiftsOn(p.id, date).reduce((a, x) => a + x.endMin - x.startMin, 0)
+        if (e - s > room) {
+          if (anchor === 'end') s = e - room
+          else e = s + room
+        }
+        if (e - s < MIN_SHIFT_MINUTES) continue
+        const why = blocked(p, date, s, e, pos, kind)
+        if (why === 'hard') continue
+        if (why) {
+          block(why, p.id, date)
+          continue
+        }
+        // Longer pieces cover more of the slot: a small nudge toward them.
+        const sc = score(p, date, s, e, pos, false) + W.partShift + (e - s) / 60
+        if (sc > bestScore) {
+          best = { p, s, e }
+          bestScore = sc
+        }
+      }
+    }
+    return best
+  }
+  const fitText = (s: number, e: number) => `fits availability (${clock(s)}–${clock(e)})`
+
   const unfilled: Unfilled[] = []
   /** Try the slot as given; a slot over 8 hours that nobody can take is retried as 8 hours (keeping the open or close end). */
   function fillOne(date: string, start: number, end: number, pos: ShiftPosition, kind: SlotKind, note: string, need?: (p: GenPerson) => boolean, leadSlot = false): GenPerson | null {
@@ -487,6 +543,23 @@ export function generateWeek(input: GenInput): GenResult {
     if (bent) samePosBent++
     place(found.p, date, found.s, found.e, pos, note + (bent ? BENT_NOTE : ''))
     return found.p
+  }
+
+  let split = 0
+  function splitSpot(date: string, start: number, end: number, pos: ShiftPosition, kind: 'open' | 'close', note: string) {
+    const anchor = kind === 'open' ? 'start' : 'end'
+    // Leave the second person at least 3 hours.
+    const first = pickFit(date, kind === 'open' ? start : start + MIN_SHIFT_MINUTES, kind === 'open' ? end - MIN_SHIFT_MINUTES : end, pos, kind, anchor, true)
+    if (!first) return false
+    const [rs, re] = kind === 'open' ? [first.e, end] : [start, first.s]
+    place(first.p, date, first.s, first.e, pos, `${note} · first part, ${fitText(first.s, first.e)}`)
+    const second = pick(date, rs, re, pos, kind)
+    if (second) {
+      place(second, date, rs, re, pos, `${note} · second part`)
+      return true
+    }
+    created.pop()
+    return false
   }
 
   // ---- Step 2: fill. Crews first (leader slot first), then promo, morning rush, midday; by date and time ----
@@ -557,16 +630,32 @@ export function generateWeek(input: GenInput): GenResult {
         missing.splice(missing.indexOf(w), 1, vacated)
       }
     }
-    for (const pos of missing) unfilled.push({ date: g.date, startMin: g.start, endMin: g.end, position: pos, needLeader: false, kind: g.kind, leftForCrew: rules.leadersOnly })
+    // A spot nobody can work all of is split between two people: the first covers the opening (or closing) end
+    // inside their availability, the second the rest (decided by Dustin, Dec 16, 2026). Both or neither.
+    for (const pos of missing) {
+      if (splitSpot(g.date, g.start, g.end, pos, g.kind, note)) {
+        split++
+        continue
+      }
+      unfilled.push({ date: g.date, startMin: g.start, endMin: g.end, position: pos, needLeader: false, kind: g.kind, leftForCrew: rules.leadersOnly })
+    }
   }
   const order: SlotKind[] = ['promo', 'rush', 'midday']
   const SHORT_EXTRA = 4 * 60
   let shortened = 0
+  let fitted = 0
   for (const s of singles.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || hardFirst(a.date) - hardFirst(b.date) || a.date.localeCompare(b.date) || a.start - b.start)) {
     if (fillOne(s.date, s.start, s.end, s.position, s.kind, s.note)) continue
     // A rush or midday extra nobody can work is retried as 4 hours from the same start (decided by Dustin, Dec 15, 2026).
     if ((s.kind === 'rush' || s.kind === 'midday') && s.end - s.start > SHORT_EXTRA && fillOne(s.date, s.start, s.start + SHORT_EXTRA, s.position, s.kind, `${s.note} · shortened to 4 h`)) {
       shortened++
+      continue
+    }
+    // Then the biggest piece (3 hours or more) that fits inside someone's availability, e.g. a student free until 10a.
+    const fit = pickFit(s.date, s.start, s.end, s.position, s.kind, 'any')
+    if (fit) {
+      place(fit.p, s.date, fit.s, fit.e, s.position, `${s.note} · ${fitText(fit.s, fit.e)}`)
+      fitted++
       continue
     }
     unfilled.push({ date: s.date, startMin: s.start, endMin: s.end, position: s.position, needLeader: false, kind: s.kind, leftForCrew: rules.leadersOnly })
@@ -608,6 +697,8 @@ export function generateWeek(input: GenInput): GenResult {
       ruleBlocks: Object.fromEntries(Object.entries(ruleBlocks).map(([k, v]) => [k, v!.size])),
       samePosBent,
       shortened,
+      fitted,
+      split,
       prefs,
       belowRequested,
       noAvailability: people.filter((p) => !p.availability).map((p) => ({ userId: p.id, name: p.name })),

@@ -201,7 +201,7 @@ function DraftReady({ run, data, onHide }: { run: NonNullable<AutoState['lastRun
             </ul>
           </section>
         )}
-        {(blocks.length > 0 || (s.samePosBent ?? 0) > 0 || (s.shortened ?? 0) > 0) && (
+        {(blocks.length > 0 || (s.samePosBent ?? 0) > 0 || (s.shortened ?? 0) > 0 || (s.fitted ?? 0) > 0 || (s.split ?? 0) > 0) && (
           <section>
             <div className="mb-1 text-[12px] font-medium uppercase tracking-wide text-faint">Rules that changed who was picked</div>
             <ul className="flex flex-col gap-0.5">
@@ -211,6 +211,16 @@ function DraftReady({ run, data, onHide }: { run: NonNullable<AutoState['lastRun
               {(s.shortened ?? 0) > 0 && (
                 <Line>
                   {s.shortened} rush or midday shift{s.shortened === 1 ? '' : 's'} shortened to 4 hours because no one could work the full length
+                </Line>
+              )}
+              {(s.fitted ?? 0) > 0 && (
+                <Line>
+                  {s.fitted} extra shift{s.fitted === 1 ? '' : 's'} cut to fit someone's availability (3 hours or more)
+                </Line>
+              )}
+              {(s.split ?? 0) > 0 && (
+                <Line>
+                  {s.split} opening or closing spot{s.split === 1 ? '' : 's'} split between two people because no one could work all of it
                 </Line>
               )}
               {(s.samePosBent ?? 0) > 0 && (

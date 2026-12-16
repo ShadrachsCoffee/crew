@@ -52,9 +52,10 @@ The generator builds a **draft** week for one store. Nothing is published automa
 - **Never outside someone's availability** *(decided by Dustin, Dec 9, 2026)*. Each generated shift must fit entirely inside one of that person's availability blocks for the day and within their **max hours** for that day. If nobody is available, the slot is left unfilled and listed in the summary; the generator never stretches someone's hours to fill it. This is stricter than manual scheduling, where going outside availability is only a warning (Feature 3 in CLAUDE.md).
 - Not on **approved time off**
 - Inside **store hours**, and not on closed days or Sundays
-- **One shift per person per day**, and no overlaps
+- **8 hours a day at most, and no overlaps** *(decided by Dustin, Dec 16, 2026; replaces one shift per person per day)*. Two shifts in one day are fine, for example a student free 5:30–10a and 1–10p working 7–10a and 1–4p, as long as the day adds up to 8 hours or less (or less than that if their max hours for the day is lower).
+- **No shift under 3 hours** *(decided by Dustin, Dec 16, 2026)*. A hard rule, not a store setting.
 - **40-hour weekly cap**
-- **12-hour max per shift.** Generated shifts are usually 3–9 hours (morning-rush shifts can be as short as the rush window, at least 1 hour). A slot over 8 hours that nobody can fill is retried as 8 hours.
+- **12-hour max per shift.** With the 8-hour day above, generated shifts are 3–8 hours. A slot over 8 hours is retried as 8 hours.
 - **A Shift Leader or above** (Shift Leader, Assistant Manager or Manager) leads every opening and closing crew
 - **Window is always covered:** if an opening or closing crew's Window slot goes unfilled, someone on the same crew is moved from Floater, then Line Buster, Middle or Hot Bar, to Window
 - Only days from today forward are scheduled
@@ -108,6 +109,8 @@ For each slot, every eligible employee gets a score. The highest score wins:
 - −12 for a Trainee on Window or in a leader slot
 - −6 for Managers (save them for management work)
 - With a labor target: cheaper wages favored (−4 per $1/hr above the store average)
+- −18 if they already have a shift that day (a second shift goes to them only when it suits better than someone who's off)
+- −10 for a shift cut to fit someone's availability (below), plus +1 per hour of the piece, so longer pieces win
 - A small random factor so identical weeks don't come out the same
 
 Opening and closing crews are filled as a group, so the leader can be placed in whichever position suits them and the others shift around.
@@ -160,6 +163,11 @@ station_timing            (per store; minutes per drink type and station, with d
 
 shifts.source             ('manual' | 'auto'), shifts.note
 ```
+
+*Split availability (Dustin, Dec 16, 2026):* people free in two blocks a day used to fit no slot, so they got almost no shifts.
+- **Extras (rush, midday, promo):** if no one can work one in full, even at 4 hours, the biggest piece of it (3 hours or more) that fits inside someone's availability block is given to them, marked "fits availability (7a–10a)".
+- **Opening and closing spots:** if no one can work a crew spot in full, it's split between two people: the first covers the opening end (or the closing end for closers) inside their availability, the second covers the rest. Both parts are at least 3 hours; if the second part can't be filled, neither is placed and the spot stays on the Couldn't fill list. Marked "first part" and "second part". The leader's spot isn't split.
+- The Draft ready summary counts both under "Rules that changed who was picked".
 
 *Tuned by Dustin, Dec 15, 2026:* Saturdays and promo days are filled first, then the other days by date, so people still have hours left for the hardest days. A rush or midday extra no one can work in full is retried as 4 hours from the same start and marked "shortened to 4 h".
 
