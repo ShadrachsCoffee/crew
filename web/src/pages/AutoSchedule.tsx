@@ -303,8 +303,9 @@ function RulesModal({ storeId, state, onClose }: { storeId: number; state: AutoS
       <div className="flex flex-col gap-4">
         <Checkbox checked={enabled} onChange={setEnabled} label={<span className="font-medium">Auto-schedule is on for this store</span>} />
         <div className="text-[12.5px] text-muted">
-          Always applied: never outside someone's availability or max hours a day, never on approved time off, one shift a day, 40 hours a week, 12 hours a shift, a Shift Leader or above leads every
-          opening and closing crew, and Window is always covered. Only the positions in your shop layout are used.
+          Always applied: never outside someone's availability or max hours a day, never on approved time off, no shift under 3 hours, 8 hours a day at most (two shifts in a day are fine,
+          never overlapping), 40 hours a week, a Shift Leader or above leads every opening and closing crew, and Window is always covered. Only the positions in your shop layout are used. When no one
+          can work a whole shift, it's fitted inside someone's availability or split between two people.
         </div>
         <div>
           <RuleRow hint="Openers start this long before opening; closers stay this long after closing.">
