@@ -344,3 +344,85 @@ export function managerSuggestions(i: SuggestionInput, s: InsightSettings): Sugg
 
 /** Hidden until this date after Got it. */
 export const dismissUntil = (today: string, s: InsightSettings) => addDays(today, s.dismissDays)
+
+// ---------------------------------------------------------------------------
+// Trends on the person page (docs/team-insights.md §5)
+// ---------------------------------------------------------------------------
+
+export interface MonthTrend {
+  month: string // YYYY-MM
+  shifts: number
+  positions: Partial<Record<Position, number>>
+  checked: number // shifts on days a timecard import covers
+  onTimePct: number | null
+}
+
+export interface CoachingEffect {
+  id: number
+  kind: string
+  date: string
+  before: { shifts: number; misses: number }
+  after: { shifts: number; misses: number; days: number }
+  tooSoon: boolean
+}
+
+export interface TrendInput {
+  today: string
+  shifts: InsightShift[] // this person's shifts, last 12 months
+  flags: { shiftId: number | null; date: string }[] // late or missed, not disregarded, last 12 months
+  timecardsThrough: string | null
+  reviews: { date: string; avg: number | null }[]
+  coaching: { id: number; kind: string; date: string }[]
+}
+
+export interface PersonTrends {
+  months: MonthTrend[] // oldest first
+  reviews: { date: string; avg: number }[] // oldest first
+  coaching: CoachingEffect[] // newest first
+}
+
+const monthOf = (d: string) => d.slice(0, 7)
+function lastMonths(today: string, n: number): string[] {
+  const [y, m] = today.split('-').map(Number)
+  return Array.from({ length: n }, (_, i) => {
+    const t = new Date(Date.UTC(y, m - 1 - (n - 1 - i), 1))
+    return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`
+  })
+}
+
+export function personTrends(i: TrendInput, months = 6, windowDays = 30, tooSoonDays = 7): PersonTrends {
+  const past = i.shifts.filter((s) => s.date < i.today)
+  const missed = (s: InsightShift) => i.flags.some((f) => (f.shiftId != null ? f.shiftId === s.id : f.date === s.date))
+  const covered = (s: InsightShift) => !!i.timecardsThrough && s.date <= i.timecardsThrough
+  const monthRows = lastMonths(i.today, months).map((month): MonthTrend => {
+    const ss = past.filter((s) => monthOf(s.date) === month)
+    const positions: Partial<Record<Position, number>> = {}
+    for (const s of ss) for (const p of shiftPositions(s)) positions[p] = (positions[p] ?? 0) + 1
+    const checked = ss.filter(covered)
+    return { month, shifts: ss.length, positions, checked: checked.length, onTimePct: checked.length ? Math.round((checked.filter((s) => !missed(s)).length / checked.length) * 100) : null }
+  })
+  const windowStats = (from: string, to: string) => {
+    const ss = past.filter((s) => s.date >= from && s.date <= to && covered(s))
+    return { shifts: ss.length, misses: ss.filter(missed).length }
+  }
+  const coaching = i.coaching
+    .filter((c) => c.date >= addDays(i.today, -365) && c.date <= i.today)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((c): CoachingEffect => {
+      const end = addDays(c.date, windowDays)
+      const lastDay = end < i.today ? end : addDays(i.today, -1)
+      return {
+        id: c.id,
+        kind: c.kind,
+        date: c.date,
+        before: windowStats(addDays(c.date, -windowDays), addDays(c.date, -1)),
+        after: { ...windowStats(addDays(c.date, 1), lastDay), days: Math.max(0, Math.min(windowDays, daysBetween(c.date, i.today) - 1)) },
+        tooSoon: daysBetween(c.date, i.today) < tooSoonDays,
+      }
+    })
+  return {
+    months: monthRows,
+    reviews: i.reviews.filter((r): r is { date: string; avg: number } => r.avg != null).sort((a, b) => a.date.localeCompare(b.date)),
+    coaching,
+  }
+}

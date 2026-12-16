@@ -73,7 +73,20 @@ most important first, each with **Got it** (hides it for 30 days). About crew on
    while someone is on the bench for it.
 6. **Say thanks**: picked up 3+ shifts in 30 days, or 20+ shifts in 90 days with no late or missed clock-ins.
 
-## 5. Data
+## 5. Trends on the person page
+
+*Requested by Dustin, Dec 16, 2026.* A **Trends** panel on each person's page, updated from the same data, so the
+manager sees how someone is changing, not only where they stand. Managers and above only, like the rest of the page.
+
+- **By month (last 6 months):** shifts worked, the positions they worked, and on time (only months covered by
+  Touchpoint timecards). A month with no shifts shows a dash.
+- **Reviews over time:** each written review's average (1–4) and date, oldest to newest, e.g. 2.8 → 3.3 → 3.5.
+- **After coaching:** for each coaching note and warning in the last 12 months, late or missed clock-ins in the 30 days
+  before it against the 30 days after (or the days so far), each with the shifts in that window, e.g.
+  "Verbal warning, Oct 3: 4 of 18 shifts late or missed before → 1 of 16 after". Notes from the last 7 days say
+  "too soon to tell". It shows the numbers only; whether the note worked is the manager's call.
+
+## 6. Data
 
 Migration 0025: `suggestion_dismissals` (store, key, until, by). Settings: `settings.insights` (readiness criteria by
 role, suggestion thresholds). Rules in `shared/insights.ts`; data loading in `worker/src/lib/insights.ts`.

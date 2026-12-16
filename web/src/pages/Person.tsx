@@ -2,12 +2,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useRoute } from 'wouter'
 import { POSITION_LABEL, ROLE_LABEL, type Position, type Role } from '../../../shared/constants'
-import type { PersonFacts, RatingSuggestion, Readiness } from '../../../shared/insights'
+import type { PersonFacts, PersonTrends, RatingSuggestion, Readiness } from '../../../shared/insights'
 import { fmtDate, fmtDuration, fmtMoney } from '../../../shared/dates'
 import { averageRating, COACHING_KINDS, COACHING_LABEL, RATING_LABEL, RATINGS, type CoachingKind } from '../../../shared/teamRecords'
 import { api, useAction, useApi, type Person } from '../lib/api'
 import { localToday } from '../lib/util'
-import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Textarea, toast, type Status } from '../ui/kit'
+import { Button, cx, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Textarea, toast, type Status } from '../ui/kit'
 import { DuePill, PersonModal } from './Team'
 
 export interface Review {
@@ -62,6 +62,97 @@ export interface Insights {
   readiness: Readiness | null
   ratings: Record<string, RatingSuggestion>
   sentences: { strengths: string[]; workOn: string[] }
+  trends: PersonTrends
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const monthLabel = (m: string) => MONTH_SHORT[Number(m.slice(5, 7)) - 1]
+
+/** How someone is changing (docs/team-insights.md §5): by month, reviews over time, and after coaching. Numbers only. */
+function TrendsPanel({ t, positions }: { t: PersonTrends; positions: Position[] }) {
+  const cell = 'px-1 py-1 text-right tabular-nums sm:px-2'
+  const shown = positions.filter((p) => t.months.some((m) => m.positions[p]))
+  const dash = <span className="text-faint">–</span>
+  return (
+    <Panel title="Trends">
+      <div className="flex flex-col gap-4 text-[13px]">
+        <div className="-mx-1 overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="text-[11.5px] text-muted">
+                <th className="px-1 py-1 text-left font-medium" />
+                {t.months.map((m) => (
+                  <th key={m.month} className={cx(cell, 'font-medium')}>
+                    {monthLabel(m.month)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-t border-line">
+                <td className="px-1 py-1 text-muted">Shifts</td>
+                {t.months.map((m) => (
+                  <td key={m.month} className={cell}>
+                    {m.shifts || dash}
+                  </td>
+                ))}
+              </tr>
+              {shown.map((p) => (
+                <tr key={p}>
+                  <td className="px-1 py-1 pl-3 text-muted whitespace-nowrap">{POSITION_LABEL[p]}</td>
+                  {t.months.map((m) => (
+                    <td key={m.month} className={cell}>
+                      {m.positions[p] ?? dash}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="border-t border-line">
+                <td className="px-1 py-1 text-muted">On time</td>
+                {t.months.map((m) => (
+                  <td key={m.month} className={cx(cell, m.onTimePct != null && m.onTimePct < 90 && 'text-accent')}>
+                    {m.onTimePct != null ? `${m.onTimePct}%` : dash}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <span className="text-muted">Reviews:</span>{' '}
+          {t.reviews.length ? (
+            t.reviews.map((r, i) => (
+              <span key={r.date} className="tabular-nums" title={fmtDate(r.date)}>
+                {i > 0 && <span className="text-faint"> → </span>}
+                {r.avg} <span className="text-[11.5px] text-faint">({withYear(r.date)})</span>
+              </span>
+            ))
+          ) : (
+            <span className="text-faint">none written yet</span>
+          )}
+        </div>
+        {t.coaching.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-muted">After coaching (late or missed clock-ins, 30 days before and after):</span>
+            {t.coaching.map((c) => (
+              <div key={c.id}>
+                <span className="font-medium">{COACHING_LABEL[c.kind as CoachingKind]}</span>, {withYear(c.date)}:{' '}
+                {c.tooSoon ? (
+                  <span className="text-faint">too soon to tell</span>
+                ) : (
+                  <span className="tabular-nums">
+                    {c.before.misses} of {c.before.shifts} shifts before → {c.after.misses} of {c.after.shifts} after
+                    {c.after.days < 30 && <span className="text-faint"> (first {c.after.days} days)</span>}
+                  </span>
+                )}
+              </div>
+            ))}
+            <span className="text-[11.5px] text-faint">Only days with Touchpoint timecards count. Whether it worked is your call.</span>
+          </div>
+        )}
+      </div>
+    </Panel>
+  )
 }
 
 /** Readiness for the next role: what's met, what isn't, and a suggestion. The manager decides. */
@@ -299,6 +390,8 @@ export function PersonPage() {
               </div>
             </Panel>
           )}
+
+          {ins.data && <TrendsPanel t={ins.data.trends} positions={ins.data.shopPositions} />}
 
           <Panel title="Open follow-ups">
             {d.openFollowUps.length === 0 ? (

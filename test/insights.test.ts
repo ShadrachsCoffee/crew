@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_INSIGHTS as S, dayBounds, managerSuggestions, personFacts, readiness, shiftPositions, suggestRatings, suggestSentences, type FactInput, type InsightShift, type PersonFacts } from '../shared/insights'
+import { DEFAULT_INSIGHTS as S, dayBounds, managerSuggestions, personFacts, personTrends, readiness, shiftPositions, suggestRatings, suggestSentences, type FactInput, type InsightShift, type PersonFacts } from '../shared/insights'
 import { addDays } from '../shared/dates'
 
 const TODAY = '2026-12-16'
@@ -194,5 +194,42 @@ describe('weekly suggestions', () => {
     const out = managerSuggestions(input({ facts: f }), S)
     expect(out[0].kind).toBe('attendance')
     expect(out[out.length - 1].kind).toBe('thanks')
+  })
+})
+
+describe('trends', () => {
+  const base = (over: Partial<Parameters<typeof personTrends>[0]> = {}) => ({ today: TODAY, shifts: [] as InsightShift[], flags: [], timecardsThrough: addDays(TODAY, -1), reviews: [], coaching: [], ...over })
+  it('six months, oldest first, with positions and on time', () => {
+    const ss = [shift(1, '2026-11-03', 9, 6, 'window'), shift(1, '2026-11-04', 9, 6, 'hot_bar'), shift(1, '2026-12-01', 9, 6, 'window')]
+    const t = personTrends(base({ shifts: ss, flags: [{ shiftId: ss[0].id, date: ss[0].date }] }))
+    expect(t.months.map((m) => m.month)).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'])
+    expect(t.months[4]).toMatchObject({ shifts: 2, positions: { window: 1, hot_bar: 1 }, onTimePct: 50 })
+    expect(t.months[5]).toMatchObject({ shifts: 1, onTimePct: 100 })
+    expect(t.months[0]).toMatchObject({ shifts: 0, onTimePct: null })
+  })
+  it('across a new year', () => {
+    expect(personTrends(base({ today: '2027-02-10' })).months.map((m) => m.month)).toEqual(['2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02'])
+  })
+  it('no on time without timecards', () => {
+    expect(personTrends(base({ shifts: [shift(1, '2026-12-01', 9, 6)], timecardsThrough: null })).months[5].onTimePct).toBeNull()
+  })
+  it('reviews oldest first, skipping ones without ratings', () => {
+    const t = personTrends(base({ reviews: [{ date: '2026-12-01', avg: 3.5 }, { date: '2026-06-01', avg: 2.75 }, { date: '2026-09-01', avg: null }] }))
+    expect(t.reviews.map((r) => r.avg)).toEqual([2.75, 3.5])
+  })
+  it('after coaching: 30 days before against 30 days after', () => {
+    const days = Array.from({ length: 60 }, (_, k) => addDays('2026-10-04', k)) // Oct 4 – Dec 2
+    const ss = days.map((d) => shift(1, d, 9, 6))
+    const lateBefore = ss.filter((s) => s.date < '2026-11-03').slice(0, 4)
+    const lateAfter = ss.filter((s) => s.date > '2026-11-03').slice(0, 1)
+    const t = personTrends(base({ shifts: ss, flags: [...lateBefore, ...lateAfter].map((s) => ({ shiftId: s.id, date: s.date })), coaching: [{ id: 1, kind: 'verbal_warning', date: '2026-11-03' }] }))
+    expect(t.coaching[0]).toMatchObject({ before: { shifts: 30, misses: 4 }, after: { shifts: 29, misses: 1, days: 30 }, tooSoon: false })
+  })
+  it('a recent note is too soon to tell, and counts only the days so far', () => {
+    const t = personTrends(base({ coaching: [{ id: 2, kind: 'coaching', date: addDays(TODAY, -3) }] }))
+    expect(t.coaching[0]).toMatchObject({ tooSoon: true, after: { days: 2 } })
+  })
+  it('notes older than a year are left out', () => {
+    expect(personTrends(base({ coaching: [{ id: 3, kind: 'coaching', date: '2025-11-01' }] })).coaching).toEqual([])
   })
 })

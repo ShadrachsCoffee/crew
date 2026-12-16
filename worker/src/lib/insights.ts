@@ -4,7 +4,7 @@ import * as schema from '../db/schema'
 import { displayName, loadSettings, type DB } from './core'
 import { addDays, zonedToUtc } from '../../../shared/dates'
 import { gradeSinceOf, waitStreak } from '../../../shared/followups'
-import { dayBounds, managerSuggestions, personFacts, readiness, shopPositions, suggestRatings, suggestSentences, WINDOW_DAYS, type InsightShift, type PersonFacts } from '../../../shared/insights'
+import { dayBounds, managerSuggestions, personFacts, personTrends, readiness, shopPositions, suggestRatings, suggestSentences, WINDOW_DAYS, type InsightShift, type PersonFacts } from '../../../shared/insights'
 import { averageRating } from '../../../shared/teamRecords'
 import type { Position } from '../../../shared/constants'
 
@@ -67,7 +67,29 @@ export async function personInsights(db: DB, person: typeof schema.users.$inferS
   const { facts, shop, timecardsThrough } = await shopFacts(db, store, today, [person.id])
   const f = facts.get(person.id)!
   const r = readiness(person.role, f, shop, settings.insights, today)
-  return { facts: f, shopPositions: shop, timecardsThrough, readiness: r, ratings: suggestRatings(settings.reviews.areas, f), sentences: suggestSentences(f, shop, r) }
+  return { facts: f, shopPositions: shop, timecardsThrough, readiness: r, ratings: suggestRatings(settings.reviews.areas, f), sentences: suggestSentences(f, shop, r), trends: await trendsFor(db, person.id, today, timecardsThrough) }
+}
+
+/** Trends on the person page (docs/team-insights.md §5): a year of their shifts, flags, reviews and coaching notes. */
+async function trendsFor(db: DB, userId: number, today: string, timecardsThrough: string | null) {
+  const from = addDays(today, -400)
+  const [shifts, flags, reviews, notes] = await Promise.all([
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.userId, userId), gte(schema.shifts.date, from), lt(schema.shifts.date, today))),
+    db
+      .select({ shiftId: schema.attendanceFlags.shiftId, date: schema.attendanceFlags.date })
+      .from(schema.attendanceFlags)
+      .where(and(eq(schema.attendanceFlags.userId, userId), gte(schema.attendanceFlags.date, from), ne(schema.attendanceFlags.status, 'disregarded'))),
+    db.select({ date: schema.reviews.date, ratings: schema.reviews.ratings }).from(schema.reviews).where(eq(schema.reviews.userId, userId)),
+    db.select({ id: schema.coachingNotes.id, kind: schema.coachingNotes.kind, date: schema.coachingNotes.date }).from(schema.coachingNotes).where(eq(schema.coachingNotes.userId, userId)),
+  ])
+  return personTrends({
+    today,
+    shifts: shifts.map((s) => ({ id: s.id, userId: s.userId, date: s.date, startsAt: s.startsAt, endsAt: s.endsAt, segments: s.segments })),
+    flags,
+    timecardsThrough,
+    reviews: reviews.map((r) => ({ date: r.date, avg: averageRating(r.ratings) })),
+    coaching: notes,
+  })
 }
 
 /** The Dashboard's weekly suggestions for a shop (docs/team-insights.md §4). */
