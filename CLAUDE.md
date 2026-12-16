@@ -163,7 +163,7 @@ The original tablet design, kept for reference:
 - The review screen shows the change, % increase, manager's note, and the employee's report card.
 - Approval updates wage, role, last-raise date and `grade_since`, and starts a new raise check period. Recommending closes the open raise check.
 - Managers can't recommend themselves or another Manager. Those go to the Regional Manager.
-- Changes made by a Regional Manager go to an Admin for approval (to confirm, see Open questions).
+- **Regional Managers promote and approve on their own** *(decided by Dustin, Dec 16, 2026)*: their wage and role changes don't need an Admin's approval. Admins can also change anyone's role. (`settings.approvals.regionalChangesNeedAdmin` stays off.)
 
 ### 7. Touchpoint POS import
 - Regional Managers and Admins upload a CSV (or paste rows) of sales data by hour and employee.
@@ -246,7 +246,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
 5. **Payroll provider and export format.** Pay period and deadline are settled (see Feature 11).
 6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
-7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
+7. ~~**Admin approval.**~~ Decided Dec 16, 2026: no. Regional Managers promote and change pay on their own; Admins can also change roles.
 8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
 9. ~~**Shift limits around opening hours.**~~ Decided Dec 10, 2026: 60 minutes each side, beyond that a warning (`docs/store-calendar.md`).
 10. **When I Work export:** what can be exported and in what format.
