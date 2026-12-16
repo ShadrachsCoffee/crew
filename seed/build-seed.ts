@@ -26,7 +26,7 @@ const hm = (s: string) => {
   return ((Number(m[1]) % 12) + (m[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(m[2])
 }
 
-for (const t of ['transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'station_timing', 'store_capacity', 'touchpoint_drink_mix', 'touchpoint_hourly_sales', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 

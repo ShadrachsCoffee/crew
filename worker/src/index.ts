@@ -16,6 +16,7 @@ import { calendarRoutes } from './routes/calendar'
 import { promoRoutes } from './routes/promos'
 import { scheduleDeadlineJob } from './lib/deadlines'
 import { touchpointRoutes } from './routes/touchpoint'
+import { workloadRoutes } from './routes/workload'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
 import { orderDeliveredJob, orderRoutes } from './routes/orders'
@@ -74,6 +75,7 @@ app.route('/admin-time', adminTimeRoutes)
 app.route('/auto-schedule', autoScheduleRoutes)
 app.route('/orders', orderRoutes)
 app.route('/transfers', transferRoutes)
+app.route('/workload', workloadRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
