@@ -1,7 +1,7 @@
 # Crew roadmap: from the prototype to the real app
 
 **Owner of this file:** Dustin Laster. **Approver:** Robby Myers.
-**Last updated:** December 15, 2026
+**Last updated:** December 16, 2026
 
 This file answers three questions: **what's done, what's waiting on Robby, and what comes next.** Update it whenever a branch is merged or a decision is made.
 
@@ -49,13 +49,16 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [x] Regional Managers are never texted
 - Migrations 0005 to 0012 are on the live database. The deploy applied them a minute after the merge, so merging no longer needs a manual `db:migrate:remote`.
 
-### On `dustin-1211`
+### Merged to `main` from `dustin-1211` (PR #5) and `dustin-1215` (PR #6), Dec 16, 2026
+Migrations 0013 to 0020 go to the live database with the deploy; the order settings (warehouse addresses, Conway off) and the email secrets still need setting on live.
+
+#### From `dustin-1211`
 - [x] Schedule fits the screen: all six days without sideways scrolling on 1024 px and wider, day headers pinned while scrolling, full width with the side menu shrunk to icons, one-line deadline notices
 - [x] Side menu can be collapsed or expanded on any page, remembered per device (Schedule starts collapsed). New pattern beyond the design system's fixed 17rem sidebar: **needs Robby's OK**
 - [x] Shop layout (Store settings → Shop layout): each shop picks one or two drive-thru windows and hot bars (Left and Right) and which of Middle, Line Buster and Floater it uses; the schedule offers only those positions (`shop-layout.md`). Migration 0013
 - [x] Auto-schedule (`auto-schedule.md`): per-store on/off and Rules on the Schedule page, **Generate this week** (fill the gaps or replace), Draft ready summary with Undo, Auto marker on shifts. Store managers can change their own store's rules. Openers start 30 min before opening and closers stay 30 min after closing (adjustable). Works from availability, time off, preferences, store hours, promos and the shop layout; skill scores, busy days and the labor target wait for Touchpoint sales. Migration 0014. Demo: on at Caraway Road
 
-### On `dustin-1215` (started from `dustin-1211` because PR #5 wasn't merged yet)
+#### From `dustin-1215`
 - [x] Promo acknowledgements: each promo in Promo days shows "Seen by N of M store managers" with who and when; alerts are linked to their promo (migration 0015)
 - [x] Regional overview: loads every store's numbers with a few queries instead of several per store (15 stores in about 50 ms locally); shows each store's unacknowledged updates and average time to acknowledge
 - [x] Store Timesheets show a manager's admin time read-only (approved, or waiting for the regional)
@@ -84,6 +87,11 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 | `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
 | `docs/orders.md` | Warehouse orders and transfers between shops | Orders built on `dustin-1215` (Dustin, Dec 15); transfers next; confirm with Robby |
 
+### On `dustin-1216`
+- [x] Manager dashboard (Dec 16): "Needs your attention" moved to the top, right under the deadline and payroll notices, with attendance to review in it (up to 5 rows per section, See all for the rest); the count tiles are gone; the deadline notice offers **Generate draft** when auto-schedule is on; a **My admin time** card (clocked in or not, this week's hours, last week's approval); "Today" shows today's schedule only (the kiosk's "on the clock" is hidden until Robby decides on the kiosk)
+
+**Touchpoint sales (#7) is Robby's**, on his own branch (Dec 16).
+
 ---
 
 ## Pick up here (Dec 11, 2026)
@@ -92,20 +100,14 @@ Each item's decisions are in its spec and in the decisions log below, marked "co
 - [ ] Each store manager sets their shop layout once (Store settings → Shop layout). Until they do, a shop uses the default: one Window, one Hot Bar, Middle, Line Buster and Floater.
 - [ ] The `dustin-1211` preview uses the same `crew-preview-db`. Reload its demo data **once**, early in the day (one reload is about 42,000 of the 100,000 free daily D1 row writes; the limit resets at midnight UTC, 6 PM Central). See README "Previews" for pointing Wrangler at `crew-preview-db`.
 
-**Next to build on `dustin-1211`:** Touchpoint sales (#7 below: Gross Revenue, All Options, bulk import, workload). **Needs the real Touchpoint export files from Dustin**, given directly and never committed (the repo is public). It unblocks report cards (#8), the regional overview's sales (#10), the shop report's sales trend and report card scores, and auto-schedule (#11).
+**Next to build:** Touchpoint sales **(Robby is building this on his own branch, Dec 16)** (#7 below: Gross Revenue, All Options, bulk import, workload). **Needs the real Touchpoint export files from Dustin**, given directly and never committed (the repo is public). It unblocks report cards (#8), the regional overview's sales (#10), the shop report's sales trend and report card scores, and auto-schedule (#11).
 
 **Small leftovers:**
 - [x] Store Timesheets show a manager's admin time, read-only (decided Dec 15)
 - [x] Promos: acknowledgement stats (Dec 15) and auto-schedule use (Dec 11)
 - [x] Regional overview batched (Dec 15)
 - [ ] Fine-tune the auto-schedule hard rules and weighted preferences (`auto-schedule.md`). Done Dec 15: 3 Saturdays in a row (a store setting) never bends when on; days in a row bends when no one else is free. Also done Dec 15: Saturday and promo days filled first; unfilled rush/midday extras retried at 4 hours; pending time-off penalty −35 → −80. Found next: people with split availability (for example students free 5:30–10a and after 1p) fit no slot, so they get almost no shifts; extras could be fitted inside their blocks.
-- [x] Reviewed the manager dashboard (Dec 15). What it still needs:
-  - [ ] Put "Needs your attention" (missed punches, time off, follow-ups) above the store calendar; today it's at the bottom of a long page
-  - [ ] Attendance to review is a count tile only; add it to "Needs your attention"
-  - [ ] The count tiles repeat the list below them; make each tile jump to its section (or drop them)
-  - [ ] "Next schedule due · Build it" could offer **Generate draft** when auto-schedule is on
-  - [ ] The manager's own admin time (clocked in now, this week's hours, waiting for approval) isn't on the dashboard
-  - [ ] "Today · On the clock" comes from the tablet kiosk, which isn't the store clock (Touchpoint is, imported after the fact). Hide it or relabel it until Robby decides on the kiosk
+- [x] Reviewed the manager dashboard (Dec 15) and made the changes on `dustin-1216` (Dec 16)
 
 **Waiting on Robby (answers, not code):** the open questions in each spec, the admin time defaults (`manager-admin-time.md`), every decision below marked "confirm with Robby", and the Step 3 launch questions.
 
@@ -197,5 +199,6 @@ Once the features are final, make a video that simulates a real week in Crew and
 | Dec 15, 2026 | Auto-schedule tuning: fill Saturdays and promo days first; retry rush/midday extras at 4 hours; requested-but-undecided day off penalty −80 | Dustin | auto-schedule.md |
 | Dec 15, 2026 | Auto-schedule: "no 3 Saturdays in a row" stays a store checkbox, and when on it never bends; "days in a row in one position" bends when no one else can take the shift. The draft stays fully editable by the manager before publishing | Dustin | auto-schedule.md |
 | Dec 15, 2026 | Store Timesheets show a manager's admin time read-only (approved or waiting); approval stays on the Admin time page and payroll adds approved minutes | Dustin | manager-admin-time.md |
+| Dec 16, 2026 | Manager dashboard: Needs your attention first (with attendance), no count tiles, Generate draft on the deadline notice, the manager's own admin time; kiosk "on the clock" hidden. Robby builds Touchpoint sales | Dustin | ROADMAP |
 | Dec 14, 2026 | Before launch, make a walkthrough video on demo data that simulates using Crew, for ownership and store managers | Dustin | ROADMAP Step 3 |
 | Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |

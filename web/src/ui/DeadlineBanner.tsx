@@ -8,8 +8,9 @@ import { useApi } from '../lib/api'
  * Overdue weeks: red. Next due: quiet, or strong (red border) within 48 hours.
  * `currentWeek` hides the "Build it" link when the Schedule page is already on that week.
  * `compact` (Schedule page) puts each notice on one short line to leave room for the grid.
+ * `autoSchedule` (Dashboard) adds a "Generate draft" link (fills the gaps if the week has shifts) when the store has auto-schedule on.
  */
-export function DeadlineBanner({ storeId, currentWeek, compact }: { storeId: number; currentWeek?: string; compact?: boolean }) {
+export function DeadlineBanner({ storeId, currentWeek, compact, autoSchedule }: { storeId: number; currentWeek?: string; compact?: boolean; autoSchedule?: boolean }) {
   const q = useApi<DeadlineStatus & { standard: string }>(`/schedule/deadlines?storeId=${storeId}`, { refetchInterval: 60_000 })
   const d = q.data
   if (!d || (!d.overdue.length && !d.next)) return null
@@ -63,7 +64,14 @@ export function DeadlineBanner({ storeId, currentWeek, compact }: { storeId: num
                 <span>
                   Week of {fmtWeek(w.week)} was due {deadlineText(w)}.
                 </span>
-                {link(w, 'Open week')}
+                <span className="flex shrink-0 items-center gap-3">
+                  {autoSchedule && (
+                    <Link href={`/schedule?week=${w.week}&generate=1`} className="font-medium text-accent hover:underline">
+                      Generate draft
+                    </Link>
+                  )}
+                  {link(w, 'Open week')}
+                </span>
               </div>
             ))}
           </div>
@@ -81,7 +89,14 @@ export function DeadlineBanner({ storeId, currentWeek, compact }: { storeId: num
               Publish by {deadlineText(d.next)} · {timeLeftText(d.next.msLeft)} left.
             </span>
           </span>
-          {link(d.next, 'Build it')}
+          <span className="flex shrink-0 items-center gap-3">
+            {autoSchedule && (
+              <Link href={`/schedule?week=${d.next.week}&generate=1`} className="font-medium text-accent hover:underline">
+                Generate draft
+              </Link>
+            )}
+            {link(d.next, 'Build it')}
+          </span>
         </div>
       )}
     </div>

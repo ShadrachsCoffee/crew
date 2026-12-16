@@ -15,11 +15,13 @@ import {
   storeById,
   usersByIds,
   type AppEnv,
+  type DB,
 } from '../lib/core'
-import { DEFAULT_SETTINGS, ROLES, type Role } from '../../../shared/constants'
+import { DEFAULT_SETTINGS, ROLES, type Role, type Settings } from '../../../shared/constants'
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
 import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
+import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
@@ -164,24 +166,22 @@ dashboardRoutes.get('/', async (c) => {
       .orderBy(asc(schema.followUps.dueDate)),
     db.select().from(schema.raiseRequests).where(eq(schema.raiseRequests.storeId, storeId)).orderBy(desc(schema.raiseRequests.createdAt)).limit(10),
     missedPunches(db, store),
-    db.select({ userId: schema.attendanceFlags.userId, kind: schema.attendanceFlags.kind }).from(schema.attendanceFlags).where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open'))),
+    db
+      .select({ id: schema.attendanceFlags.id, userId: schema.attendanceFlags.userId, kind: schema.attendanceFlags.kind, date: schema.attendanceFlags.date, minutesLate: schema.attendanceFlags.minutesLate })
+      .from(schema.attendanceFlags)
+      .where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open')))
+      .orderBy(desc(schema.attendanceFlags.date)),
   ])
   // Attendance flags waiting for review (a store manager's own are for the regional).
   const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id))
   const names = new Map(people.map((p) => [p.id, displayName(p)]))
   const growth = people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, ...growthSchedule(p, settings, today) }))
-  const todayShifts = await db
-    .select()
-    .from(schema.shifts)
-    .where(and(eq(schema.shifts.storeId, storeId), eq(schema.shifts.date, today)))
-    .orderBy(asc(schema.shifts.startsAt))
-  const recentPunches = await db
-    .select()
-    .from(schema.punches)
-    .where(and(eq(schema.punches.storeId, storeId), isNull(schema.punches.deletedAt), gte(schema.punches.at, Date.now() - 18 * 3_600_000)))
-    .orderBy(asc(schema.punches.at))
-  const lastPunch = new Map<number, (typeof recentPunches)[number]>()
-  for (const p of recentPunches) lastPunch.set(p.userId, p)
+  // "On the clock" came from the tablet kiosk, which isn't the store clock (Touchpoint is, imported later), so it's left out.
+  const [todayShifts, auto, adminTime] = await Promise.all([
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), eq(schema.shifts.date, today))).orderBy(asc(schema.shifts.startsAt)),
+    db.query.autoScheduleSettings.findFirst({ where: eq(schema.autoScheduleSettings.storeId, storeId) }),
+    myAdminTime(db, user.id, store, settings, today),
+  ])
   return c.json({
     store,
     today,
@@ -193,14 +193,32 @@ dashboardRoutes.get('/', async (c) => {
     followUpsOpen: followUps.length,
     attendanceOpen: attendanceOpen.length,
     noShowsOpen: attendanceOpen.filter((a) => a.kind === 'no_show').length,
+    attendance: attendanceOpen.slice(0, 8).map((a) => ({ ...a, name: names.get(a.userId) ?? '?' })),
+    autoSchedule: auto?.enabled ?? false,
+    adminTime,
     raiseRequests: raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
     missed,
-    onTheClock: [...lastPunch.values()]
-      .filter((p) => p.type !== 'clock_out')
-      .map((p) => ({ userId: p.userId, name: names.get(p.userId) ?? '?', state: p.type === 'break_start' ? 'break' : 'in', since: p.at })),
     todayShifts: todayShifts.map((s) => ({ ...shiftOut(s, store.timezone), name: names.get(s.userId) ?? '?' })),
   })
 })
+
+/** The signed-in store manager's own admin time for the dashboard, or null if they don't log it at this store. */
+async function myAdminTime(db: DB, userId: number, store: typeof schema.stores.$inferSelect, settings: Settings, today: string) {
+  const me = (await usersByIds(db, [userId]))[0]
+  if (!me?.active || me.storeId !== store.id || me.role == null || !settings.adminTime.roles.includes(me.role)) return null
+  const thisWeek = mondayOf(today)
+  const [now, last, open] = await Promise.all([
+    adminWeek(db, me, store, thisWeek, settings),
+    adminWeek(db, me, store, addDays(thisWeek, -7), settings),
+    db.query.adminTime.findFirst({ where: and(eq(schema.adminTime.userId, me.id), isNull(schema.adminTime.outAt), isNull(schema.adminTime.deletedAt)), orderBy: desc(schema.adminTime.inAt) }),
+  ])
+  return {
+    clockedIn: open && open.date === today ? { since: open.inAt, note: open.note } : null,
+    forgotten: open && open.date !== today ? { date: open.date, inAt: open.inAt } : null,
+    weekMinutes: now.totals.adminMinutes,
+    lastWeek: { week: last.week, minutes: last.totals.adminMinutes, status: last.status },
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Regional overview (Phase 4 adds sales data; for now: open items per store)

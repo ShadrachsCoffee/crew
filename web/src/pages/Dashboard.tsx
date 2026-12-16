@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { DeadlineBanner } from '../ui/DeadlineBanner'
 import { deadlineText } from '../../../shared/deadlines'
 import { useLocation } from 'wouter'
 import { POSITION_LABEL, ROLE_LABEL } from '../../../shared/constants'
-import { fmtDate, fmtDateLong, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
+import { addDays, fmtDate, fmtDateLong, fmtDuration, fmtMinutesOfDay, fmtTimeIn, fmtWeek } from '../../../shared/dates'
+import { WEEK_STATUS_LABEL, type WeekStatus as AdminWeekStatus } from '../../../shared/adminTime'
 import { useApp } from '../App'
 import { api, useAction, useApi, type FollowUp, type MissedPunch, type RaiseRequest, type Shift, type Store, type TimeOffRequest } from '../lib/api'
-import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, Stat, toast } from '../ui/kit'
+import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, toast } from '../ui/kit'
 import { PayPeriodBanner } from './Payroll'
 import { AvailabilityRequestsPanel } from './Availability'
 import { StoreCalendarPanel } from './Calendar'
@@ -22,9 +23,21 @@ interface Dash {
   missed: MissedPunch[]
   attendanceOpen: number
   noShowsOpen: number
-  onTheClock: { userId: number; name: string; state: 'in' | 'break'; since: number }[]
+  attendance: { id: number; userId: number; name: string; kind: 'late' | 'no_show'; date: string; minutesLate: number }[]
+  autoSchedule: boolean
+  adminTime: MyAdminTime | null
   todayShifts: (Shift & { name: string })[]
 }
+
+interface MyAdminTime {
+  clockedIn: { since: number; note: string } | null
+  forgotten: { date: string; inAt: number } | null
+  weekMinutes: number
+  lastWeek: { week: string; minutes: number; status: AdminWeekStatus }
+}
+
+/** Rows per section in Needs your attention; the rest are on the section's own page. */
+const SHOW = 5
 
 interface WeekStatus {
   week: string
@@ -45,24 +58,90 @@ export function DashboardPage() {
   if (!store) return <Empty title="No store assigned">Ask an admin to assign you to a store.</Empty>
   if (q.isLoading || !q.data) return <Loading />
   const d = q.data
-  const followDue = d.followUps.filter((f) => f.due)
+  const nothing = d.missed.length + d.attendance.length + d.timeOff.length + d.reviewsDue.length + d.followUps.length === 0
 
   return (
     <div className="animate-fade-in">
       <PageHeader title={store.name} subtitle={fmtDateLong(d.today)} actions={<Button variant="primary" icon="calendar" onClick={() => navigate('/schedule')}>Open schedule</Button>} />
 
-      <DeadlineBanner storeId={store.id} />
+      <DeadlineBanner storeId={store.id} autoSchedule={d.autoSchedule} />
       <PayPeriodBanner storeId={store.id} />
-      <StoreCalendarPanel storeId={store.id} />
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
-        <Stat label="Time off requests" value={d.timeOff.length} attention={d.timeOff.length > 0} onClick={() => navigate('/time-off')} />
-        <Stat label="Missed punches" value={d.missed.length} attention={d.missed.length > 0} onClick={() => navigate('/timesheets')} />
-        <Stat label="Attendance to review" value={d.attendanceOpen} sub={d.noShowsOpen ? `${d.noShowsOpen} no clock-in${d.noShowsOpen === 1 ? '' : 's'}` : 'Late clock-ins'} attention={d.attendanceOpen > 0} onClick={() => navigate('/attendance')} />
-        <Stat label="Reviews due" value={d.reviewsDue.length} sub="Within 14 days" />
-        <Stat label="Raise checks due" value={d.followUps.filter((f) => f.kind === 'raise_check').length} sub="Within 7 days" />
-        <Stat label="Follow-ups due" value={followDue.length} />
-      </div>
+      {d.adminTime && <AdminTimeCard a={d.adminTime} tz={store.timezone} onOpen={() => navigate('/admin-time')} />}
 
+      <Panel title="Needs your attention" className="mb-5">
+        <div className="flex flex-col gap-4">
+          {d.missed.length > 0 && (
+            <Section label="Missed punches" count={d.missed.length} onAll={() => navigate('/timesheets')}>
+              {d.missed.slice(0, SHOW).map((m, i) => (
+                <Row key={i} attention title={m.name} meta={`${fmtDate(m.date, true)} · ${m.problem}`} actions={<Button size="sm" onClick={() => navigate(`/timesheets?week=${m.date}`)}>Fix</Button>} />
+              ))}
+            </Section>
+          )}
+          {d.attendance.length > 0 && (
+            <Section label="Attendance to review" count={d.attendanceOpen} onAll={() => navigate('/attendance')}>
+              {d.attendance.slice(0, SHOW).map((a) => (
+                <Row
+                  key={a.id}
+                  attention={a.kind === 'no_show'}
+                  title={a.name}
+                  meta={`${fmtDate(a.date, true)} · ${a.kind === 'no_show' ? 'No clock-in' : `${a.minutesLate} min late`}`}
+                  actions={<Button size="sm" onClick={() => navigate('/attendance')}>Review</Button>}
+                />
+              ))}
+            </Section>
+          )}
+          {d.timeOff.length > 0 && (
+            <Section label="Time off requests" count={d.timeOff.length} onAll={() => navigate('/time-off')}>
+              {d.timeOff.slice(0, SHOW).map((t) => (
+                <Row key={t.id} title={t.name} meta={`${fmtDate(t.startDate, true)}${t.endDate !== t.startDate ? ` – ${fmtDate(t.endDate, true)}` : ''} · ${t.type}`} actions={<Button size="sm" onClick={() => navigate('/time-off')}>Review</Button>} />
+              ))}
+            </Section>
+          )}
+          {d.followUps.length > 0 && (
+            <Section label="Follow-ups and raise checks" count={d.followUps.length} sub="Due within 7 days" more={d.followUps.length - SHOW} onMore={() => navigate('/team')}>
+              {d.followUps.slice(0, SHOW).map((f) => (
+                <Row
+                  key={f.id}
+                  title={
+                    <span className="flex flex-wrap items-center gap-2">
+                      {f.name} <KindPill kind={f.kind} />
+                    </span>
+                  }
+                  meta={<span className={cx(f.dueDate < d.today && 'text-accent')}>{`Due ${fmtDate(f.dueDate)} · ${f.note}`}</span>}
+                  actions={<Button size="sm" onClick={() => setOpenFollowUp(f.id)}>Open</Button>}
+                />
+              ))}
+            </Section>
+          )}
+          {d.reviewsDue.length > 0 && (
+            <Section label="Reviews" count={d.reviewsDue.length} sub="Due within 14 days" more={d.reviewsDue.length - SHOW} onMore={() => navigate('/team')}>
+              {d.reviewsDue.slice(0, SHOW).map((r) => (
+                <Row
+                  key={`rv${r.id}`}
+                  title={r.name}
+                  meta={`Review ${r.reviewDue === 'overdue' ? 'overdue since' : 'due'} ${fmtDate(r.nextReview)} · ${r.role ? ROLE_LABEL[r.role as keyof typeof ROLE_LABEL] : ''}`}
+                  actions={<Button size="sm" loading={review.isPending && review.variables === r.id} onClick={() => review.mutate(r.id, { onSuccess: () => toast(`Review marked done for ${r.name}.`) })}>Mark done</Button>}
+                />
+              ))}
+            </Section>
+          )}
+          {d.raiseRequests.length > 0 && (
+            <Section label="Raise & promotion requests">
+              {d.raiseRequests.slice(0, 5).map((r) => (
+                <Row
+                  key={r.id}
+                  title={r.name}
+                  meta={r.decisionNote ? `Note: ${r.decisionNote}` : r.note}
+                  actions={<Pill status={r.status === 'approved' ? 'success' : r.status === 'denied' ? 'inert' : r.status === 'awaiting_admin' ? 'info' : 'pending'}>{r.status === 'awaiting_admin' ? 'With admin' : r.status[0].toUpperCase() + r.status.slice(1)}</Pill>}
+                />
+              ))}
+            </Section>
+          )}
+          {nothing && <Empty title="All caught up" />}
+        </div>
+      </Panel>
+
+      <StoreCalendarPanel storeId={store.id} />
       <AvailabilityRequestsPanel storeId={store.id} />
       <Panel title="Schedule built ahead" className="mb-5" actions={<span className="text-[12px] text-muted">13 weeks</span>}>
         <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 lg:grid-cols-13">
@@ -86,97 +165,77 @@ export function DashboardPage() {
         </div>
       </Panel>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="Today" actions={<span className="text-[12px] text-muted">{d.onTheClock.length} on the clock</span>}>
-          {d.todayShifts.length === 0 ? (
-            <Empty title="Nobody scheduled today" icon="calendar" />
-          ) : (
-            <div className="flex flex-col gap-2">
-              {d.todayShifts.map((s) => {
-                const clock = d.onTheClock.find((c) => c.userId === s.userId)
-                return (
-                  <Row
-                    key={s.id}
-                    title={s.name}
-                    meta={`${fmtMinutesOfDay(s.startMin)} – ${fmtMinutesOfDay(s.endMin)} · ${s.segments.map((x) => POSITION_LABEL[x.position]).join(' → ')}`}
-                    actions={clock ? <Pill status={clock.state === 'break' ? 'pending' : 'success'}>{clock.state === 'break' ? 'On break' : 'On the clock'}</Pill> : null}
-                  >
-                    <div className="mt-1.5 max-w-48">
-                      <SegmentBar segments={s.segments} />
-                    </div>
-                  </Row>
-                )
-              })}
-            </div>
-          )}
-        </Panel>
-
-        <Panel title="Needs your attention">
-          <div className="flex flex-col gap-4">
-            {d.missed.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <Eyebrow>Missed punches</Eyebrow>
-                {d.missed.map((m, i) => (
-                  <Row key={i} attention title={m.name} meta={`${fmtDate(m.date, true)} · ${m.problem}`} actions={<Button size="sm" onClick={() => navigate(`/timesheets?week=${m.date}`)}>Fix</Button>} />
-                ))}
-              </div>
-            )}
-            {d.timeOff.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <Eyebrow>Time off requests</Eyebrow>
-                {d.timeOff.map((t) => (
-                  <Row key={t.id} title={t.name} meta={`${fmtDate(t.startDate, true)}${t.endDate !== t.startDate ? ` – ${fmtDate(t.endDate, true)}` : ''} · ${t.type}`} actions={<Button size="sm" onClick={() => navigate('/time-off')}>Review</Button>} />
-                ))}
-              </div>
-            )}
-            {d.reviewsDue.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <Eyebrow>Reviews</Eyebrow>
-                {d.reviewsDue.map((r) => (
-                  <Row
-                    key={`rv${r.id}`}
-                    title={r.name}
-                    meta={`Review ${r.reviewDue === 'overdue' ? 'overdue since' : 'due'} ${fmtDate(r.nextReview)} · ${r.role ? ROLE_LABEL[r.role as keyof typeof ROLE_LABEL] : ''}`}
-                    actions={<Button size="sm" loading={review.isPending && review.variables === r.id} onClick={() => review.mutate(r.id, { onSuccess: () => toast(`Review marked done for ${r.name}.`) })}>Mark done</Button>}
-                  />
-                ))}
-              </div>
-            )}
-            {d.followUps.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <Eyebrow>Follow-ups</Eyebrow>
-                {d.followUps.map((f) => (
-                  <Row
-                    key={f.id}
-                    title={
-                      <span className="flex flex-wrap items-center gap-2">
-                        {f.name} <KindPill kind={f.kind} />
-                      </span>
-                    }
-                    meta={<span className={cx(f.dueDate < d.today && 'text-accent')}>{`Due ${fmtDate(f.dueDate)} · ${f.note}`}</span>}
-                    actions={<Button size="sm" onClick={() => setOpenFollowUp(f.id)}>Open</Button>}
-                  />
-                ))}
-              </div>
-            )}
-            {d.raiseRequests.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <Eyebrow>Raise & promotion requests</Eyebrow>
-                {d.raiseRequests.slice(0, 5).map((r) => (
-                  <Row
-                    key={r.id}
-                    title={r.name}
-                    meta={r.decisionNote ? `Note: ${r.decisionNote}` : r.note}
-                    actions={<Pill status={r.status === 'approved' ? 'success' : r.status === 'denied' ? 'inert' : r.status === 'awaiting_admin' ? 'info' : 'pending'}>{r.status === 'awaiting_admin' ? 'With admin' : r.status[0].toUpperCase() + r.status.slice(1)}</Pill>}
-                  />
-                ))}
-              </div>
-            )}
-            {d.missed.length + d.timeOff.length + d.reviewsDue.length + d.followUps.length === 0 && <Empty title="All caught up" />}
+      <Panel title="Today's schedule" actions={<span className="text-[12px] text-muted">{d.todayShifts.length} shift{d.todayShifts.length === 1 ? '' : 's'}</span>}>
+        {d.todayShifts.length === 0 ? (
+          <Empty title="Nobody scheduled today" icon="calendar" />
+        ) : (
+          <div className="grid gap-2 lg:grid-cols-2">
+            {d.todayShifts.map((s) => (
+              <Row key={s.id} title={s.name} meta={`${fmtMinutesOfDay(s.startMin)} – ${fmtMinutesOfDay(s.endMin)} · ${s.segments.map((x) => POSITION_LABEL[x.position]).join(' → ')}`}>
+                <div className="mt-1.5 max-w-48">
+                  <SegmentBar segments={s.segments} />
+                </div>
+              </Row>
+            ))}
           </div>
-        </Panel>
-      </div>
+        )}
+      </Panel>
       {openFollowUp != null && <FollowUpModal id={openFollowUp} onClose={() => setOpenFollowUp(null)} />}
     </div>
+  )
+}
+
+function Section({ label, count, sub, onAll, more = 0, onMore, children }: { label: string; count?: number; sub?: string; onAll?: () => void; more?: number; onMore?: () => void; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <Eyebrow>
+          {label}
+          {count != null && <span className="ml-1.5 tabular-nums text-muted">{count}</span>}
+          {sub && <span className="ml-1.5 normal-case tracking-normal">· {sub}</span>}
+        </Eyebrow>
+        {onAll && (
+          <button type="button" onClick={onAll} className="cursor-pointer text-[12px] font-medium text-accent hover:underline">
+            See all
+          </button>
+        )}
+      </div>
+      {children}
+      {more > 0 && onMore && (
+        <button type="button" onClick={onMore} className="cursor-pointer self-start text-[12px] font-medium text-accent hover:underline">
+          {more} more on Team
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The store manager's own admin time (docs/manager-admin-time.md): clocked in or not, this week, last week's approval. */
+function AdminTimeCard({ a, tz, onOpen }: { a: MyAdminTime; tz: string; onOpen: () => void }) {
+  const last = a.lastWeek
+  const lastText = last.status === 'none' ? null : `Last week (${fmtDate(last.week)} – ${fmtDate(addDays(last.week, 6))}): ${fmtDuration(last.minutes)} · ${WEEK_STATUS_LABEL[last.status]}`
+  return (
+    <Panel className="mb-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <Eyebrow>My admin time</Eyebrow>
+          <div className="mt-1 text-[15px] font-medium">
+            {a.forgotten ? (
+              <span className="text-accent">Still clocked in from {fmtDate(a.forgotten.date, true)} at {fmtTimeIn(a.forgotten.inAt, tz)}</span>
+            ) : a.clockedIn ? (
+              `Clocked in since ${fmtTimeIn(a.clockedIn.since, tz)}`
+            ) : (
+              'Not clocked in'
+            )}
+            <span className="font-normal text-muted"> · {fmtDuration(a.weekMinutes)} this week</span>
+          </div>
+          {a.clockedIn?.note && <div className="text-[13px] text-muted">{a.clockedIn.note}</div>}
+          {lastText && <div className={cx('text-[13px]', last.status === 'approved' && 'text-muted')}>{lastText}</div>}
+        </div>
+        <Button size="sm" icon="clock" onClick={onOpen}>
+          {a.forgotten ? 'Set finish time' : a.clockedIn ? 'Clock out' : 'Clock in'}
+        </Button>
+      </div>
+    </Panel>
   )
 }

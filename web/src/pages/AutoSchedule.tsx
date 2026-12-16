@@ -28,6 +28,15 @@ export function AutoScheduleBar({ data, week }: { data: SchedulePayload; week: s
   const [hidden, setHidden] = useState<number | null>(null)
   const toggle = useAction((enabled: boolean) => api('/auto-schedule/settings', { method: 'PUT', body: { storeId, enabled } }))
   const a = q.data
+  // The dashboard's "Generate draft" link opens here with ?generate=1.
+  useEffect(() => {
+    if (!a?.enabled || !data.editable) return
+    const u = new URL(window.location.href)
+    if (u.searchParams.get('generate') !== '1') return
+    u.searchParams.delete('generate')
+    window.history.replaceState(null, '', u)
+    setGenOpen(true)
+  }, [a?.enabled, data.editable])
   if (!a) return null
   const run = a.lastRun && !a.lastRun.undone && hidden !== a.lastRun.id ? a.lastRun : null
 
