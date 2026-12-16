@@ -143,13 +143,14 @@ function requireStatus(r: Req, ...s: SwapStatus[]) {
   if (!s.includes(r.status as SwapStatus)) fail(422, r.status === 'expired' ? 'That shift has started.' : r.status === 'cancelled' ? 'That request was cancelled.' : 'That request has already moved on.')
 }
 
-function out(ctx: WeekCtx, r: Req, viewer: number) {
+/** `showNote`: the reason is for the store manager (and the person who wrote it) only, never teammates. */
+function out(ctx: WeekCtx, r: Req, viewer: number, showNote: boolean) {
   const c = checkRequest(ctx, r)
   return {
     id: r.id,
     kind: r.kind,
     status: r.status,
-    note: r.note,
+    note: showNote ? r.note : null,
     decisionNote: r.decisionNote,
     fromUserId: r.fromUserId,
     fromName: ctx.names.get(r.fromUserId) ?? '',
@@ -183,7 +184,7 @@ swapRoutes.get('/mine', async (c) => {
   const rows = weekShiftIds.length
     ? await tidy(db, await db.select().from(schema.shiftRequests).where(and(eq(schema.shiftRequests.storeId, store.id), inArray(schema.shiftRequests.shiftId, weekShiftIds))))
     : []
-  const requests = rows.filter((r) => r.fromUserId === user.id || r.toUserId === user.id).map((r) => out(ctx, r, user.id))
+  const requests = rows.filter((r) => r.fromUserId === user.id || r.toUserId === user.id).map((r) => out(ctx, r, user.id, r.fromUserId === user.id))
   // Shifts given away that I could take (only those I can work; the shift's still theirs until approved).
   const pickups = rows
     .filter((r) => r.kind === 'give' && r.status === 'offered' && r.fromUserId !== user.id)
@@ -191,7 +192,7 @@ swapRoutes.get('/mine', async (c) => {
       const shift = ctx.shifts.find((s) => s.id === r.shiftId)
       if (!shift || !days.includes(shift.date)) return []
       const ck = check(ctx, shift, user.id)
-      return ck.blocked.length ? [] : [{ id: r.id, fromName: ctx.names.get(r.fromUserId) ?? '', note: r.note, shift, warnings: ck.warnings }]
+      return ck.blocked.length ? [] : [{ id: r.id, fromName: ctx.names.get(r.fromUserId) ?? '', shift, warnings: ck.warnings.map(forMe) }]
     })
   return c.json({ requests, pickups })
 })
@@ -218,6 +219,14 @@ swapRoutes.get('/trade-options', async (c) => {
   return c.json({ options })
 })
 
+/** Warnings are written for the manager ("their availability"); reword them for the person picking up. */
+const forMe = (w: string) =>
+  w
+    .replace('Outside their availability', 'Outside your availability')
+    .replace('Marked that day unavailable', 'You marked that day unavailable')
+    .replace('Asked for that day off', 'You asked for that day off')
+    .replace('Would rather not work', "You'd rather not work")
+
 const firstName = (ctx: WeekCtx, id: number) => (ctx.names.get(id) ?? '').split(' ')[0]
 
 async function openShiftIds(db: DB, storeId: number): Promise<Set<number>> {
@@ -241,7 +250,9 @@ swapRoutes.post('/', async (c) => {
   const b = await body<{ kind: 'give' | 'trade'; shiftId: number; targetShiftId?: number; note?: string }>(c)
   const kind = b.kind === 'give' || b.kind === 'trade' ? b.kind : fail(422, 'Pick Give away or Trade.')
   const shift = await ownShift(db, user, intParam(String(b.shiftId), 'shift'))
-  const note = String(b.note ?? '').trim().slice(0, 300) || null
+  // Why they want to swap: required, seen only by the store manager (decided by Dustin, Dec 16, 2026).
+  const note = String(b.note ?? '').trim().slice(0, 300)
+  if (!note) fail(422, 'Say why you want to swap it. Only your manager sees this.')
   const busy = await openShiftIds(db, shift.storeId)
   if (busy.has(shift.id)) fail(422, 'This shift is already in a request.')
   let target: ShiftRow | undefined
@@ -372,7 +383,7 @@ swapRoutes.get('/', async (c) => {
   const items = []
   for (const [week, rs] of byWeek) {
     const ctx = await weekCtx(db, storeId, week)
-    items.push(...rs.map((r) => out(ctx, r, user.id)))
+    items.push(...rs.map((r) => out(ctx, r, user.id, true)))
   }
   items.sort((a, b) => (a.shift?.startsAt ?? 0) - (b.shift?.startsAt ?? 0))
   return c.json({ requests: items })

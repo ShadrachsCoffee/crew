@@ -7,7 +7,10 @@ change. **No open shifts**: a manager can't post a shift for anyone to claim (de
 
 ## 1. Two kinds
 
-**Give away.** On My schedule, a crew member taps **Give away** on one of their shifts (optional note).
+**Give away.** On My schedule (Just me or Everyone), a crew member taps **Give away** on one of their shifts and says why.
+
+**Why they want to swap** is required for both kinds and is seen only by the store manager (and regionals and admins
+who approve), never by teammates (decided by Dustin, Dec 16, 2026).
 - It shows under **Shifts you can pick up** on My schedule for teammates at that store who can work it (section 3).
 - The first teammate to tap **Pick up** claims it; it then waits for the store manager.
 - Until the manager approves, the shift stays with the person giving it away. They can cancel any time before then,

@@ -125,6 +125,11 @@ export function MySchedulePage() {
                             <SegmentBar segments={s.segments} className="h-1.5" />
                             <span className="text-[12px] text-muted">{segmentText(s)}</span>
                           </div>
+                          {s.mine && (
+                            <div className="col-span-2 sm:col-span-3">
+                              <ShiftSwapControls shift={s} requests={swaps.data?.requests ?? []} published={d.published} />
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>

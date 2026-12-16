@@ -38,7 +38,6 @@ export interface SwapReq {
 interface Pickup {
   id: number
   fromName: string
-  note: string | null
   shift: SwapShift
   warnings: string[]
 }
@@ -72,7 +71,6 @@ export function MySwapPanels({ data }: { data: MySwaps }) {
             <br />
             instead of <b>{r.target && shiftLine(r.target)}</b>
           </div>
-          {r.note && <div className="text-muted">"{r.note}"</div>}
           <div className="mt-1 flex gap-2">
             <Button size="sm" variant="primary" loading={accept.isPending} onClick={() => accept.mutate(r.id, { onSuccess: () => toast('Accepted. Your manager will decide.') })}>
               Accept
@@ -104,7 +102,7 @@ export function MySwapPanels({ data }: { data: MySwaps }) {
               <div>
                 <div className="font-medium tabular-nums">{shiftLine(p.shift)}</div>
                 <div className="text-[12.5px] text-muted">
-                  {first(p.fromName)} is giving it away{p.note ? ` · "${p.note}"` : ''}
+                  {first(p.fromName)} is giving it away
                 </div>
                 {p.warnings.map((w) => (
                   <div key={w} className="text-[12px]" style={{ color: 'var(--status-warning)' }}>
@@ -195,7 +193,7 @@ function GiveModal({ shift, onClose }: { shift: SwapShift; onClose: () => void }
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={give.isPending} onClick={() => give.mutate(undefined, { onSuccess: () => (onClose(), toast("It's up for grabs. You'll get a text when your manager decides.")) })}>
+          <Button variant="primary" disabled={!note.trim()} loading={give.isPending} onClick={() => give.mutate(undefined, { onSuccess: () => (onClose(), toast("It's up for grabs. You'll get a text when your manager decides.")) })}>
             Give away
           </Button>
         </>
@@ -204,8 +202,8 @@ function GiveModal({ shift, onClose }: { shift: SwapShift; onClose: () => void }
       <div className="flex flex-col gap-3 text-[13.5px]">
         <div className="font-medium tabular-nums">{shiftLine(shift)}</div>
         <div className="text-muted">Teammates who can work it will see it and can pick it up. Your manager approves. Until then it's still your shift.</div>
-        <Field label="Note (optional)">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Family thing" />
+        <Field label="Why are you giving it away?" hint="Only your manager sees this.">
+          <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
         </Field>
         {give.error && <ErrorNote error={give.error} />}
       </div>
@@ -238,7 +236,7 @@ function TradeModal({ shift, onClose }: { shift: SwapShift; onClose: () => void 
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={pick == null} loading={ask.isPending} onClick={() => ask.mutate(undefined, { onSuccess: () => (onClose(), toast('Trade asked. Your teammate accepts, then your manager decides.')) })}>
+          <Button variant="primary" disabled={pick == null || !note.trim()} loading={ask.isPending} onClick={() => ask.mutate(undefined, { onSuccess: () => (onClose(), toast('Trade asked. Your teammate accepts, then your manager decides.')) })}>
             Ask to trade
           </Button>
         </>
@@ -284,7 +282,7 @@ function TradeModal({ shift, onClose }: { shift: SwapShift; onClose: () => void 
             {showAll ? 'Only shifts that work' : `Show all ${options.length} (and why the others can't)`}
           </button>
         )}
-        <Field label="Note (optional)">
+        <Field label="Why do you want to trade?" hint="Only your manager sees this.">
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} />
         </Field>
         {ask.error && <ErrorNote error={ask.error} />}
@@ -323,7 +321,11 @@ export function SwapApprovals({ storeId, compact }: { storeId: number; compact?:
                   </div>
                 </>
               )}
-              {r.note && <div className="text-muted">"{r.note}"</div>}
+              {r.note && (
+                <div>
+                  <span className="text-muted">Why:</span> {r.note}
+                </div>
+              )}
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => setDenying(r)}>
