@@ -77,7 +77,7 @@ Used by the auto-scheduler (`docs/auto-schedule.md`) and the report card / heat 
 
 - **Capacity:** one person keeps up with **45 minutes of drink work per hour** (default).
 - **Workload by weekday and hour:** hourly sales (last 4 weeks of Gross Revenue) ÷ sales per drink (from All Options over the same dates) = drinks per hour. Drinks × mix × seconds = minutes of work at Hot Bar and at Middle. Hour-specific All Options pulls are used for the hours they cover.
-- **Heat maps:** people needed per hour at Hot Bar and at Middle (minutes ÷ capacity, rounded to half a person), plus a list of the busiest station-hours.
+- **Heat maps:** people needed per hour at Hot Bar and at Middle (minutes ÷ capacity, rounded to a whole person: under half is 0, half or more is 1), plus a list of the busiest station-hours.
 - **Measured pace:** with a few weeks of timecards and sales for the same dates (at least 40 hours with crew on the clock), Crew measures the store's real capacity from its fastest busy hours (top 15% by drinks, then the top quarter by drinks per person). That gives minutes of drink work per person besides Window, kept between 20 and 60 minutes. The manager can click "Use N minutes for #101".
 
 ## 4. Permissions and data

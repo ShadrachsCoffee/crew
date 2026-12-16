@@ -24,7 +24,7 @@ interface Data {
 
 const hr = (h: number) => fmtMinutesOfDay(h * 60, true)
 const range = (a: string, b: string) => (a === b ? fmtDate(a, true) : `${fmtDate(a)} – ${fmtDate(b)}`)
-const people = (n: number) => (n === 0 ? '0' : Number.isInteger(n) ? String(n) : n < 1 ? '½' : `${Math.floor(n)}½`)
+const people = (n: number) => String(Math.round(n))
 
 export function WorkloadPage() {
   const { store, isOverseer } = useApp()
@@ -62,13 +62,13 @@ export function WorkloadPage() {
                         {WEEKDAYS[b.weekday]} {hr(b.hour)} · <b>{b.station}</b>
                       </span>
                       <span className="tabular-nums text-muted">
-                        {Math.round(b.minutes)} min of work · {people(b.people)} {b.people <= 1 ? 'person' : 'people'}
+                        {Math.round(b.minutes)} min of work · {people(b.people)} {b.people === 1 ? 'person' : 'people'}
                       </span>
                     </li>
                   ))}
                 </ul>
                 <p className="mt-3 text-[12.5px] text-muted">
-                  Average of {range(d.workload.from, d.workload.to)} Gross Revenue, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (All Options over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded to half a person. Window isn't counted.
+                  Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded to a whole person (under half is 0). Window isn't counted.
                   {d.workload.hourWindowPulls > 0 ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
                 </p>
               </Panel>
@@ -86,7 +86,7 @@ export function WorkloadPage() {
                   {d.pace.days} days with timecards and sales, {range(d.pace.from, d.pace.to)}.
                 </p>
                 <p>
-                  At the fastest busy hours ({d.pace.hoursUsed} hours with {d.pace.busyDrinks}+ drinks), the crew made about <b>{Math.round(d.pace.avgDrinks)} drinks an hour with {Math.round(d.pace.avgCrew * 10) / 10} people</b> on the clock. That's about <b>{d.pace.capacity} minutes of drink work an hour</b> for each person besides Window
+                  At the fastest busy hours ({d.pace.hoursUsed} hours with {d.pace.busyDrinks}+ drinks), the crew made about <b>{Math.round(d.pace.avgDrinks)} drinks an hour with {Math.round(d.pace.avgCrew)} people</b> on the clock. That's about <b>{d.pace.capacity} minutes of drink work an hour</b> for each person besides Window
                   {d.pace.capacity === d.capacity ? ', which is what the grid uses now.' : ` (the grid uses ${d.capacity}).`}
                 </p>
                 {d.pace.capacity !== d.capacity && (

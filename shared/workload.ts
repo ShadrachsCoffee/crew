@@ -139,7 +139,8 @@ const median = (a: number[]) => {
   const s = [...a].sort((x, y) => x - y)
   return s.length ? s[s.length >> 1] : null
 }
-export const halfPerson = (x: number) => Math.round(x * 2) / 2
+/** People are whole: under half a person is 0, half or more rounds up (Robby, Dec 16, 2026). */
+export const wholePerson = (x: number) => Math.round(x)
 
 export interface WorkloadCell {
   weekday: number // 0 = Monday … 5 = Saturday
@@ -147,7 +148,7 @@ export interface WorkloadCell {
   drinks: number
   hotBarMinutes: number
   middleMinutes: number
-  hotBarPeople: number // minutes ÷ capacity, rounded to half a person
+  hotBarPeople: number // minutes ÷ capacity, rounded to a whole person (under half is 0)
   middlePeople: number
 }
 
@@ -196,7 +197,7 @@ export function workload(sales: SalesHour[], pulls: MixPull[], t: StationTiming,
     const n = daysByWeekday.get(weekday)!.size
     const hb = a.hb / n
     const mid = a.mid / n
-    return { weekday, hour, drinks: a.dr / n, hotBarMinutes: hb, middleMinutes: mid, hotBarPeople: halfPerson(hb / capacity), middlePeople: halfPerson(mid / capacity) }
+    return { weekday, hour, drinks: a.dr / n, hotBarMinutes: hb, middleMinutes: mid, hotBarPeople: wholePerson(hb / capacity), middlePeople: wholePerson(mid / capacity) }
   })
   cells.sort((a, b) => a.weekday - b.weekday || a.hour - b.hour)
   const busiest = cells
