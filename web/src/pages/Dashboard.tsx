@@ -52,7 +52,7 @@ interface WeekStatus {
 }
 
 export function DashboardPage() {
-  const { store } = useApp()
+  const { store, me, covering } = useApp()
   const [, navigate] = useLocation()
   const q = useApi<Dash>(store ? `/dashboard?storeId=${store.id}` : null, { refetchInterval: 60_000 })
   const weeks = useApi<WeekStatus[]>(store ? `/schedule/weeks?storeId=${store.id}` : null)
@@ -68,8 +68,14 @@ export function DashboardPage() {
     <div className="animate-fade-in">
       <PageHeader title={store.name} subtitle={fmtDateLong(d.today)} actions={<Button variant="primary" icon="calendar" onClick={() => navigate('/schedule')}>Open schedule</Button>} />
 
+      {covering && me.covering && (
+        <div className="mb-4 rounded-xl border border-line bg-surface px-4 py-3 text-[13.5px]">
+          <b className="font-medium">You're covering for the store manager until {fmtDateLong(me.covering.toDate)}.</b>{' '}
+          <span className="text-muted">Approvals, the schedule, attendance and timesheets. Anything about you or the store manager waits for them.</span>
+        </div>
+      )}
       <DeadlineBanner storeId={store.id} autoSchedule={d.autoSchedule} />
-      <PayPeriodBanner storeId={store.id} />
+      {!covering && <PayPeriodBanner storeId={store.id} />}
       {d.adminTime && <AdminTimeCard a={d.adminTime} tz={store.timezone} onOpen={() => navigate('/admin-time')} />}
 
       <Panel title="Needs your attention" className="mb-5">
@@ -151,7 +157,7 @@ export function DashboardPage() {
       </Panel>
 
       {d.suggestions.shown.length > 0 && <SuggestionsPanel storeId={store.id} data={d.suggestions} />}
-      <StoreCalendarPanel storeId={store.id} />
+      {!covering && <StoreCalendarPanel storeId={store.id} />}
       <AvailabilityRequestsPanel storeId={store.id} />
       <Panel title="Schedule built ahead" className="mb-5" actions={<span className="text-[12px] text-muted">13 weeks</span>}>
         <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7 lg:grid-cols-13">

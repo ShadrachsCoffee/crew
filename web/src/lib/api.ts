@@ -73,6 +73,7 @@ export interface Me {
   transferIssues: number
   transfersToPrice: number // Admins: transfers to price
   orderStoreIds: number[] // stores this person can order for (docs/orders.md)
+  covering: { store: Store; toDate: string } | null // an Assistant Manager covering for the store manager today (docs/covering.md)
   authMode: 'demo' | 'twilio'
 }
 

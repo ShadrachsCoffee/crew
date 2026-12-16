@@ -1,3 +1,4 @@
+import { useApp } from '../App'
 import { useEffect, useState, type ReactNode } from 'react'
 import { POSITION_LABEL, type Position } from '../../../shared/constants'
 import { fmtDate, fmtDuration, fmtMinutesOfDay, fmtMoney } from '../../../shared/dates'
@@ -24,6 +25,8 @@ interface AutoState {
 export function AutoScheduleBar({ data, week, onFill }: { data: SchedulePayload; week: string; onFill: (u: Unfilled) => void }) {
   const storeId = data.store.id
   const q = useApi<AutoState>(`/auto-schedule?storeId=${storeId}&week=${week}`)
+  // A covering Assistant Manager runs auto-schedule but leaves its rules to the store manager (docs/covering.md).
+  const { covering } = useApp()
   const [rulesOpen, setRulesOpen] = useState(false)
   const [genOpen, setGenOpen] = useState(false)
   const [hidden, setHidden] = useState<number | null>(null)
@@ -54,9 +57,11 @@ export function AutoScheduleBar({ data, week, onFill }: { data: SchedulePayload;
               {a.summaryText}
             </span>
             <div className="flex items-center gap-2">
-              <Button size="sm" icon="settings" onClick={() => setRulesOpen(true)}>
-                Rules
-              </Button>
+              {!covering && (
+                <Button size="sm" icon="settings" onClick={() => setRulesOpen(true)}>
+                  Rules
+                </Button>
+              )}
               <Button size="sm" variant="primary" icon="wand" disabled={!data.editable} onClick={() => setGenOpen(true)}>
                 Generate this week
               </Button>
@@ -64,14 +69,18 @@ export function AutoScheduleBar({ data, week, onFill }: { data: SchedulePayload;
           </>
         ) : (
           <>
-            <span className="min-w-0 flex-1 text-muted">Off for this store. Turn it on to build a draft week from availability, preferences and your rules.</span>
+            <span className="min-w-0 flex-1 text-muted">{covering ? 'Off for this store. The store manager can turn it on.' : 'Off for this store. Turn it on to build a draft week from availability, preferences and your rules.'}</span>
             <div className="flex items-center gap-2">
-              <Button size="sm" icon="settings" onClick={() => setRulesOpen(true)}>
-                Rules
-              </Button>
-              <Button size="sm" loading={toggle.isPending} onClick={() => toggle.mutate(true, { onSuccess: () => toast('Auto-schedule is on.') })}>
-                Turn on
-              </Button>
+              {!covering && (
+                <Button size="sm" icon="settings" onClick={() => setRulesOpen(true)}>
+                  Rules
+                </Button>
+              )}
+              {!covering && (
+                <Button size="sm" loading={toggle.isPending} onClick={() => toggle.mutate(true, { onSuccess: () => toast('Auto-schedule is on.') })}>
+                  Turn on
+                </Button>
+              )}
             </div>
           </>
         )}
@@ -221,9 +230,11 @@ function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState[
         <section>
           <div className="mb-1 text-[12px] font-medium uppercase tracking-wide text-faint">Labor</div>
           <ul className="flex flex-col gap-0.5">
-            <Line>
-              {fmtMoney(s.laborCents)} in wages for the new shifts.
-            </Line>
+            {s.laborCents != null && (
+              <Line>
+                {fmtMoney(s.laborCents)} in wages for the new shifts.
+              </Line>
+            )}
             <Line>Labor % of sales needs Touchpoint sales data (not imported yet).</Line>
           </ul>
         </section>

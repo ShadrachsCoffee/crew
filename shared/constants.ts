@@ -1,5 +1,6 @@
 import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
 import { DEFAULT_INSIGHTS, type InsightSettings } from './insightSettings'
+import { DEFAULT_COVERING, type CoveringSettings } from './covering'
 import { DEFAULT_SHOP_REPORT, type ShopReportSettings } from './shopReport'
 import { DEFAULT_ADMIN_TIME, type AdminTimeSettings } from './adminTime'
 /**
@@ -122,6 +123,7 @@ export interface Settings {
   }
   followUps: FollowUpRules
   insights: InsightSettings // docs/team-insights.md
+  covering: CoveringSettings // docs/covering.md
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
   adminTime: AdminTimeSettings // docs/manager-admin-time.md
   hq: {
@@ -140,6 +142,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   followUps: DEFAULT_FOLLOW_UP_RULES,
   insights: DEFAULT_INSIGHTS,
+  covering: DEFAULT_COVERING,
   shopReport: DEFAULT_SHOP_REPORT,
   reviews: { traineeReviewDays: 90, reviewDays: 180, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {

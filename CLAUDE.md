@@ -10,7 +10,7 @@ This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` fo
 - **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
 - **Stores:** `docs/stores.md` (seed data for all 15 locations)
 - **Roadmap:** `docs/ROADMAP.md` (what's done, what's waiting on Robby, which feature branch comes next). Read it at the start of a session; update it when a branch is merged or a decision is made.
-- **Feature specs (proposed, pending Robby's OK):** `docs/shift-swaps.md`, `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`, `docs/phone-layout.md`, `docs/team-records.md`, `docs/team-insights.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
+- **Feature specs (proposed, pending Robby's OK):** `docs/shift-swaps.md`, `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`, `docs/phone-layout.md`, `docs/team-records.md`, `docs/team-insights.md`, `docs/covering.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
 - **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
 
 ---
@@ -51,6 +51,8 @@ If a choice here turns out to be a poor fit, explain why and propose an alternat
 | **Regional Manager** | Nathan Maddox (all stores, for now) | Only their assigned stores |
 | **Store Manager** | The person with the Manager role at a store | Only their store |
 | **Crew** | Everyone else | Their own schedule, time off, and punches |
+
+**Covering for the store manager** *(decided by Dustin, Dec 16, 2026; `docs/covering.md`)*: when the store manager is away, they (or the regional or an admin) name an **Assistant Manager to cover** for set dates (Store settings → Covering, at most 31 days, ends on its own; the Assistant Manager is texted; audit-logged). While covering, the Assistant Manager does the day-to-day work at that store: approve time off, swaps and availability changes, build and publish the schedule (auto-schedule too, not its rules), review attendance, fix punches and approve timesheets. Never wages, team pages, reviews, follow-ups, raises or store settings, and nothing about themselves or the store manager. Shift Leaders stay at Crew access (plus ordering if turned on). Server check: `requireStoreWork()` (`canWorkStore` in `shared/rules.ts`); everything else keeps `requireManager()`.
 
 **Headquarters** is a location (`stores.kind = 'hq'`, Jonesboro, AR), not a store: no schedule, no regional, no tablet. The admins, Nathan, Corey Smith and Caroline Hockle work there. HQ staff who aren't admins (Corey, Caroline) see only **My week** (clock in/out, notes) and **Time off** (recorded, auto-approved, paid or unpaid). Corey, the accountant, also approves HQ timesheets (`settings.hq.timesheetApproverId`).
 
@@ -248,7 +250,7 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 5. **Payroll provider and export format.** Pay period and deadline are settled (see Feature 11).
 6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
 7. ~~**Admin approval.**~~ Decided Dec 16, 2026: no. Regional Managers promote and change pay on their own; Admins can also change roles.
-8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
+8. ~~**Assistant Manager and Shift Leader access.**~~ Decided Dec 16, 2026: Assistant Managers get the store manager's day-to-day tasks only while named to cover; Shift Leaders stay Crew (`docs/covering.md`).
 9. ~~**Shift limits around opening hours.**~~ Decided Dec 10, 2026: 60 minutes each side, beyond that a warning (`docs/store-calendar.md`).
 10. **When I Work export:** what can be exported and in what format.
 11. **Touchpoint export:** need a real sample file.

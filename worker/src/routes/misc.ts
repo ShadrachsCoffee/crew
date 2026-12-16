@@ -1,6 +1,6 @@
 import { swapsWaiting } from './swaps'
 import { Hono } from 'hono'
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
   allStores,
@@ -13,6 +13,8 @@ import {
   myManagedStoreIds,
   requireAccess,
   requireManager,
+  requireStoreWork,
+  coveringOff,
   storeById,
   usersByIds,
   type AppEnv,
@@ -20,7 +22,7 @@ import {
 } from '../lib/core'
 import { DEFAULT_SETTINGS, ROLES, type Role, type Settings } from '../../../shared/constants'
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
-import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
+import { canManageStore, canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
@@ -60,6 +62,8 @@ meRoutes.get('/', async (c) => {
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
     orderStoreIds: await orderStoreIds(db, user),
+    // Covering for the store manager today (docs/covering.md).
+    covering: user.coverStoreId ? await coveringInfo(db, user.id, user.coverStoreId, stores) : null,
     // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
@@ -68,6 +72,20 @@ meRoutes.get('/', async (c) => {
     authMode: c.env.AUTH_MODE,
   })
 })
+
+async function coveringInfo(db: DB, userId: number, storeId: number, stores: (typeof schema.stores.$inferSelect)[]) {
+  const store = stores.find((s) => s.id === storeId)!
+  const today = todayIn(store.timezone)
+  const rows = await db
+    .select()
+    .from(schema.covers)
+    .where(and(eq(schema.covers.userId, userId), eq(schema.covers.storeId, storeId), isNull(schema.covers.endedAt), lte(schema.covers.fromDate, today), gte(schema.covers.toDate, today)))
+  // Back-to-back covers read as one stretch.
+  let toDate = rows.reduce((m, r) => (r.toDate > m ? r.toDate : m), today)
+  const later = await db.select().from(schema.covers).where(and(eq(schema.covers.userId, userId), eq(schema.covers.storeId, storeId), isNull(schema.covers.endedAt), gt(schema.covers.toDate, toDate)))
+  for (const r of later.sort((a, b) => a.fromDate.localeCompare(b.fromDate))) if (r.fromDate <= addDays(toDate, 1)) toDate = r.toDate
+  return { store, toDate }
+}
 
 meRoutes.get('/schedule', async (c) => {
   const db = c.get('db')
@@ -154,7 +172,10 @@ dashboardRoutes.get('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
+  // An Assistant Manager covering for the store manager sees only the day-to-day work (docs/covering.md).
+  const covering = !canManageStore(user, storeId)
+  const off = await coveringOff(db, user, storeId)
   const store = await storeById(db, storeId)
   const settings = await loadSettings(db)
   const today = todayIn(store.timezone)
@@ -177,7 +198,7 @@ dashboardRoutes.get('/', async (c) => {
       .orderBy(desc(schema.attendanceFlags.date)),
   ])
   // Attendance flags waiting for review (a store manager's own are for the regional).
-  const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id))
+  const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id) && !off.has(a.userId))
   const names = new Map(people.map((p) => [p.id, displayName(p)]))
   const growth = people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, ...growthSchedule(p, settings, today) }))
   // "On the clock" came from the tablet kiosk, which isn't the store clock (Touchpoint is, imported later), so it's left out.
@@ -189,22 +210,23 @@ dashboardRoutes.get('/', async (c) => {
   return c.json({
     store,
     today,
-    timeOff: timeOff.map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
+    covering,
+    timeOff: timeOff.filter((t) => !off.has(t.userId)).map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
     // Baristas and Animals with an open raise check do their review there, so it isn't listed twice.
-    reviewsDue: growth.filter((g) => g.reviewDue && !(timingFor(settings.followUps, g.role)?.reviewWithCheck && followUps.some((f) => f.userId === g.id && f.kind === 'raise_check'))),
+    reviewsDue: covering ? [] : growth.filter((g) => g.reviewDue && !(timingFor(settings.followUps, g.role)?.reviewWithCheck && followUps.some((f) => f.userId === g.id && f.kind === 'raise_check'))),
     // Raises are decided through raise checks, which show with the follow-ups.
     // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
-    followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
-    followUpsOpen: followUps.length,
+    followUps: covering ? [] : followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
+    followUpsOpen: covering ? 0 : followUps.length,
     // Weekly suggestions about the crew (docs/team-insights.md §4).
-    suggestions: await shopSuggestions(db, store, today),
+    suggestions: covering ? { total: 0, shown: [] } : await shopSuggestions(db, store, today),
     attendanceOpen: attendanceOpen.length,
     noShowsOpen: attendanceOpen.filter((a) => a.kind === 'no_show').length,
     attendance: attendanceOpen.slice(0, 8).map((a) => ({ ...a, name: names.get(a.userId) ?? '?' })),
     autoSchedule: auto?.enabled ?? false,
-    adminTime,
-    raiseRequests: raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
-    missed,
+    adminTime: covering ? null : adminTime,
+    raiseRequests: covering ? [] : raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
+    missed: missed.filter((m) => !off.has(m.userId)),
     todayShifts: todayShifts.map((s) => ({ ...shiftOut(s, store.timezone), name: names.get(s.userId) ?? '?' })),
   })
 })

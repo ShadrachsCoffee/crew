@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { PersonPage } from './pages/Person'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ACCESS_LABEL } from '../../shared/constants'
+import { fmtDate } from '../../shared/dates'
 import { api, ApiError, queryClient, useApi, type Me, type Store } from './lib/api'
 import { CountBadge, cx, Icon, IconButton, Loading, Logo, Select, Toaster, useTheme } from './ui/kit'
 import { LoginPage } from './pages/Login'
@@ -35,6 +36,8 @@ interface AppCtx {
   store: Store | null // the store being managed
   setStoreId: (id: number) => void
   isManager: boolean
+  covering: boolean // an Assistant Manager covering for the store manager today (docs/covering.md)
+  canWork: boolean // the store's day-to-day work: managers and above, or covering
   isOverseer: boolean // regional or admin
 }
 const Ctx = createContext<AppCtx | null>(null)
@@ -71,7 +74,8 @@ function Authed() {
   const ctx = useMemo<AppCtx | null>(() => {
     if (!me) return null
     const managed = me.managedStores
-    const store = managed.find((s) => s.id === storeId) ?? managed.find((s) => s.id === me.user.storeId) ?? managed[0] ?? null
+    const store = managed.find((s) => s.id === storeId) ?? managed.find((s) => s.id === me.user.storeId) ?? managed[0] ?? me.covering?.store ?? null
+    const covering = managed.length === 0 && !!me.covering
     return {
       me,
       store,
@@ -84,6 +88,8 @@ function Authed() {
         }
       },
       isManager: managed.length > 0,
+      covering,
+      canWork: managed.length > 0 || covering,
       isOverseer: me.user.access === 'admin' || me.user.access === 'regional',
     }
   }, [me, storeId])
@@ -99,7 +105,7 @@ function Authed() {
     <Ctx.Provider value={ctx}>
       <Shell>
         <Switch>
-          <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.isManager ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
+          <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.canWork ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
           {!ctx.me.hq.member && ctx.me.user.storeId != null && <Route path="/my/availability" component={MyAvailabilityPage} />}
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
@@ -117,15 +123,19 @@ function Authed() {
           <Route path="/my" component={MySchedulePage} />
           <Route path="/my/time-off" component={MyTimeOffPage} />
           <Route path="/my/hours" component={MyHoursPage} />
-          {ctx.isManager && (
+          {ctx.canWork && (
             <>
               <Route path="/dashboard" component={DashboardPage} />
               <Route path="/attendance" component={AttendancePage} />
               <Route path="/schedule" component={SchedulePage} />
-              <Route path="/calendar" component={StoreCalendarPage} />
-              <Route path="/touchpoint" component={TouchpointPage} />
               <Route path="/time-off" component={TimeOffPage} />
               <Route path="/timesheets" component={TimesheetsPage} />
+            </>
+          )}
+          {ctx.isManager && (
+            <>
+              <Route path="/calendar" component={StoreCalendarPage} />
+              <Route path="/touchpoint" component={TouchpointPage} />
               <Route path="/team" component={TeamPage} />
               <Route path="/team/:id" component={PersonPage} />
               <Route path="/settings" component={SettingsPage} />
@@ -162,10 +172,10 @@ interface NavItem {
 }
 
 function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
-  const { me, isManager, isOverseer, store } = useApp()
+  const { me, isManager, isOverseer, store, covering, canWork } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
   const adminTime = useApi<{ toApprove: number }>(isOverseer ? '/admin-time/review' : null)
-  const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(isManager && store ? `/dashboard?storeId=${store.id}` : null)
+  const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(canWork && store ? `/dashboard?storeId=${store.id}` : null)
   const sections: { title?: string; items: NavItem[] }[] = []
   if (isOverseer) {
     sections.push({
@@ -192,6 +202,19 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
         ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint import', icon: 'upload' }] : []),
+      ],
+    })
+  }
+  // Covering for the store manager (docs/covering.md): the day-to-day pages only, while it lasts.
+  if (covering && me.covering) {
+    sections.push({
+      title: `Covering until ${fmtDate(me.covering.toDate)}`,
+      items: [
+        { href: '/dashboard', label: 'Dashboard', icon: 'home' },
+        { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true, count: me.swapsWaiting },
+        { href: '/time-off', label: 'Time off', icon: 'plane', count: dash.data?.timeOff.length, mobile: true },
+        { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
+        { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
       ],
     })
   }
@@ -223,13 +246,13 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
   }
   if (me.user.storeId != null && !me.hq.member) {
     sections.push({
-      title: isManager ? 'Me' : undefined,
+      title: canWork ? 'Me' : undefined,
       items: [
-        { href: '/my', label: 'My schedule', icon: 'calendar', mobile: !isManager },
-        { href: '/my/time-off', label: 'My time off', icon: 'plane', mobile: !isManager },
+        { href: '/my', label: 'My schedule', icon: 'calendar', mobile: !canWork },
+        { href: '/my/time-off', label: 'My time off', icon: 'plane', mobile: !canWork },
         ...(me.adminTime ? [{ href: '/admin-time', label: 'Admin time', icon: 'clock' }] : []),
         { href: '/my/availability', label: 'Availability', icon: 'clock' },
-        { href: '/my/hours', label: 'My hours', icon: 'clock', mobile: !isManager },
+        { href: '/my/hours', label: 'My hours', icon: 'clock', mobile: !canWork },
       ],
     })
   }
@@ -238,7 +261,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
 }
 
 function Shell({ children }: { children: ReactNode }) {
-  const { me, store, setStoreId, isManager } = useApp()
+  const { me, store, setStoreId, isManager, covering } = useApp()
   const { sections } = useNav()
   const [location] = useLocation()
   const { theme, toggle } = useTheme()
@@ -398,7 +421,7 @@ function Shell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur md:hidden">
         <Logo className="h-6 w-6" />
         <span className="text-[15px] font-semibold tracking-[-0.02em]">Crew</span>
-        {isManager && store && <span className="truncate text-[12.5px] text-muted">· {store.name}</span>}
+        {(isManager || covering) && store && <span className="truncate text-[12.5px] text-muted">· {store.name}</span>}
         <IconButton icon="menu" label="Menu" className="ml-auto" onClick={() => setMenuOpen(true)} />
       </header>
       {menuOpen && (

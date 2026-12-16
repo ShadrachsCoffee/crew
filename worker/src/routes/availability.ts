@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { audit, auditRow, body, displayName, fail, intParam, requireManager, storeById, usersByIds, type AppEnv, type Ctx, type DB } from '../lib/core'
+import { audit, auditRow, body, displayName, fail, intParam, requireManager, coveringOff, requireNotCoveringFor, requireStoreWork, storeById, usersByIds, type AppEnv, type Ctx, type DB } from '../lib/core'
 import { notify } from '../lib/sms'
 import { todayIn, utcToZoned } from '../../../shared/dates'
 import { normalizeDay, offDay, outsideAvailability, validateAvailability, validatePreferences, type Availability, type Preferences } from '../../../shared/availability'
@@ -138,14 +138,14 @@ export async function storeAvailability(db: DB, storeId: number) {
 availabilityRoutes.get('/store', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   return c.json(await storeAvailability(db, storeId))
 })
 
 availabilityRoutes.get('/requests', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   const rows = await db
     .select({ r: schema.availabilityRequests, u: schema.users })
@@ -154,8 +154,9 @@ availabilityRoutes.get('/requests', async (c) => {
     .where(and(eq(schema.availabilityRequests.storeId, storeId), eq(schema.availabilityRequests.status, 'pending')))
     .orderBy(asc(schema.availabilityRequests.createdAt))
   const current = rows.length ? await db.select().from(schema.availability).where(inArray(schema.availability.userId, rows.map((x) => x.r.userId))) : []
+  const off = await coveringOff(db, c.get('user'), storeId)
   const out = []
-  for (const { r, u } of rows) {
+  for (const { r, u } of rows.filter((x) => !off.has(x.u.id))) {
     out.push({
       id: r.id,
       userId: u.id,
@@ -180,7 +181,8 @@ availabilityRoutes.post('/requests/:id/decide', async (c) => {
   const b = await body<{ approve: boolean; note?: string }>(c)
   const r = await db.query.availabilityRequests.findFirst({ where: and(eq(schema.availabilityRequests.id, id), eq(schema.availabilityRequests.status, 'pending')) })
   if (!r) fail(404, 'Request not found.')
-  requireManager(user, r.storeId)
+  requireStoreWork(user, r.storeId)
+  await requireNotCoveringFor(db, user, r.storeId, [r.userId])
   if (r.userId === user.id) fail(403, "You can't approve your own availability change.")
   const note = (b.note ?? '').trim() || null
   if (!b.approve && !note) fail(422, 'Add a note so they know why.')

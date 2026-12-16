@@ -172,6 +172,23 @@ export const reviews = sqliteTable(
 
 /** Coaching talks and warnings (docs/team-records.md). Managers, regionals and admins only. Never deleted. */
 /** Got it on a team suggestion (docs/team-insights.md §4): hidden for that shop until `until`. */
+/** An Assistant Manager covering for the store manager (docs/covering.md). */
+export const covers = sqliteTable(
+  'covers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    userId: integer('user_id').notNull().references(() => users.id),
+    fromDate: text('from_date').notNull(),
+    toDate: text('to_date').notNull(),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    endedAt: integer('ended_at'),
+    endedBy: integer('ended_by').references(() => users.id),
+  },
+  (t) => [index('covers_user_idx').on(t.userId, t.toDate), index('covers_store_idx').on(t.storeId, t.toDate)],
+)
+
 export const suggestionDismissals = sqliteTable(
   'suggestion_dismissals',
   {

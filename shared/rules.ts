@@ -13,6 +13,7 @@ export interface Actor {
   access: Access
   storeId: number | null // home store (managers, crew)
   regionalStoreIds: number[]
+  coverStoreId?: number | null // an Assistant Manager covering for the store manager today (docs/covering.md)
 }
 
 /** Stores this person oversees (manager-level or higher). */
@@ -34,6 +35,14 @@ export function canManageStore(actor: Actor, storeId: number): boolean {
   if (actor.access === 'regional') return actor.regionalStoreIds.includes(storeId)
   if (actor.access === 'manager') return actor.storeId === storeId
   return false
+}
+
+/**
+ * The store manager's day-to-day work (docs/covering.md §2): approvals, schedule, attendance, timesheets. Managers and
+ * above, plus an Assistant Manager covering that store today. Everything else needs canManageStore.
+ */
+export function canWorkStore(actor: Actor, storeId: number): boolean {
+  return canManageStore(actor, storeId) || (actor.coverStoreId != null && actor.coverStoreId === storeId)
 }
 
 /** Wages: store managers (their store), regionals (their stores), admins. */

@@ -14,6 +14,8 @@ import {
   loadSettings,
   randomToken,
   requireManager,
+  requireStoreWork,
+  requireNotCoveringFor,
   sha256,
   storeById,
   usersByIds,
@@ -29,15 +31,18 @@ import { allowedActions, buildSessions, clockState, isMissedPunch, isValidPin, o
 
 
 /** Manager access to a store. Headquarters has no manager: admins and the HQ approver (the accountant) handle its hours. */
-async function requireStore(c: Ctx, storeId: number) {
+async function requireStore(c: Ctx, storeId: number, work = false) {
   const user = c.get('user')
   const store = await c.get('db').query.stores.findFirst({ where: eq(schema.stores.id, storeId) })
   if (store?.kind === 'hq') {
     if (user.access !== 'admin' && (await loadSettings(c.get('db'))).hq.timesheetApproverId !== user.id) fail(403, 'Only admins and the HQ timesheet approver can see Headquarters hours.')
     return
   }
-  requireManager(user, storeId)
+  // Timesheets are day-to-day work a covering Assistant Manager may also do (docs/covering.md); the rest stays with managers.
+  if (work) requireStoreWork(user, storeId)
+  else requireManager(user, storeId)
 }
+
 
 /**
  * Store settings beyond Shop layout (tablets, payroll export) are for Regional Managers and Admins only
@@ -337,7 +342,7 @@ export const timesheetRoutes = new Hono<AppEnv>()
 timesheetRoutes.get('/', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  await requireStore(c, storeId)
+  await requireStore(c, storeId, true)
   const store = await storeById(db, storeId)
   const week = c.req.query('week')
   if (!isValidDate(week)) fail(400, 'Invalid week.')
@@ -357,7 +362,7 @@ timesheetRoutes.get('/punches', async (c) => {
   const userId = intParam(c.req.query('userId'), 'person')
   const person = (await usersByIds(db, [userId]))[0] ?? fail(404, 'Person not found.')
   const storeId = person.storeId ?? fail(422, 'No home store.')
-  await requireStore(c, storeId)
+  await requireStore(c, storeId, true)
   const store = await storeById(db, storeId)
   const week = c.req.query('week')
   if (!isValidDate(week)) fail(400, 'Invalid week.')
@@ -375,7 +380,8 @@ async function punchForEdit(c: Ctx, id: number) {
   const db = c.get('db')
   const p = await db.query.punches.findFirst({ where: and(eq(schema.punches.id, id), isNull(schema.punches.deletedAt)) })
   if (!p) fail(404, 'Punch not found.')
-  await requireStore(c, p.storeId)
+  await requireStore(c, p.storeId, true)
+  await requireNotCoveringFor(c.get('db'), c.get('user'), p.storeId, [p.userId])
   return p
 }
 
@@ -390,7 +396,8 @@ timesheetRoutes.post('/punches', async (c) => {
   const b = await body<{ userId: number; type: PunchType; date: string; minutes: number; breakPaid?: boolean; reason: string }>(c)
   const person = (await usersByIds(db, [intParam(String(b.userId), 'person')]))[0] ?? fail(404, 'Person not found.')
   const storeId = person.storeId ?? fail(422, 'No home store.')
-  await requireStore(c, storeId)
+  await requireStore(c, storeId, true)
+  await requireNotCoveringFor(db, user, storeId, [person.id])
   if (!b.reason?.trim()) fail(422, 'Every punch fix needs a reason.')
   if (!PUNCH_TYPES.includes(b.type)) fail(422, 'Unknown punch type.')
   if (!isValidDate(b.date) || !Number.isInteger(b.minutes) || b.minutes < 0 || b.minutes >= 1440) fail(422, 'Enter a valid date and time.')
@@ -452,7 +459,9 @@ timesheetRoutes.post('/approve', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; week: string; userIds: number[]; reopen?: boolean }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  await requireStore(c, storeId)
+  await requireStore(c, storeId, true)
+  if (!Array.isArray(b.userIds)) fail(422, 'Pick who to approve.')
+  await requireNotCoveringFor(db, user, storeId, b.userIds)
   if (!isValidDate(b.week)) fail(400, 'Invalid week.')
   const store = await storeById(db, storeId)
   const week = mondayOf(b.week)

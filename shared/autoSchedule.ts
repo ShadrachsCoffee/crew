@@ -245,7 +245,7 @@ export const RULE_BLOCK_TEXT: Record<RuleKey, (n: number) => string> = {
 export interface GenSummary {
   created: number
   minutes: number
-  laborCents: number // wages × hours of the new shifts (people without a wage count as 0)
+  laborCents: number | null // wages × hours of the new shifts (people without a wage count as 0); null when the viewer can't see wages
   unfilled: Unfilled[]
   leaders: { userId: number; name: string; missing: Position[]; floaters: number }[]
   ruleBlocks: Partial<Record<RuleKey, number>>

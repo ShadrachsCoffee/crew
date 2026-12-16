@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
+import { canSeeWages } from '../../../shared/rules'
+import { audit, body, displayName, fail, intParam, loadSettings, requireManager, requireStoreWork, storeById, type AppEnv, type DB } from '../lib/core'
 import { addDays, mondayOf, todayIn, weekDays, zonedToUtc } from '../../../shared/dates'
 import { deadlineStatus } from '../../../shared/deadlines'
 import { lastSchedulableDate } from '../../../shared/rules'
@@ -24,11 +25,18 @@ export const autoScheduleRoutes = new Hono<AppEnv>()
 type Store = typeof schema.stores.$inferSelect
 type Run = typeof schema.autoScheduleRuns.$inferSelect
 
-async function storeFor(db: DB, user: Parameters<typeof requireManager>[0], storeId: number): Promise<Store> {
-  requireManager(user, storeId)
+/** Running auto-schedule is schedule work a covering Assistant Manager may do; its rules stay with the manager (docs/covering.md). */
+async function storeFor(db: DB, user: Parameters<typeof requireManager>[0], storeId: number, rules = false): Promise<Store> {
+  if (rules) requireManager(user, storeId)
+  else requireStoreWork(user, storeId)
   const store = await storeById(db, storeId)
   if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
   return store
+}
+
+/** Labor cost reveals wages: only for those who can see them (not a covering Assistant Manager). */
+function withoutWages(s: RunSummary, user: Parameters<typeof requireManager>[0], storeId: number): RunSummary {
+  return canSeeWages(user, storeId) ? s : { ...s, laborCents: null }
 }
 
 async function settingsFor(db: DB, storeId: number) {
@@ -61,7 +69,7 @@ autoScheduleRoutes.get('/', async (c) => {
     summaryText: rulesSummary(s.rules),
     salesData: false, // Touchpoint sales import isn't built yet: labor target, busy days and skill scores wait for it
     lastRun: run
-      ? { id: run.id, createdAt: run.createdAt, createdBy: by ? displayName(by) : '?', mode: run.mode, summary: run.summary as RunSummary, undone: run.undoneAt != null, edits: run.undoneAt == null ? await runEdits(db, run) : null }
+      ? { id: run.id, createdAt: run.createdAt, createdBy: by ? displayName(by) : '?', mode: run.mode, summary: withoutWages(run.summary as RunSummary, c.get('user'), storeId), undone: run.undoneAt != null, edits: run.undoneAt == null ? await runEdits(db, run) : null }
       : null,
   })
 })
@@ -71,7 +79,7 @@ autoScheduleRoutes.put('/settings', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; enabled?: boolean; autoDraft?: boolean; rules?: Partial<AutoRules> }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  await storeFor(db, user, storeId)
+  await storeFor(db, user, storeId, true)
   const before = await settingsFor(db, storeId)
   if (b.enabled !== undefined && typeof b.enabled !== 'boolean') fail(422, 'Pick on or off.')
   if (b.autoDraft !== undefined && typeof b.autoDraft !== 'boolean') fail(422, 'Pick on or off.')
@@ -100,7 +108,8 @@ autoScheduleRoutes.post('/generate', async (c) => {
   if (!enabled) fail(422, 'Turn auto-schedule on for this store first.')
   // One day instead of the whole week (requested by Dustin, Dec 16, 2026).
   const day = b.date == null || b.date === '' ? null : String(b.date)
-  return c.json(await runGenerate(db, store, week, mode, day, rules, user, user.id))
+  const r = await runGenerate(db, store, week, mode, day, rules, user, user.id)
+  return c.json({ ...r, summary: withoutWages(r.summary, user, storeId) })
 })
 
 /** Generate a draft for a week (or one day of it), save it as a run, and audit it. `actor` is null for the automatic draft. */

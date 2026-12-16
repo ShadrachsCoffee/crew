@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
+import { audit, body, displayName, fail, intParam, loadSettings, requireManager, requireStoreWork, storeById, type AppEnv, type DB } from '../lib/core'
 import { notify } from '../lib/sms'
 import { cancelSwapsFor } from './swaps'
 import { runEdits } from '../lib/autoEdits'
@@ -97,7 +97,7 @@ export const scheduleRoutes = new Hono<AppEnv>()
 scheduleRoutes.get('/', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   const week = weekParam(c.req.query('week'))
   const days = weekDays(week)
@@ -156,7 +156,7 @@ scheduleRoutes.post('/templates', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; name: string; startMin: number; endMin: number; position: string }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
   const store = await storeById(db, storeId)
   if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
   const name = typeof b.name === 'string' ? b.name.trim() : ''
@@ -175,7 +175,7 @@ scheduleRoutes.delete('/templates/:id', async (c) => {
   const id = intParam(c.req.param('id'), 'template')
   const row = await db.query.shiftTemplates.findFirst({ where: eq(schema.shiftTemplates.id, id) })
   if (!row) fail(404, 'Template not found.')
-  requireManager(c.get('user'), row.storeId)
+  requireStoreWork(c.get('user'), row.storeId)
   await db.delete(schema.shiftTemplates).where(eq(schema.shiftTemplates.id, id))
   return c.json({ ok: true })
 })
@@ -195,7 +195,7 @@ async function upcomingPositionUse(db: DB, store: Store) {
 scheduleRoutes.get('/layout', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
   const layout = shopLayout(store.layout)
@@ -225,7 +225,7 @@ scheduleRoutes.put('/layout', async (c) => {
 scheduleRoutes.get('/deadlines', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   if (store.kind !== 'store') fail(404, 'Headquarters has no schedule.')
   return c.json(await storeDeadlines(db, store))
@@ -243,7 +243,7 @@ export async function storeDeadlines(db: DB, store: Store, now = Date.now()) {
 scheduleRoutes.get('/weeks', async (c) => {
   const db = c.get('db')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   const settings = await loadSettings(db)
   const first = mondayOf(todayIn(store.timezone))
@@ -273,7 +273,7 @@ scheduleRoutes.post('/shifts', async (c) => {
   const db = c.get('db')
   const b = await body(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   const input = parseShiftBody(b)
   const { errors, startsAt, endsAt } = await checkShift(db, store, input)
@@ -291,7 +291,7 @@ scheduleRoutes.put('/shifts/:id', async (c) => {
   const id = intParam(c.req.param('id'))
   const existing = await db.query.shifts.findFirst({ where: eq(schema.shifts.id, id) })
   if (!existing) fail(404, 'Shift not found.')
-  requireManager(c.get('user'), existing.storeId)
+  requireStoreWork(c.get('user'), existing.storeId)
   const store = await storeById(db, existing.storeId)
   if (existing.date < mondayOf(todayIn(store.timezone))) fail(422, "Past weeks can't be changed.")
   const input = parseShiftBody(await body(c))
@@ -314,7 +314,7 @@ scheduleRoutes.delete('/shifts/:id', async (c) => {
   const id = intParam(c.req.param('id'))
   const existing = await db.query.shifts.findFirst({ where: eq(schema.shifts.id, id) })
   if (!existing) fail(404, 'Shift not found.')
-  requireManager(c.get('user'), existing.storeId)
+  requireStoreWork(c.get('user'), existing.storeId)
   const store = await storeById(db, existing.storeId)
   if (existing.date < mondayOf(todayIn(store.timezone))) fail(422, "Past weeks can't be changed.")
   await db.delete(schema.shifts).where(eq(schema.shifts.id, id))
@@ -327,7 +327,7 @@ scheduleRoutes.post('/copy', async (c) => {
   const db = c.get('db')
   const b = await body<{ storeId: number; week: string }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   const week = weekParam(b.week)
   const prev = addDays(week, -7)
@@ -356,7 +356,7 @@ scheduleRoutes.post('/copy-day', async (c) => {
   const db = c.get('db')
   const b = await body<{ storeId: number; from: string; to: string[] }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   if (!isValidDate(b.from)) fail(422, 'Pick a day to copy.')
   const week = mondayOf(b.from)
@@ -390,7 +390,7 @@ scheduleRoutes.post('/clear', async (c) => {
   const db = c.get('db')
   const b = await body<{ storeId: number; week: string }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(c.get('user'), storeId)
+  requireStoreWork(c.get('user'), storeId)
   const store = await storeById(db, storeId)
   const week = weekParam(b.week)
   const from = week < mondayOf(todayIn(store.timezone)) ? fail(422, "Past weeks can't be changed.") : week
@@ -409,7 +409,7 @@ scheduleRoutes.post('/publish', async (c) => {
   const user = c.get('user')
   const b = await body<{ storeId: number; week: string }>(c)
   const storeId = intParam(String(b.storeId), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
   const store = await storeById(db, storeId)
   const week = weekParam(b.week)
   const now = Date.now()

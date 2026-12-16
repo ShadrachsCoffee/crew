@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { and, eq, gte, inArray, lte, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, audit, body, displayName, fail, intParam, loadSettings, myManagedStoreIds, requireManager, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { allStores, audit, body, displayName, fail, intParam, loadSettings, myManagedStoreIds, coveringOff, requireNotCoveringFor, requireStoreWork, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { canManageStore } from '../../../shared/rules'
 import { notify } from '../lib/sms'
 import { fmtDate, fmtMinutesOfDay, mondayOf, weekDays } from '../../../shared/dates'
 import { checkTaker, isLeaderSpot, OPEN_STATUSES, pastCutoff, type SwapShift, type SwapStatus } from '../../../shared/shiftSwaps'
@@ -365,14 +366,15 @@ swapRoutes.post('/:id/cancel', async (c) => {
 export async function swapsToApprove(db: DB, user: CurrentUser, storeIds: number[]) {
   if (!storeIds.length) return []
   const rows = await tidy(db, await db.select().from(schema.shiftRequests).where(and(inArray(schema.shiftRequests.storeId, storeIds), eq(schema.shiftRequests.status, 'waiting'))))
-  return rows.filter((r) => r.status === 'waiting' && r.fromUserId !== user.id && r.toUserId !== user.id)
+  const off = user.coverStoreId ? await coveringOff(db, user, user.coverStoreId) : new Set<number>()
+  return rows.filter((r) => r.status === 'waiting' && r.fromUserId !== user.id && r.toUserId !== user.id && !off.has(r.fromUserId) && !(r.toUserId != null && off.has(r.toUserId)))
 }
 
 swapRoutes.get('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
   const rows = await swapsToApprove(db, user, [storeId])
   const byWeek = new Map<string, Req[]>()
   const shiftWeeks = rows.length ? await db.select({ id: schema.shifts.id, date: schema.shifts.date }).from(schema.shifts).where(inArray(schema.shifts.id, rows.map((r) => r.shiftId))) : []
@@ -391,8 +393,9 @@ swapRoutes.get('/', async (c) => {
 
 async function decidable(db: DB, user: CurrentUser, id: number) {
   const r = await getReq(db, id)
-  requireManager(user, r.storeId)
-  if (r.fromUserId === user.id || r.toUserId === user.id) fail(403, 'Your own swap goes to your Regional Manager.')
+  requireStoreWork(user, r.storeId)
+  await requireNotCoveringFor(db, user, r.storeId, [r.fromUserId, r.toUserId])
+  if (r.fromUserId === user.id || r.toUserId === user.id) fail(403, canManageStore(user, r.storeId) ? 'Your own swap goes to your Regional Manager.' : 'Your own swap goes to your store manager.')
   requireStatus(r, 'waiting')
   return r
 }
@@ -460,6 +463,6 @@ swapRoutes.post('/:id/deny', async (c) => {
 
 /** How many requests wait for this person's decision (nav count). */
 export async function swapsWaiting(db: DB, user: CurrentUser): Promise<number> {
-  if (user.access === 'crew') return 0
+  if (user.access === 'crew') return user.coverStoreId ? (await swapsToApprove(db, user, [user.coverStoreId])).length : 0
   return (await swapsToApprove(db, user, await myManagedStoreIds(db, user))).length
 }

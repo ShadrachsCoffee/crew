@@ -1,10 +1,11 @@
 import { Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
-import { and, desc, eq, gt, inArray, ne, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, isNull, lte, ne, type SQL } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { body, fail, loadSettings, randomToken, sha256, type AppEnv, type CurrentUser, type Ctx, type DB } from '../lib/core'
 import { checkVerification, startVerification } from '../lib/sms'
-import { normalizePhone } from '../../../shared/dates'
+import { normalizePhone, todayIn } from '../../../shared/dates'
+import { COVER_ROLES } from '../../../shared/covering'
 
 export const SESSION_COOKIE = 'crew_session'
 const SESSION_DAYS = 30
@@ -29,7 +30,20 @@ export async function toCurrentUser(db: DB, u: typeof schema.users.$inferSelect)
     u.access === 'regional'
       ? (await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.userId, u.id))).map((r) => r.storeId)
       : []
-  return { id: u.id, access: u.access, storeId: u.storeId, regionalStoreIds: regional, firstName: u.firstName, lastName: u.lastName }
+  return { id: u.id, access: u.access, storeId: u.storeId, regionalStoreIds: regional, coverStoreId: await coverStoreIdFor(db, u), firstName: u.firstName, lastName: u.lastName }
+}
+
+/** The store an Assistant Manager is covering today (docs/covering.md); null for everyone else. */
+async function coverStoreIdFor(db: DB, u: typeof schema.users.$inferSelect): Promise<number | null> {
+  if (u.access !== 'crew' || u.storeId == null || !u.role || !COVER_ROLES.includes(u.role)) return null
+  const store = await db.query.stores.findFirst({ where: eq(schema.stores.id, u.storeId) })
+  if (!store) return null
+  const today = todayIn(store.timezone)
+  const rows = await db
+    .select()
+    .from(schema.covers)
+    .where(and(eq(schema.covers.userId, u.id), eq(schema.covers.storeId, u.storeId), isNull(schema.covers.endedAt), lte(schema.covers.fromDate, today), gte(schema.covers.toDate, today)))
+  return rows.length ? u.storeId : null
 }
 
 export const authRoutes = new Hono<AppEnv>()

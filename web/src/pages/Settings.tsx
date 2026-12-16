@@ -6,16 +6,17 @@ import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
 import { ShopLayoutPanel } from './ShopLayout'
+import { CoveringPanel } from './Covering'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
-type Tab = 'layout' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
+type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
   const admin = me.user.access === 'admin'
   // Store managers only set their Shop layout; everything else here is for Regional Managers and Admins.
   const tabs: { value: Tab; label: string }[] = [
-    ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }] : []),
+    ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }, { value: 'covering' as Tab, label: 'Covering' }] : []),
     ...(isOverseer
       ? [
           { value: 'tablets' as Tab, label: 'Time clock tablets' },
@@ -43,6 +44,7 @@ export function SettingsPage() {
         </div>
       )}
       {tab === 'layout' && store.kind !== 'hq' && <ShopLayoutPanel store={store} />}
+      {tab === 'covering' && store.kind !== 'hq' && <CoveringPanel store={store} />}
       {tab === 'tablets' && isOverseer && <Tablets store={store} />}
       {tab === 'payroll' && isOverseer && <Payroll store={store} />}
       {tab === 'import' && isOverseer && <ImportTeam store={store} />}

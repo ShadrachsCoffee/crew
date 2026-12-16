@@ -4,7 +4,7 @@
 import { Hono } from 'hono'
 import { and, desc, eq, gte } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { audit, auditRow, body, displayName, fail, intParam, requireManager, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { audit, auditRow, body, displayName, fail, intParam, coveringOff, requireStoreWork, storeById, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
 import { DISREGARD_LABEL, RECORD_DAYS, logText, validateDisregard, type DisregardReason, type FlagStatus } from '../../../shared/attendance'
 import { addDays, isValidDate, todayIn } from '../../../shared/dates'
 
@@ -12,10 +12,19 @@ export const attendanceRoutes = new Hono<AppEnv>()
 
 type Flag = typeof schema.attendanceFlags.$inferSelect
 
-/** Managers and above for the store; a store manager doesn't review their own. */
-function requireReviewer(user: CurrentUser, storeId: number, personId: number) {
-  requireManager(user, storeId)
+/**
+ * Managers and above for the store, or an Assistant Manager covering it (docs/covering.md). A store manager doesn't
+ * review their own; a covering Assistant Manager doesn't review their own or the store manager's.
+ */
+async function requireReviewer(db: DB, user: CurrentUser, storeId: number, personId: number) {
+  requireStoreWork(user, storeId)
   if (user.access === 'manager' && personId === user.id) fail(403, 'Your regional manager reviews your own attendance.')
+  if ((await hiddenFrom(db, user, storeId)).has(personId)) fail(403, 'Your store manager reviews this one.')
+}
+
+/** People whose attendance this viewer doesn't review: their own (store managers), plus the store managers (covering). */
+async function hiddenFrom(db: DB, user: CurrentUser, storeId: number): Promise<Set<number>> {
+  return user.access === 'manager' ? new Set([user.id]) : coveringOff(db, user, storeId)
 }
 
 async function getFlag(db: DB, id: number) {
@@ -30,7 +39,8 @@ attendanceRoutes.get('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
+  const hidden = await hiddenFrom(db, user, storeId)
   const store = await storeById(db, storeId)
   const today = todayIn(store.timezone)
   const since = addDays(today, -RECORD_DAYS)
@@ -40,10 +50,10 @@ attendanceRoutes.get('/', async (c) => {
     db.select().from(schema.touchpointFlags).where(and(eq(schema.touchpointFlags.storeId, storeId), gte(schema.touchpointFlags.date, addDays(today, -30)))).orderBy(desc(schema.touchpointFlags.date)),
     db.query.touchpointImports.findFirst({ where: and(eq(schema.touchpointImports.storeId, storeId), eq(schema.touchpointImports.kind, 'timecards')), orderBy: desc(schema.touchpointImports.toDate) }),
   ])
-  const mine = flags.filter((f) => !(user.access === 'manager' && f.userId === user.id))
+  const mine = flags.filter((f) => !hidden.has(f.userId))
   // Open flags of any age stay on "To review"; reviewed ones show for 90 days.
   const open = await db.select().from(schema.attendanceFlags).where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open')))
-  const openMine = open.filter((f) => !(user.access === 'manager' && f.userId === user.id))
+  const openMine = open.filter((f) => !hidden.has(f.userId))
   const people = await names(db, [...mine, ...openMine].flatMap((f) => [f.userId, f.decidedBy ?? f.userId]).concat(tcFlags.flatMap((f) => (f.userId ? [f.userId] : []))))
   const entries = new Map<number, number>()
   for (const l of logs) entries.set(l.userId, (entries.get(l.userId) ?? 0) + 1)
@@ -59,7 +69,7 @@ attendanceRoutes.get('/', async (c) => {
     open: openMine.sort((a, b) => b.date.localeCompare(a.date) || b.scheduledAt - a.scheduledAt).map(out),
     logged: reviewed('logged').map(out),
     disregarded: reviewed('disregarded').map(out),
-    timecardFlags: tcFlags.filter((f) => !(user.access === 'manager' && f.userId === user.id)).map((f) => ({ id: f.id, date: f.date, kind: f.kind, text: f.text, name: f.userId && people.get(f.userId) ? displayName(people.get(f.userId)!) : null })),
+    timecardFlags: tcFlags.filter((f) => !(f.userId != null && hidden.has(f.userId))).map((f) => ({ id: f.id, date: f.date, kind: f.kind, text: f.text, name: f.userId && people.get(f.userId) ? displayName(people.get(f.userId)!) : null })),
     lastImport: lastImport ? { toDate: lastImport.toDate, at: lastImport.createdAt } : null,
   })
 })
@@ -68,7 +78,7 @@ attendanceRoutes.post('/flags/:id/log', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const f = await getFlag(db, intParam(c.req.param('id')))
-  requireReviewer(user, f.storeId, f.userId)
+  await requireReviewer(db, user, f.storeId, f.userId)
   if (f.status !== 'open') fail(409, 'That flag was already reviewed.')
   const b = await body<{ text: string; comment?: string }>(c)
   const text = b.text?.trim()
@@ -86,7 +96,7 @@ attendanceRoutes.post('/flags/:id/disregard', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const f = await getFlag(db, intParam(c.req.param('id')))
-  requireReviewer(user, f.storeId, f.userId)
+  await requireReviewer(db, user, f.storeId, f.userId)
   if (f.status !== 'open') fail(409, 'That flag was already reviewed.')
   const b = await body<{ reason: string; note: string }>(c)
   const why = validateDisregard(b.reason ?? '', b.note ?? '')
@@ -101,7 +111,7 @@ attendanceRoutes.post('/flags/:id/reopen', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const f = await getFlag(db, intParam(c.req.param('id')))
-  requireReviewer(user, f.storeId, f.userId)
+  await requireReviewer(db, user, f.storeId, f.userId)
   if (f.status === 'open') fail(409, 'That flag is already waiting for review.')
   const b = await body<{ reason?: string }>(c).catch(() => ({}) as { reason?: string })
   await db.batch([
@@ -117,10 +127,11 @@ attendanceRoutes.get('/record', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
+  const hidden = await hiddenFrom(db, user, storeId)
   const store = await storeById(db, storeId)
   const since = addDays(todayIn(store.timezone), -RECORD_DAYS)
-  const rows = (await db.select().from(schema.attendanceLog).where(and(eq(schema.attendanceLog.storeId, storeId), gte(schema.attendanceLog.date, since)))).filter((l) => !(user.access === 'manager' && l.userId === user.id))
+  const rows = (await db.select().from(schema.attendanceLog).where(and(eq(schema.attendanceLog.storeId, storeId), gte(schema.attendanceLog.date, since)))).filter((l) => !hidden.has(l.userId))
   const people = await names(db, rows.map((r) => r.userId))
   const by = new Map<number, typeof rows>()
   for (const r of rows) by.set(r.userId, [...(by.get(r.userId) ?? []), r])
@@ -146,7 +157,7 @@ attendanceRoutes.get('/record/:userId', async (c) => {
   const user = c.get('user')
   const p = await db.query.users.findFirst({ where: eq(schema.users.id, intParam(c.req.param('userId'), 'person')) })
   if (!p || p.storeId == null) fail(404, 'Person not found.')
-  requireReviewer(user, p.storeId, p.id)
+  await requireReviewer(db, user, p.storeId, p.id)
   const store = await storeById(db, p.storeId)
   const today = todayIn(store.timezone)
   const all = c.req.query('all') === '1'
@@ -169,7 +180,7 @@ attendanceRoutes.post('/record/:userId/note', async (c) => {
   const user = c.get('user')
   const p = await db.query.users.findFirst({ where: eq(schema.users.id, intParam(c.req.param('userId'), 'person')) })
   if (!p || p.storeId == null) fail(404, 'Person not found.')
-  requireReviewer(user, p.storeId, p.id)
+  await requireReviewer(db, user, p.storeId, p.id)
   const b = await body<{ date: string; text: string; comment?: string }>(c)
   const store = await storeById(db, p.storeId)
   if (!isValidDate(b.date) || b.date > todayIn(store.timezone)) fail(422, 'Pick a date that has already happened.')

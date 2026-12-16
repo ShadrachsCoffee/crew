@@ -183,6 +183,13 @@
       "when": 1797450711218,
       "tag": "0025_suggestion_dismissals",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797451834081,
+      "tag": "0026_covers",
+      "breakpoints": true
     }
   ]
 }

@@ -25,7 +25,7 @@ import { AutoScheduleBar } from './AutoSchedule'
 /** Promo-day columns are tinted with the brand red (docs/promos.md §2). */
 const PROMO_TINT = { background: 'var(--accent-wash)' }
 export function SchedulePage() {
-  const { store } = useApp()
+  const { store, covering } = useApp()
   const [week, setWeek] = useWeekParam()
   const forecast = useForecast(store?.id)
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
@@ -130,7 +130,7 @@ export function SchedulePage() {
       <DeadlineBanner storeId={store.id} currentWeek={week} compact />
       <SwapApprovals storeId={store.id} />
       <AutoScheduleBar data={d} week={week} onFill={(u) => setEditing({ date: u.date, startMin: u.startMin, endMin: u.endMin, position: u.position })} />
-      {d.unreadAlerts > 0 && (
+      {d.unreadAlerts > 0 && !covering && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-line bg-surface px-3 py-2 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <span>
             <span className="font-medium">
@@ -291,9 +291,11 @@ export function SchedulePage() {
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <PositionLegend positions={shownPositions} />
-        <Link href="/settings?tab=layout" className="text-[12.5px] font-medium text-accent hover:underline">
-          Change shop layout
-        </Link>
+        {!covering && (
+          <Link href="/settings?tab=layout" className="text-[12.5px] font-medium text-accent hover:underline">
+            Change shop layout
+          </Link>
+        )}
       </div>
 
       {editing && <ShiftModal data={d} init={editing} onClose={() => setEditing(null)} />}
