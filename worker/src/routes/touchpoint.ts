@@ -27,6 +27,7 @@ import {
 } from '../../../shared/touchpointReports'
 import { addDays, fmtDate, todayIn, zonedToUtc } from '../../../shared/dates'
 import { canOverseeStore } from '../../../shared/rules'
+import { feedProblem, sourceStores, syncStoreFeed, unmatchedEmployees } from '../lib/touchpointFeed'
 
 export const touchpointRoutes = new Hono<AppEnv>()
 
@@ -368,4 +369,94 @@ touchpointRoutes.put('/old-menu', async (c) => {
     db.insert(schema.auditLog).values(auditRow(user, { action: b.reset ? 'touchpoint.old_menu_reset' : 'touchpoint.old_menu_update', entity: 'settings', entityId: 'touchpoint', before, after: value })),
   ])
   return c.json({ ok: true, groups })
+})
+
+// ---- Automatic feed (read from the shared insights database; lib/touchpointFeed.ts) ----
+
+touchpointRoutes.get('/feed', async (c) => {
+  const db = c.get('db')
+  const store = await overseenStore(db, c.get('user'), c.req.query('storeId'))
+  const problem = feedProblem(c.env)
+  const [state] = await db.select().from(schema.touchpointFeedState).where(eq(schema.touchpointFeedState.storeId, store.id))
+  const days = await db.select().from(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id)).orderBy(desc(schema.touchpointFeedDays.date)).limit(14)
+  let sources: { serviceId: string; name: string; usedBy: string | null; syncedAt: number | null }[] = []
+  let unmatched: Awaited<ReturnType<typeof unmatchedEmployees>> = []
+  let people: { id: number; name: string; touchpointEmployeeId: string | null }[] = []
+  let sourceError: string | null = null
+  if (!problem) {
+    try {
+      const all = await sourceStores(c.env.TP_DB!)
+      const linked = await db.select({ id: schema.stores.id, name: schema.stores.name, sid: schema.stores.touchpointServiceId }).from(schema.stores)
+      sources = all.filter((s) => s.active).map((s) => ({ serviceId: s.service_id, name: s.name, usedBy: linked.find((l) => l.sid === s.service_id && l.id !== store.id)?.name ?? null, syncedAt: s.last_synced_ts == null ? null : s.last_synced_ts * (s.last_synced_ts < 1e12 ? 1000 : 1) }))
+      if (store.touchpointServiceId) {
+        unmatched = await unmatchedEmployees(db, c.env.TP_DB!, store, todayIn(store.timezone))
+        people = (await db.select().from(schema.users).where(and(eq(schema.users.storeId, store.id), eq(schema.users.active, true))).orderBy(schema.users.firstName, schema.users.lastName)).map((u) => ({ id: u.id, name: displayName(u), touchpointEmployeeId: u.touchpointEmployeeId }))
+      }
+    } catch (e) {
+      console.error('touchpoint feed source', e)
+      sourceError = 'Couldn\'t read the shared Touchpoint database.'
+    }
+  }
+  return c.json({ problem, sourceError, serviceId: store.touchpointServiceId, state: state ?? null, days, sources, unmatched, people })
+})
+
+touchpointRoutes.put('/feed/service', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId?: unknown; serviceId?: unknown }>(c)
+  const store = await overseenStore(db, user, b.storeId)
+  const serviceId = typeof b.serviceId === 'string' && b.serviceId.trim() ? b.serviceId.trim() : null
+  if (serviceId) {
+    const problem = feedProblem(c.env)
+    if (problem) fail(422, problem)
+    const all = await sourceStores(c.env.TP_DB!)
+    if (!all.some((s) => s.service_id === serviceId)) fail(422, 'That Touchpoint store isn\'t in the shared database.')
+    const [other] = await db.select({ name: schema.stores.name }).from(schema.stores).where(eq(schema.stores.touchpointServiceId, serviceId))
+    if (other && other.name !== store.name) fail(409, `${other.name} already uses that Touchpoint store.`)
+  }
+  if (serviceId === store.touchpointServiceId) return c.json({ ok: true })
+  await db.batch([
+    db.update(schema.stores).set({ touchpointServiceId: serviceId }).where(eq(schema.stores.id, store.id)),
+    // A different Touchpoint store: read every day again.
+    db.delete(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id)),
+    db.insert(schema.auditLog).values(auditRow(user, { action: 'touchpoint.feed_store', entity: 'store', entityId: store.id, storeId: store.id, before: { serviceId: store.touchpointServiceId }, after: { serviceId } })),
+  ])
+  return c.json({ ok: true })
+})
+
+touchpointRoutes.post('/feed/sync', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId?: unknown }>(c)
+  const store = await overseenStore(db, user, b.storeId)
+  const problem = feedProblem(c.env)
+  if (problem) fail(422, problem)
+  if (!store.touchpointServiceId) fail(422, 'Pick this shop\'s Touchpoint store first.')
+  const [state] = await db.select().from(schema.touchpointFeedState).where(eq(schema.touchpointFeedState.storeId, store.id))
+  if (state && Date.now() - state.lastRunAt < 60_000) fail(429, 'It just updated. Try again in a minute.')
+  const r = await syncStoreFeed(c.env, db, store, { actorId: user.id })
+  if (r.error) fail(422, 'Couldn\'t read the shared Touchpoint database. Try again in a few minutes.')
+  return c.json(r)
+})
+
+touchpointRoutes.post('/feed/match', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ storeId?: unknown; employeeId?: unknown; userId?: unknown }>(c)
+  const store = await overseenStore(db, user, b.storeId)
+  const employeeId = typeof b.employeeId === 'string' ? b.employeeId.trim() : ''
+  if (!employeeId) fail(422, 'Pick a Touchpoint employee.')
+  const userId = intParam(String(b.userId), 'person')
+  const [person] = await db.select().from(schema.users).where(and(eq(schema.users.id, userId), eq(schema.users.storeId, store.id)))
+  if (!person) fail(404, 'That person isn\'t on this shop\'s team.')
+  await db.batch([
+    db.update(schema.users).set({ touchpointEmployeeId: null }).where(and(eq(schema.users.storeId, store.id), eq(schema.users.touchpointEmployeeId, employeeId))),
+    db.update(schema.users).set({ touchpointEmployeeId: employeeId }).where(eq(schema.users.id, userId)),
+    // Read every day again so their earlier shifts come in.
+    db.delete(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id)),
+    db.insert(schema.auditLog).values(auditRow(user, { action: 'touchpoint.feed_match', entity: 'user', entityId: userId, storeId: store.id, before: { touchpointEmployeeId: person.touchpointEmployeeId }, after: { touchpointEmployeeId: employeeId } })),
+  ])
+  const problem = feedProblem(c.env)
+  if (!problem && store.touchpointServiceId) await syncStoreFeed(c.env, db, store, { actorId: user.id })
+  return c.json({ ok: true })
 })

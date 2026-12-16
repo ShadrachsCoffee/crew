@@ -352,7 +352,25 @@ const SHOT_OPTIONS: Record<string, number> = { '1 shot': 1, '2 shots': 2, '3 sho
 
 /** Counts drinks from an All Options report. Uses the "NM -" groups, plus the older size groups when present. */
 export function analyzeAllOptions(rows: string[][], oldMenu: Record<string, DrinkType> = DEFAULT_OLD_MENU_GROUPS): DrinkMix | { error: string } {
-  const g = optionGroups(rows)
+  return analyzeOptionGroups(optionGroups(rows), oldMenu)
+}
+
+/** Option rows (group, choice, count) from any source, e.g. the shared Touchpoint database's order options. */
+export function groupsFrom(rows: { group: string; choice: string; count: number }[]): Map<string, Map<string, number>> {
+  const g = new Map<string, Map<string, number>>()
+  for (const r of rows) {
+    const group = norm(r.group)
+    const opt = norm(r.choice)
+    if (!group || !(r.count > 0)) continue
+    const m = g.get(group) ?? new Map<string, number>()
+    m.set(opt, (m.get(opt) ?? 0) + Math.round(r.count))
+    g.set(group, m)
+  }
+  return g
+}
+
+/** Counts drinks from option groups. Uses the "NM -" groups, plus the older size groups when present. */
+export function analyzeOptionGroups(g: Map<string, Map<string, number>>, oldMenu: Record<string, DrinkType> = DEFAULT_OLD_MENU_GROUPS): DrinkMix | { error: string } {
   const sum = (group: string) => [...(g.get(norm(group))?.values() ?? [])].reduce((a, b) => a + b, 0)
   const get = (group: string, opt: string) => g.get(norm(group))?.get(norm(opt)) ?? 0
   const counts = emptyCounts()

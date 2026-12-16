@@ -17,6 +17,13 @@
       "database_name": "crew-db",
       "database_id": "e27c1c55-8290-48d0-9547-d11f3434a0da",
       "migrations_dir": "migrations"
+    },
+    {
+      // The shared Touchpoint database the shadrachs-insights sync fills. Crew only reads it (worker/src/lib/touchpointFeed.ts)
+      // and never calls the Touchpoint API itself: Touchpoint allows one request at a time.
+      "binding": "TP_DB",
+      "database_name": "touchpoint",
+      "database_id": "51528b9d-9fe0-4b49-a014-468805c17608"
     }
   ],
   "vars": {

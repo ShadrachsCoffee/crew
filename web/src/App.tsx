@@ -192,7 +192,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
         { href: '/workload', label: 'Station workload', icon: 'chart' },
-        ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint import', icon: 'upload' }] : []),
+        ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint data', icon: 'upload' }] : []),
       ],
     })
   }

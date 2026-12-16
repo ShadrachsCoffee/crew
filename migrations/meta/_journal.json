@@ -155,6 +155,13 @@
       "when": 1797441702830,
       "tag": "0021_touchpoint_sales_mix",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797451672885,
+      "tag": "0022_touchpoint_feed",
+      "breakpoints": true
     }
   ]
 }
