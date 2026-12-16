@@ -26,7 +26,7 @@ import {
   type GrossRevenueAnalysis,
 } from '../../../shared/touchpointReports'
 import { addDays, fmtDate, todayIn, zonedToUtc } from '../../../shared/dates'
-import { canOverseeStore } from '../../../shared/rules'
+import { canManageStore, canOverseeStore } from '../../../shared/rules'
 import { feedProblem, sourceStores, syncStoreFeed, unmatchedEmployees } from '../lib/touchpointFeed'
 
 export const touchpointRoutes = new Hono<AppEnv>()
@@ -35,6 +35,15 @@ type Store = typeof schema.stores.$inferSelect
 
 function requireOversee(user: CurrentUser, storeId: number) {
   if (!canOverseeStore(user, storeId)) fail(403, 'Only regional managers (for their stores) and admins can import Touchpoint files.')
+}
+
+/** Store managers (their store), regionals (their assigned stores) and admins: the automatic feed. */
+async function managedStore(db: DB, user: CurrentUser, raw: unknown): Promise<Store> {
+  const storeId = intParam(String(raw), 'store')
+  if (!canManageStore(user, storeId)) fail(403, 'You can only see Touchpoint data for your own stores.')
+  const store = await storeById(db, storeId)
+  if (store.kind !== 'store') fail(422, 'Pick a store.')
+  return store
 }
 
 async function overseenStore(db: DB, user: CurrentUser, raw: unknown): Promise<Store> {
@@ -375,7 +384,7 @@ touchpointRoutes.put('/old-menu', async (c) => {
 
 touchpointRoutes.get('/feed', async (c) => {
   const db = c.get('db')
-  const store = await overseenStore(db, c.get('user'), c.req.query('storeId'))
+  const store = await managedStore(db, c.get('user'), c.req.query('storeId'))
   const problem = feedProblem(c.env)
   const [state] = await db.select().from(schema.touchpointFeedState).where(eq(schema.touchpointFeedState.storeId, store.id))
   const days = await db.select().from(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id)).orderBy(desc(schema.touchpointFeedDays.date)).limit(14)
@@ -383,11 +392,13 @@ touchpointRoutes.get('/feed', async (c) => {
   let unmatched: Awaited<ReturnType<typeof unmatchedEmployees>> = []
   let people: { id: number; name: string; touchpointEmployeeId: string | null }[] = []
   let sourceError: string | null = null
+  let linkedName: string | null = null
   if (!problem) {
     try {
       const all = await sourceStores(c.env.TP_DB!)
+      linkedName = all.find((s) => s.service_id === store.touchpointServiceId)?.name ?? null
       const linked = await db.select({ id: schema.stores.id, name: schema.stores.name, sid: schema.stores.touchpointServiceId }).from(schema.stores)
-      sources = all.filter((s) => s.active).map((s) => ({ serviceId: s.service_id, name: s.name, usedBy: linked.find((l) => l.sid === s.service_id && l.id !== store.id)?.name ?? null, syncedAt: s.last_synced_ts == null ? null : s.last_synced_ts * (s.last_synced_ts < 1e12 ? 1000 : 1) }))
+      if (c.get('user').access === 'admin') sources = all.filter((s) => s.active).map((s) => ({ serviceId: s.service_id, name: s.name, usedBy: linked.find((l) => l.sid === s.service_id && l.id !== store.id)?.name ?? null, syncedAt: s.last_synced_ts == null ? null : s.last_synced_ts * (s.last_synced_ts < 1e12 ? 1000 : 1) }))
       if (store.touchpointServiceId) {
         unmatched = await unmatchedEmployees(db, c.env.TP_DB!, store, todayIn(store.timezone))
         people = (await db.select().from(schema.users).where(and(eq(schema.users.storeId, store.id), eq(schema.users.active, true))).orderBy(schema.users.firstName, schema.users.lastName)).map((u) => ({ id: u.id, name: displayName(u), touchpointEmployeeId: u.touchpointEmployeeId }))
@@ -397,13 +408,14 @@ touchpointRoutes.get('/feed', async (c) => {
       sourceError = 'Couldn\'t read the shared Touchpoint database.'
     }
   }
-  return c.json({ problem, sourceError, serviceId: store.touchpointServiceId, state: state ?? null, days, sources, unmatched, people })
+  return c.json({ problem, sourceError, serviceId: store.touchpointServiceId, linkedName, canPick: c.get('user').access === 'admin', state: state ?? null, days, sources, unmatched, people })
 })
 
 touchpointRoutes.put('/feed/service', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const b = await body<{ storeId?: unknown; serviceId?: unknown }>(c)
+  if (user.access !== 'admin') fail(403, 'Only admins pick which Touchpoint store a shop is.')
   const store = await overseenStore(db, user, b.storeId)
   const serviceId = typeof b.serviceId === 'string' && b.serviceId.trim() ? b.serviceId.trim() : null
   if (serviceId) {
@@ -428,7 +440,7 @@ touchpointRoutes.post('/feed/sync', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const b = await body<{ storeId?: unknown }>(c)
-  const store = await overseenStore(db, user, b.storeId)
+  const store = await managedStore(db, user, b.storeId)
   const problem = feedProblem(c.env)
   if (problem) fail(422, problem)
   if (!store.touchpointServiceId) fail(422, 'Pick this shop\'s Touchpoint store first.')
@@ -443,7 +455,7 @@ touchpointRoutes.post('/feed/match', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const b = await body<{ storeId?: unknown; employeeId?: unknown; userId?: unknown }>(c)
-  const store = await overseenStore(db, user, b.storeId)
+  const store = await managedStore(db, user, b.storeId)
   const employeeId = typeof b.employeeId === 'string' ? b.employeeId.trim() : ''
   if (!employeeId) fail(422, 'Pick a Touchpoint employee.')
   const userId = intParam(String(b.userId), 'person')

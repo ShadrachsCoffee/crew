@@ -98,7 +98,16 @@ export function TouchpointPage() {
   if (preview.data) last.current = preview.data
   if (preview.isIdle && !preview.data) last.current = null
   if (!store) return <Empty title="No store assigned" />
-  if (!isOverseer) return <Empty title="Regional managers and admins only" icon="x" />
+  // Store managers see only the feed; uploads, history and menu groups stay with regionals and admins.
+  if (!isOverseer)
+    return (
+      <div className="animate-fade-in">
+        <PageHeader title="Touchpoint data" subtitle={`${store.name} · timecards, sales by hour and drink mix come in from Touchpoint automatically`} />
+        <div className="max-w-3xl">
+          <FeedPanel storeId={store.id} storeName={store.name} />
+        </div>
+      </div>
+    )
   const p = preview.data ?? (preview.isPending ? last.current : null)
   const sending = files.length ? files : paste.trim() ? [{ name: 'Pasted rows', csv: paste }] : []
 
@@ -523,6 +532,8 @@ interface Feed {
   problem: string | null
   sourceError: string | null
   serviceId: string | null
+  linkedName: string | null
+  canPick: boolean
   state: { lastRunAt: number; lastChangedAt: number | null; lastError: string | null; sourceSyncedAt: number | null; sourceFullDay: string | null } | null
   days: FeedDay[]
   sources: { serviceId: string; name: string; usedBy: string | null; syncedAt: number | null }[]
@@ -575,7 +586,13 @@ function FeedPanel({ storeId, storeName }: { storeId: number; storeName: string 
       ) : (
         <div className="flex flex-col gap-4">
           {f.sourceError && <ErrorNote error={new Error(f.sourceError)} />}
-          <Field label="Touchpoint store" hint="Which Touchpoint location is this shop. Data comes from the Shadrach's Insights sync, which reads Touchpoint for every shop.">
+          {!f.canPick ? (
+            <p className="text-sm">
+              Touchpoint store: <b>{f.serviceId ? `${f.linkedName ?? f.serviceId} (${f.serviceId})` : 'Not connected yet'}</b>
+              {!f.serviceId && <span className="text-muted"> · an admin connects it</span>}
+            </p>
+          ) : (
+            <Field label="Touchpoint store" hint="Which Touchpoint location is this shop. Admins only. Data comes from the Shadrach's Insights sync, which reads Touchpoint for every shop.">
             <Select
               value={f.serviceId ?? ''}
               disabled={setService.isPending}
@@ -590,7 +607,8 @@ function FeedPanel({ storeId, storeName }: { storeId: number; storeName: string 
                 </option>
               ))}
             </Select>
-          </Field>
+            </Field>
+          )}
           {setService.error && <ErrorNote error={setService.error} />}
           {sync.error && <ErrorNote error={sync.error} />}
 
