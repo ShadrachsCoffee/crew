@@ -76,6 +76,7 @@ authRoutes.post('/verify', async (c) => {
   }
   if (!ok || !user || !user.active) fail(401, "That code didn't work. Check it or send a new one.")
 
+  await db.update(schema.users).set({ lastSignInAt: Date.now() }).where(eq(schema.users.id, user.id))
   const token = randomToken()
   await db.insert(schema.sessions).values({
     id: await sha256(token),

@@ -97,6 +97,7 @@ export interface Settings {
     reviewDays: number
     raiseDays: number
     dueSoonDays: number
+    areas: string[] // rated 1–4 on each review (docs/team-records.md; Dustin's default, confirm with Robby)
   }
   scheduling: {
     weeksAhead: number
@@ -118,6 +119,7 @@ export interface Settings {
   }
   permissions: {
     crewSeeReportCards: boolean
+    crewSeeReviews: boolean // employees see their own reviews (off in v1, docs/team-records.md)
   }
   followUps: FollowUpRules
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
@@ -138,7 +140,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   followUps: DEFAULT_FOLLOW_UP_RULES,
   shopReport: DEFAULT_SHOP_REPORT,
-  reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14 },
+  reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {
     weeksAhead: 13,
     maxShiftMinutes: 12 * 60,
@@ -151,7 +153,7 @@ export const DEFAULT_SETTINGS: Settings = {
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
   approvals: { regionalChangesNeedAdmin: false },
-  permissions: { crewSeeReportCards: false },
+  permissions: { crewSeeReportCards: false, crewSeeReviews: false },
   adminTime: DEFAULT_ADMIN_TIME,
   hq: { timesheetApproverId: null },
   payroll: { anchorPayday: '2026-12-11', periodDays: 14, periodEndsDaysBeforePayday: 5, deadlineDaysBeforePayday: 3, deadlineMinutes: 12 * 60, reminderMinutes: 8 * 60 },

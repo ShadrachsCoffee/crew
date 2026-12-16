@@ -160,7 +160,7 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
 /** Segmented control for small option sets (tabs, filters). */
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[] }) {
   return (
-    <div className="inline-flex max-w-full overflow-x-auto rounded-[10px] border border-line bg-sunken p-0.5">
+    <div className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] rounded-[10px] border border-line bg-sunken p-0.5">
       {options.map((o) => (
         <button
           key={o.value}

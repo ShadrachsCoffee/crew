@@ -232,6 +232,7 @@ export interface RaiseRequest {
   requestedByName?: string
   decidedByName?: string | null
   canDecide?: boolean
+  latestReview?: import('../pages/Person').Review | null
 }
 
 export interface FollowUp {

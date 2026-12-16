@@ -38,6 +38,7 @@ import {
 } from '../../../shared/rules'
 import { hqStore } from './hq'
 import { canPlaceOrders } from '../../../shared/orders'
+import { latestReviews } from './people'
 
 type UserRow = typeof schema.users.$inferSelect
 
@@ -312,19 +313,6 @@ teamRoutes.post('/:id/pin', async (c) => {
   fail(409, 'Could not find a free PIN. Try entering one.')
 })
 
-teamRoutes.post('/:id/review', async (c) => {
-  const db = c.get('db')
-  const user = c.get('user')
-  const u = await getPerson(db, intParam(c.req.param('id')))
-  requireCanManagePerson(user, u)
-  const b = await body<{ date?: string }>(c)
-  const date = b.date ?? todayIn('America/Chicago')
-  if (!isValidDate(date)) fail(422, 'Invalid date.')
-  await db.update(schema.users).set({ lastReviewDate: date }).where(eq(schema.users.id, u.id))
-  await audit(db, user, { action: 'review_done', entity: 'user', entityId: u.id, storeId: u.storeId, before: { lastReviewDate: u.lastReviewDate }, after: { lastReviewDate: date } })
-  return c.json({ ok: true })
-})
-
 // ---------------------------------------------------------------------------
 // Follow-ups
 // ---------------------------------------------------------------------------
@@ -521,6 +509,8 @@ raiseRoutes.get('/', async (c) => {
   const people = new Map((await usersByIds(db, ids)).map((u) => [u.id, u]))
   const stores = new Map((await allStores(db)).map((s) => [s.id, s.name]))
   const settings = await loadSettings(db)
+  // The latest written review sits next to each request (docs/team-records.md §2).
+  const reviews = await latestReviews(db, rows.map((r) => r.userId))
   return c.json(
     rows
       .filter((r) => !status || r.status === status)
@@ -534,6 +524,7 @@ raiseRoutes.get('/', async (c) => {
           requestedByName: people.get(r.requestedBy) ? displayName(people.get(r.requestedBy)!) : '?',
           decidedByName: r.decidedBy && people.get(r.decidedBy) ? displayName(people.get(r.decidedBy)!) : null,
           canDecide: canDecideRaise(user, r, settings),
+          latestReview: r.userId === user.id ? null : (reviews.get(r.userId) ?? null),
         }
       }),
   )

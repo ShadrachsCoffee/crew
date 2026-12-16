@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'wouter'
 import { ACCESS, ACCESS_LABEL, LEFT_REASON_LABEL, LEFT_REASONS, ROLE_LABEL, ROLES, type Access, type LeftReason, type Role } from '../../../shared/constants'
 import { fmtDate, fmtMoney, fmtPhone } from '../../../shared/dates'
 import { canRecommendRaise, percentChange } from '../../../shared/rules'
@@ -13,7 +14,7 @@ import { preferenceSummary, type Availability, type Preferences } from '../../..
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
 const centsToDollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2))
 
-function DuePill({ label, state, date }: { label: string; state?: 'overdue' | 'due' | null; date?: string | null }) {
+export function DuePill({ label, state, date }: { label: string; state?: 'overdue' | 'due' | null; date?: string | null }) {
   if (!state || !date) return null
   return <Pill status={state === 'overdue' ? 'warning' : 'pending'}>{`${label} ${state === 'overdue' ? 'overdue' : 'due'} ${fmtDate(date)}`}</Pill>
 }
@@ -27,6 +28,7 @@ const RAISE_STATUS: Record<RaiseRequest['status'], [Status, string]> = {
 
 export function TeamPage() {
   const { store, me } = useApp()
+  const [, navigate] = useLocation()
   const isAdmin = me.user.access === 'admin'
   const openFollowUp = Number(new URLSearchParams(window.location.search).get('followup')) || null
   const [tab, setTab] = useState<'team' | 'follow' | 'raises'>(openFollowUp ? 'follow' : 'team')
@@ -90,7 +92,7 @@ export function TeamPage() {
             {people.map((p) => (
               <Row
                 key={p.id}
-                onClick={() => setSelected(p)}
+                onClick={() => (p.storeId != null && p.id !== me.user.id ? navigate(`/team/${p.id}`) : setSelected(p))}
                 actions={
                   scope === 'store' && p.active ? (
                     <Button size="sm" variant="ghost" onClick={() => setPrefsFor(p)}>
@@ -172,7 +174,7 @@ export function changeSummary(r: Pick<RaiseRequest, 'fromRole' | 'toRole' | 'fro
 
 // ---------------------------------------------------------------------------
 
-function PersonModal({ person: p, onClose }: { person: Person; onClose: () => void }) {
+export function PersonModal({ person: p, onClose }: { person: Person; onClose: () => void }) {
   const { me } = useApp()
   const canEditPay = me.user.access === 'admin' || me.user.access === 'regional'
   const isAdmin = me.user.access === 'admin'
@@ -205,7 +207,6 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
     if (isAdmin && access === 'regional') b.regionalStoreIds = regional
     return api<{ awaitingAdmin?: boolean }>(`/team/${p.id}`, { method: 'PATCH', body: b })
   })
-  const review = useAction(() => api(`/team/${p.id}/review`, { body: {} }))
   const pin = useAction(() => api<{ pin: string }>(`/team/${p.id}/pin`, { body: pinInput ? { pin: pinInput } : {} }))
   const setActive = useAction((active: boolean) => api(`/team/${p.id}`, { method: 'PATCH', body: { active } }))
   const [leaving, setLeaving] = useState(false)
@@ -373,11 +374,8 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
         )}
 
         <section className="flex flex-col gap-3 border-t border-line pt-4">
-          <Eyebrow>Review & clock-in PIN</Eyebrow>
+          <Eyebrow>Clock-in PIN</Eyebrow>
           <div className="flex flex-wrap items-end gap-2">
-            <Button icon="check" loading={review.isPending} onClick={() => review.mutate(undefined, { onSuccess: () => toast('Review marked done today.') })}>
-              Mark review done
-            </Button>
             {p.storeId != null && (
               <>
                 <Input className="w-32" inputMode="numeric" placeholder="New PIN (optional)" value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))} />
@@ -393,7 +391,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
               <div className="text-[12px] text-muted">It won’t be shown again.</div>
             </div>
           )}
-          <ErrorNote error={pin.error ?? review.error} />
+          <ErrorNote error={pin.error} />
         </section>
 
         <ErrorNote error={save.error ?? setActive.error} />

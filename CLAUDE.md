@@ -10,7 +10,7 @@ This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` fo
 - **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
 - **Stores:** `docs/stores.md` (seed data for all 15 locations)
 - **Roadmap:** `docs/ROADMAP.md` (what's done, what's waiting on Robby, which feature branch comes next). Read it at the start of a session; update it when a branch is merged or a decision is made.
-- **Feature specs (proposed, pending Robby's OK):** `docs/shift-swaps.md`, `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`, `docs/phone-layout.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
+- **Feature specs (proposed, pending Robby's OK):** `docs/shift-swaps.md`, `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`, `docs/phone-layout.md`, `docs/team-records.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
 - **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
 
 ---
@@ -137,6 +137,7 @@ The original tablet design, kept for reference:
   - Everyone else: review every 180 days, raise check after 365 days at the same role and wage
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done (with an optional outcome note). Managers add their own any time.
+- **Team records** *(decided by Dustin, Dec 16, 2026; `docs/team-records.md`)*: each person has a page (Team → a name) with their whole history, last 4 weeks, open follow-ups and, for their first 30 days, a new-hire checklist. **Reviews** are written (Speed, Quality, Teamwork, Reliability rated Needs work / Getting there / Solid / Standout, plus strengths and what to work on; areas in `settings.reviews.areas`) and set the last review date. **Coaching notes** (coaching, verbal warning, written warning) record what happened and what was agreed, with an optional check-in follow-up. The author can correct either for 7 days; both are audit-logged and never deleted. Employees never see them in v1; nobody opens their own record. The regional sees the latest review on raise requests. Rules in `shared/teamRecords.ts`.
 - **Automatic follow-ups** *(decided by Dustin, Dec 10, 2026)*, created for the store manager with a summary of the employee (role, tenure, hours scheduled vs worked, late clock-ins, timecard problems, preferences, earlier follow-ups):
   - Trainees: every 2 weeks (the first 2 weeks after hire; the next is scheduled when one is done).
   - Animals, Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done).

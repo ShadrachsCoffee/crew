@@ -7,8 +7,8 @@ import { POSITION_LABEL, ROLE_LABEL } from '../../../shared/constants'
 import { addDays, fmtDate, fmtDateLong, fmtDuration, fmtMinutesOfDay, fmtTimeIn, fmtWeek } from '../../../shared/dates'
 import { WEEK_STATUS_LABEL, type WeekStatus as AdminWeekStatus } from '../../../shared/adminTime'
 import { useApp } from '../App'
-import { api, useAction, useApi, type FollowUp, type MissedPunch, type RaiseRequest, type Shift, type Store, type TimeOffRequest } from '../lib/api'
-import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar, toast } from '../ui/kit'
+import { useApi, type FollowUp, type MissedPunch, type RaiseRequest, type Shift, type Store, type TimeOffRequest } from '../lib/api'
+import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, Row, SegmentBar } from '../ui/kit'
 import { PayPeriodBanner } from './Payroll'
 import { AvailabilityRequestsPanel } from './Availability'
 import { StoreCalendarPanel } from './Calendar'
@@ -56,7 +56,6 @@ export function DashboardPage() {
   const weeks = useApi<WeekStatus[]>(store ? `/schedule/weeks?storeId=${store.id}` : null)
   const swaps = useApi<{ requests: SwapReq[] }>(store ? `/swaps?storeId=${store.id}` : null)
   const swapCount = swaps.data?.requests.length ?? 0
-  const review = useAction((id: number) => api(`/team/${id}/review`, { body: {} }))
   const [openFollowUp, setOpenFollowUp] = useState<number | null>(null)
   if (!store) return <Empty title="No store assigned">Ask an admin to assign you to a store.</Empty>
   if (q.isLoading || !q.data) return <Loading />
@@ -128,7 +127,7 @@ export function DashboardPage() {
                   key={`rv${r.id}`}
                   title={r.name}
                   meta={`Review ${r.reviewDue === 'overdue' ? 'overdue since' : 'due'} ${fmtDate(r.nextReview)} · ${r.role ? ROLE_LABEL[r.role as keyof typeof ROLE_LABEL] : ''}`}
-                  actions={<Button size="sm" loading={review.isPending && review.variables === r.id} onClick={() => review.mutate(r.id, { onSuccess: () => toast(`Review marked done for ${r.name}.`) })}>Mark done</Button>}
+                  actions={<Button size="sm" onClick={() => navigate(`/team/${r.id}?review=1`)}>Write review</Button>}
                 />
               ))}
             </Section>

@@ -113,7 +113,7 @@ describe('permissions', () => {
   it('report cards are a permission setting, off for crew by default', () => {
     expect(canSeeReportCards(crew, S)).toBe(false)
     expect(canSeeReportCards(manager, S)).toBe(true)
-    expect(canSeeReportCards(crew, { ...S, permissions: { crewSeeReportCards: true } })).toBe(true)
+    expect(canSeeReportCards(crew, { ...S, permissions: { crewSeeReportCards: true, crewSeeReviews: false } })).toBe(true)
   })
 })
 

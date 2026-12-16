@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ReviewBody } from './Person'
 import { useLocation } from 'wouter'
 import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { fmtDate, fmtDuration, fmtMoney, fmtWeek } from '../../../shared/dates'
@@ -256,6 +257,20 @@ function ReviewModal({ req: r, onClose }: { req: RaiseRequest; onClose: () => vo
         <div className="rounded-xl border border-line bg-surface p-3">
           <Eyebrow>Manager’s note</Eyebrow>
           <p className="mt-1 text-[13.5px]">{r.note}</p>
+        </div>
+        <div className="rounded-xl border border-line bg-surface p-3">
+          <Eyebrow>Latest review</Eyebrow>
+          {r.latestReview ? (
+            <div className="mt-1">
+              <div className="mb-1 text-[12px] text-faint">
+                {fmtDate(r.latestReview.date)}, {r.latestReview.date.slice(0, 4)}
+                {r.latestReview.byName ? ` · ${r.latestReview.byName}` : ''}
+              </div>
+              <ReviewBody r={r.latestReview} />
+            </div>
+          ) : (
+            <p className="mt-1 text-[13px] text-muted">No written review yet.</p>
+          )}
         </div>
         <div className="rounded-xl border border-dashed border-line-strong p-3">
           <Eyebrow>Report card</Eyebrow>

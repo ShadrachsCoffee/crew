@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { PersonPage } from './pages/Person'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ACCESS_LABEL } from '../../shared/constants'
 import { api, ApiError, queryClient, useApi, type Me, type Store } from './lib/api'
@@ -126,6 +127,7 @@ function Authed() {
               <Route path="/time-off" component={TimeOffPage} />
               <Route path="/timesheets" component={TimesheetsPage} />
               <Route path="/team" component={TeamPage} />
+              <Route path="/team/:id" component={PersonPage} />
               <Route path="/settings" component={SettingsPage} />
             </>
           )}

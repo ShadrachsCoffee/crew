@@ -52,6 +52,7 @@ export const users = sqliteTable(
     leftDate: text('left_date'),
     leftReason: text('left_reason', { enum: ['quit', 'let_go', 'no_show', 'moved', 'school', 'other'] }),
     leftNote: text('left_note'),
+    lastSignInAt: integer('last_sign_in_at'), // new-hire checklist (docs/team-records.md)
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
@@ -144,6 +145,45 @@ export const autoScheduleSettings = sqliteTable('auto_schedule_settings', {
   updatedBy: integer('updated_by').references(() => users.id),
   updatedAt: integer('updated_at'),
 })
+
+/** Written reviews (docs/team-records.md). Saving one sets users.last_review_date. Never deleted. */
+export const reviews = sqliteTable(
+  'reviews',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    date: text('date').notNull(),
+    ratings: text('ratings', { mode: 'json' }).$type<Record<string, number>>().notNull(), // area -> 1..4
+    strengths: text('strengths').notNull(),
+    workOn: text('work_on').notNull(),
+    goals: text('goals'),
+    note: text('note'),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [index('reviews_user_date').on(t.userId, t.date)],
+)
+
+/** Coaching talks and warnings (docs/team-records.md). Managers, regionals and admins only. Never deleted. */
+export const coachingNotes = sqliteTable(
+  'coaching_notes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    kind: text('kind', { enum: ['coaching', 'verbal_warning', 'written_warning'] }).notNull(),
+    date: text('date').notNull(),
+    what: text('what').notNull(),
+    agreed: text('agreed').notNull(),
+    followUpId: integer('follow_up_id').references(() => followUps.id), // the "Check in on" follow-up, if any
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [index('coaching_notes_user_date').on(t.userId, t.date)],
+)
 
 /** Shift swaps (docs/shift-swaps.md): a shift given away or traded, waiting for a teammate and then the store manager. */
 export const shiftRequests = sqliteTable(
