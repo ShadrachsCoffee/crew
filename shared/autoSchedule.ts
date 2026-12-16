@@ -12,6 +12,7 @@ import type { Availability, Preferences } from './availability'
 import type { DayHours } from './calendar'
 import type { Promo } from './promos'
 import { DAY_MAX_MINUTES, MIN_SHIFT_MINUTES } from './rules'
+import { fairnessAverage, fairnessCounts, type FairCounts } from './fairness'
 
 // ---------------------------------------------------------------------------
 // Rules (per store, Rules dialog) and scoring weights
@@ -93,6 +94,8 @@ export const AUTO_WEIGHTS = {
   random: 6, // ± half of this, so identical weeks don't come out the same
   secondShift: -18, // already working that day: a second shift goes to them only when it suits better than someone off
   partShift: -10, // a shift cut to fit someone's availability: only when no one can work it all
+  fairClose: -6, // per close above the team average (last 3 weeks and this one), so closes are spread out
+  fairSaturday: -6, // per Saturday above the team average, same window
 }
 
 const int = (v: unknown, d: number, min: number, max: number) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? (v as number) : d)
@@ -433,7 +436,19 @@ export function generateWeek(input: GenInput): GenResult {
 
   const workedBaseThisWeek = (id: number, base: Position) => all().some((s) => s.userId === id && s.segments.some((x) => POSITION_BASE[x.position as ShiftPosition] === base))
 
-  function score(p: GenPerson, date: string, start: number, end: number, pos: ShiftPosition, leadSlot: boolean): number {
+  // Opens, closes and Saturdays so far (history and this week), recounted only when shifts were added.
+  let fairAt = -1
+  let fair: { counts: Map<number, FairCounts>; avg: FairCounts } = { counts: new Map(), avg: { opens: 0, closes: 0, saturdays: 0 } }
+  const fairness = () => {
+    if (fairAt !== created.length) {
+      const counts = fairnessCounts([...input.history, ...all()])
+      fair = { counts, avg: fairnessAverage(counts) }
+      fairAt = created.length
+    }
+    return fair
+  }
+
+  function score(p: GenPerson, date: string, start: number, end: number, pos: ShiftPosition, leadSlot: boolean, kind?: SlotKind): number {
     const base = POSITION_BASE[pos]
     let s = p.role === 'trainee' ? W.skillFallbackTrainee : W.skillFallback
     if (rules.aimRequestedHours) {
@@ -452,6 +467,12 @@ export function generateWeek(input: GenInput): GenResult {
     }
     if (offOn(input.pendingOff, p.id, date)) s += W.pendingTimeOff
     if (onDay(p.id, date)) s += W.secondShift
+    if (kind === 'close' || weekdayIndex(date) === 5) {
+      const f = fairness()
+      const mine = f.counts.get(p.id) ?? { opens: 0, closes: 0, saturdays: 0 }
+      if (kind === 'close') s += Math.max(0, mine.closes - f.avg.closes) * W.fairClose
+      if (weekdayIndex(date) === 5) s += Math.max(0, mine.saturdays - f.avg.saturdays) * W.fairSaturday
+    }
     if (p.role === 'trainee' && (base === 'window' || leadSlot)) s += W.traineeWindowOrLead
     if (p.role === 'manager') s += W.manager
     if (isMgr(p.role)) {
@@ -473,7 +494,7 @@ export function generateWeek(input: GenInput): GenResult {
         block(why, p.id, date)
         continue
       }
-      const sc = score(p, date, start, end, pos, leadSlot)
+      const sc = score(p, date, start, end, pos, leadSlot, kind)
       if (sc > bestScore) {
         best = p
         bestScore = sc
@@ -513,7 +534,7 @@ export function generateWeek(input: GenInput): GenResult {
           continue
         }
         // Longer pieces cover more of the slot: a small nudge toward them.
-        const sc = score(p, date, s, e, pos, false) + W.partShift + (e - s) / 60
+        const sc = score(p, date, s, e, pos, false, kind) + W.partShift + (e - s) / 60
         if (sc > bestScore) {
           best = { p, s, e }
           bestScore = sc
@@ -583,7 +604,7 @@ export function generateWeek(input: GenInput): GenResult {
             block(why, p.id, g.date)
             continue
           }
-          const sc = score(p, g.date, start, end, pos, true)
+          const sc = score(p, g.date, start, end, pos, true, g.kind)
           if (sc > bestScore) {
             best = { p, pos }
             bestScore = sc

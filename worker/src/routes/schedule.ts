@@ -1,14 +1,16 @@
 import { Hono } from 'hono'
-import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
 import { notify } from '../lib/sms'
+import { runEdits } from '../lib/autoEdits'
 import { addDays, fmtWeek, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { lastSchedulableDate, validateShift, type Segment } from '../../../shared/rules'
 import { layoutPositions, positionsOutsideLayout, shopLayout, validateLayout, type ShopLayout } from '../../../shared/shopLayout'
 import { storeAvailability } from './availability'
 import { calendarDays, unreadAlertCount } from './calendar'
 import { promosFor } from '../lib/promos'
+import { fairnessAverage, fairnessCounts } from '../../../shared/fairness'
 import { buildMinutesFor, deadlineStatus, publishDeadline, publishedOnTime, standardText } from '../../../shared/deadlines'
 
 type Store = typeof schema.stores.$inferSelect
@@ -111,6 +113,9 @@ scheduleRoutes.get('/', async (c) => {
     unreadAlertCount(db, storeId),
     promosFor(db, storeId, days[0], days[5]),
   ])
+  // Opens, closes and Saturdays over the last 4 weeks (3 before this one and this one), for spreading the hard shifts.
+  const recent = await db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, addDays(week, -21)), lte(schema.shifts.date, days[5])))
+  const fairCounts = fairnessCounts(recent.map((s) => shiftOut(s, store.timezone)))
   const templates = await db.select().from(schema.shiftTemplates).where(eq(schema.shiftTemplates.storeId, storeId)).orderBy(asc(schema.shiftTemplates.startMin), asc(schema.shiftTemplates.name))
   const today = todayIn(store.timezone)
   return c.json({
@@ -134,6 +139,7 @@ scheduleRoutes.get('/', async (c) => {
     ...(await storeAvailability(db, storeId)),
     shifts: shifts.map((s) => shiftOut(s, store.timezone)),
     timeOff: timeOff.map((t) => ({ id: t.id, userId: t.userId, startDate: t.startDate, endDate: t.endDate, status: t.status, type: t.type })),
+    fairness: { counts: Object.fromEntries(fairCounts), avg: fairnessAverage(fairCounts), from: addDays(week, -21) },
     templates: templates.map((t) => ({ id: t.id, name: t.name, startMin: t.startMin, endMin: t.endMin, position: t.position })),
   })
 })
@@ -416,7 +422,10 @@ scheduleRoutes.post('/publish', async (c) => {
   const deadline = publishDeadline(week, settings.scheduling, store.timezone)
   // Late stays marked: on time is judged by the first publish only.
   const onTime = publishedOnTime(first ? now : before!.firstPublishedAt, deadline)
-  await audit(db, user, { action: 'publish', entity: 'week', entityId: `${storeId}:${week}`, storeId, after: { first, onTime, deadline: deadline.at } })
+  // What the manager changed after auto-schedule's draft, kept for tuning it (docs/auto-schedule.md).
+  const run = await db.query.autoScheduleRuns.findFirst({ where: and(eq(schema.autoScheduleRuns.storeId, storeId), eq(schema.autoScheduleRuns.weekStart, week)), orderBy: desc(schema.autoScheduleRuns.id) })
+  const autoEdits = run && run.undoneAt == null ? { runId: run.id, ...(await runEdits(db, run)) } : null
+  await audit(db, user, { action: 'publish', entity: 'week', entityId: `${storeId}:${week}`, storeId, after: { first, onTime, deadline: deadline.at, autoEdits } })
   const people = await db.selectDistinct({ userId: schema.shifts.userId }).from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, week), lte(schema.shifts.date, addDays(week, 5))))
   c.executionCtx.waitUntil(notify(c.env, db, people.map((p) => p.userId), 'schedule_published', `Your ${store.name} schedule for ${fmtWeek(week)} is posted. Open Crew to see your shifts.`))
   return c.json({ ok: true, notified: people.length })

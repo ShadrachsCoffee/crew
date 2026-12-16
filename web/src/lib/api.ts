@@ -1,3 +1,4 @@
+import type { FairCounts } from '../../../shared/fairness'
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, PunchType, Role, Settings, ShiftPosition } from '../../../shared/constants'
 import type { ShopLayout } from '../../../shared/shopLayout'
@@ -119,6 +120,8 @@ export interface SchedulePayload {
   hoursLimits: HoursLimits
   unreadAlerts: number
   templates: { id: number; name: string; startMin: number; endMin: number; position: ShiftPosition }[]
+  /** Last 4 weeks (3 before this one and this one): opens, closes, Saturdays per person and the team average. */
+  fairness: { counts: Record<number, FairCounts>; avg: FairCounts; from: string }
 }
 
 export interface Person {

@@ -105,6 +105,23 @@ describe('generating a week', () => {
     expect(r.summary.noAvailability.map((x) => x.userId)).toEqual([7])
   })
 
+  it('spreads closes and Saturdays: someone who closed every day lately gets fewer', () => {
+    // P5 (an Animal) closed every day for the last 3 weeks and worked every Saturday.
+    const history: GenShift[] = []
+    for (let w = 1; w <= 3; w++) for (const d of days) history.push({ userId: 5, date: addDays(d, -7 * w), startMin: 10 * 60 + 30, endMin: 18 * 60 + 30, segments: [{ position: 'window', minutes: 480 }] })
+    const closes = (r: ReturnType<typeof generateWeek>) => r.shifts.filter((s) => s.userId === 5 && s.note?.startsWith('Closer')).length
+    const sats = (r: ReturnType<typeof generateWeek>) => r.shifts.filter((s) => s.userId === 5 && s.date === days[5]).length
+    let withHistory = 0
+    let without = 0
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const a = generateWeek(input({ seed, history }))
+      const b = generateWeek(input({ seed }))
+      withHistory += closes(a) + sats(a)
+      without += closes(b) + sats(b)
+    }
+    expect(withHistory).toBeLessThan(without)
+  })
+
   it('no shift under 3 hours, 8 hours a day at most, no overlaps, 40-hour cap', () => {
     for (const r of [generateWeek(input()), generateWeek(input({ people: team().map((p, i) => (i % 3 ? p : { ...p, availability: student() })) }))]) {
       const day = new Map<string, GenShift[]>()

@@ -13,7 +13,7 @@ interface AutoState {
   defaults: AutoRules
   summaryText: string
   salesData: boolean
-  lastRun: { id: number; createdAt: number; createdBy: string; mode: 'replace' | 'fill'; summary: RunSummary; undone: boolean } | null
+  lastRun: { id: number; createdAt: number; createdBy: string; mode: 'replace' | 'fill'; summary: RunSummary; undone: boolean; edits: { generated: number; kept: number; changed: number; removed: number; added: number } | null } | null
 }
 
 /**
@@ -178,6 +178,11 @@ function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState[
             {s.mode === 'replace' && s.removedCount ? ` · replaced ${s.removedCount}` : ''}
             {s.mode === 'fill' && s.keptCount ? ` · kept ${s.keptCount}` : ''} · by {run.createdBy}
           </div>
+          {run.edits && run.edits.changed + run.edits.removed + run.edits.added > 0 && (
+            <div className="text-[12px] text-faint">
+              Since then: {run.edits.kept} kept as made · {run.edits.changed} changed · {run.edits.removed} removed · {run.edits.added} added by hand
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" loading={undo.isPending} onClick={() => undo.mutate(undefined, { onSuccess: (r) => toast(`Undone: removed ${r.removed} shifts, put back ${r.restored}.`) })}>

@@ -3,6 +3,7 @@ import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
 import { coverage, shiftLengthWarnings, shiftMinutes } from '../../../shared/rules'
 import { rankCandidates } from '../../../shared/candidates'
+import type { FairCounts } from '../../../shared/fairness'
 import { ISSUE_LABEL, scheduleIssues, type Issue, type IssueKind } from '../../../shared/scheduleCheck'
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
@@ -249,6 +250,7 @@ export function SchedulePage() {
                     </div>
                     {over && <div className="text-[11px] text-accent">Over {d.overtimeMinutes / 60}h</div>}
                     <div className="text-[11px] text-faint">{wants != null ? `wants ${fmtDuration(wants)}` : 'no availability'}</div>
+                    <FairLine counts={d.fairness.counts[p.id]} avg={d.fairness.avg} from={d.fairness.from} />
                   </td>
                 </tr>
               )
@@ -775,5 +777,20 @@ function CopyDayModal({ data, from, onClose }: { data: SchedulePayload; from: st
         <ErrorNote error={copy.error} />
       </div>
     </Modal>
+  )
+}
+
+/** Closes and Saturdays over the last 4 weeks; red when well above the team's average (shared/fairness.ts). */
+function FairLine({ counts, avg, from }: { counts?: FairCounts; avg: FairCounts; from: string }) {
+  const c = counts ?? { opens: 0, closes: 0, saturdays: 0 }
+  const high = c.closes - avg.closes >= 2 || c.saturdays - avg.saturdays >= 2
+  const r = (n: number) => (Math.round(n * 10) / 10).toString()
+  return (
+    <div
+      className={cx('text-[11px] tabular-nums', high ? 'font-medium text-accent' : 'text-faint')}
+      title={`Since ${fmtDate(from)} (4 weeks): ${c.opens} opens, ${c.closes} closes, ${c.saturdays} Saturdays. Team average: ${r(avg.opens)} opens, ${r(avg.closes)} closes, ${r(avg.saturdays)} Saturdays.`}
+    >
+      {c.closes} close{c.closes === 1 ? "" : "s"} · {c.saturdays} Sat
+    </div>
   )
 }

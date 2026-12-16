@@ -11,6 +11,7 @@ import { calendarDays } from './calendar'
 import { storeAvailability } from './availability'
 import { promosFor } from '../lib/promos'
 import { markEdited, shiftOut, weekParam } from './schedule'
+import { runEdits } from '../lib/autoEdits'
 
 /**
  * Auto-schedule (docs/auto-schedule.md): per-store switch and rules, Generate this week, Undo.
@@ -58,7 +59,7 @@ autoScheduleRoutes.get('/', async (c) => {
     summaryText: rulesSummary(s.rules),
     salesData: false, // Touchpoint sales import isn't built yet: labor target, busy days and skill scores wait for it
     lastRun: run
-      ? { id: run.id, createdAt: run.createdAt, createdBy: by ? displayName(by) : '?', mode: run.mode, summary: run.summary as RunSummary, undone: run.undoneAt != null }
+      ? { id: run.id, createdAt: run.createdAt, createdBy: by ? displayName(by) : '?', mode: run.mode, summary: run.summary as RunSummary, undone: run.undoneAt != null, edits: run.undoneAt == null ? await runEdits(db, run) : null }
       : null,
   })
 })
