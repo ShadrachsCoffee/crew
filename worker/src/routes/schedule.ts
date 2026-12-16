@@ -86,7 +86,7 @@ async function checkShift(db: DB, store: Store, input: { userId: number; date: s
 
 function parseShiftBody(b: Record<string, unknown>) {
   const segments = Array.isArray(b.segments) ? (b.segments as Segment[]).map((s) => ({ position: String(s.position), minutes: Number(s.minutes) })) : []
-  return { userId: Number(b.userId), date: String(b.date), startMin: Number(b.startMin), endMin: Number(b.endMin), segments, note: typeof b.note === 'string' ? b.note.trim() || null : null }
+  return { userId: Number(b.userId), date: String(b.date), startMin: Number(b.startMin), endMin: Number(b.endMin), segments, note: typeof b.note === 'string' ? b.note.trim() || null : null, locked: typeof b.locked === 'boolean' ? b.locked : undefined }
 }
 
 export const scheduleRoutes = new Hono<AppEnv>()
@@ -273,7 +273,7 @@ scheduleRoutes.post('/shifts', async (c) => {
   if (errors.length) return c.json({ error: errors[0], errors }, 422)
   const [row] = await db
     .insert(schema.shifts)
-    .values({ storeId, userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, createdAt: Date.now() })
+    .values({ storeId, userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, locked: input.locked ?? false, createdAt: Date.now() })
     .returning()
   await markEdited(db, storeId, input.date)
   return c.json(shiftOut(row, store.timezone))
@@ -292,7 +292,7 @@ scheduleRoutes.put('/shifts/:id', async (c) => {
   if (errors.length) return c.json({ error: errors[0], errors }, 422)
   const [row] = await db
     .update(schema.shifts)
-    .set({ userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, source: 'manual' })
+    .set({ userId: input.userId, date: input.date, startsAt, endsAt, segments: input.segments, note: input.note, source: 'manual', ...(input.locked === undefined ? {} : { locked: input.locked }) })
     .where(eq(schema.shifts.id, id))
     .returning()
   await markEdited(db, store.id, existing.date)
@@ -384,9 +384,14 @@ scheduleRoutes.post('/clear', async (c) => {
   const store = await storeById(db, storeId)
   const week = weekParam(b.week)
   const from = week < mondayOf(todayIn(store.timezone)) ? fail(422, "Past weeks can't be changed.") : week
-  const res = await db.delete(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, from), lte(schema.shifts.date, addDays(week, 5)))).returning({ id: schema.shifts.id })
+  // Locked shifts stay.
+  const res = await db
+    .delete(schema.shifts)
+    .where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, from), lte(schema.shifts.date, addDays(week, 5)), eq(schema.shifts.locked, false)))
+    .returning({ id: schema.shifts.id })
   if (res.length) await markEdited(db, storeId, week)
-  return c.json({ removed: res.length })
+  const kept = await db.select({ id: schema.shifts.id }).from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, from), lte(schema.shifts.date, addDays(week, 5))))
+  return c.json({ removed: res.length, locked: kept.length })
 })
 
 scheduleRoutes.post('/publish', async (c) => {

@@ -7,7 +7,7 @@ import { ISSUE_LABEL, scheduleIssues, type Issue, type IssueKind } from '../../.
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
-import { Button, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
+import { Button, Checkbox, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
 import { useForecast, WeatherCompact } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 import { availabilityWarnings, dayFor, dayText, DAY_NAMES, POSITION_PREF_LABEL, preferenceSummary } from '../../../shared/availability'
@@ -31,7 +31,7 @@ export function SchedulePage() {
   const [confirm, setConfirm] = useState<'clear' | 'publish' | null>(null)
   const q = useApi<SchedulePayload>(store ? `/schedule?storeId=${store.id}&week=${week}` : null)
   const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy', { body: { storeId: store!.id, week } }))
-  const clear = useAction(() => api<{ removed: number }>('/schedule/clear', { body: { storeId: store!.id, week } }))
+  const clear = useAction(() => api<{ removed: number; locked: number }>('/schedule/clear', { body: { storeId: store!.id, week } }))
   const publish = useAction(() => api<{ notified: number }>('/schedule/publish', { body: { storeId: store!.id, week } }))
   const [copyDay, setCopyDay] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
@@ -302,14 +302,15 @@ export function SchedulePage() {
         footer={
           <>
             <Button onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="primary" loading={clear.isPending} onClick={() => clear.mutate(undefined, { onSuccess: (r) => (setConfirm(null), toast(`Removed ${r.removed} shifts.`)) })}>
+            <Button variant="primary" loading={clear.isPending} onClick={() => clear.mutate(undefined, { onSuccess: (r) => (setConfirm(null), toast(`Removed ${r.removed} shifts.${r.locked ? ` ${r.locked} locked shift${r.locked === 1 ? '' : 's'} stayed.` : ''}`)) })}>
               Clear week
             </Button>
           </>
         }
       >
         <p className="text-[13.5px] text-muted">
-          This removes all {d.shifts.length} shifts for {fmtWeek(week)} at {store.name}. You can’t undo it.
+          This removes the {d.shifts.filter((x) => !x.locked).length} shifts for {fmtWeek(week)} at {store.name}
+          {d.shifts.some((x) => x.locked) ? ` (${d.shifts.filter((x) => x.locked).length} locked ones stay)` : ''}. You can’t undo it.
         </p>
       </Modal>
       <Modal
@@ -352,14 +353,14 @@ function ShiftChip({ shift, unavailable, draggable, onClick }: { shift: Shift; u
         e.dataTransfer.setData('application/x-crew-shift', String(shift.id))
         e.dataTransfer.effectAllowed = 'copyMove'
       }}
-      title={`${draggable ? 'Drag to move · hold Option (Alt) to copy\n' : ''}${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
+      title={`${draggable ? 'Drag to move · hold Option (Alt) to copy\n' : ''}${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.locked ? ' · Locked' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
       className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-1 py-1.5 text-left xl:px-1.5 transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover"
     >
       <span className="flex items-center gap-1">
         <span className="truncate whitespace-nowrap text-[12px] font-medium leading-tight tabular-nums tracking-tight xl:text-[12.5px]">
           {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
         </span>
-        {shift.source === 'auto' && <Icon name="wand" className="ml-auto h-3 w-3 shrink-0 text-faint" />}
+        {shift.locked ? <Icon name="lock" className="ml-auto h-3 w-3 shrink-0 text-muted" /> : shift.source === 'auto' && <Icon name="wand" className="ml-auto h-3 w-3 shrink-0 text-faint" />}
       </span>
       <SegmentBar segments={shift.segments} />
       <span className="truncate text-[11.5px] leading-tight text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>
@@ -390,6 +391,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
   const options = (current: ShiftPosition) => (data.positions.includes(current) ? data.positions : [...data.positions, current])
   const nextPosition = () => data.positions.find((p) => !segs.some((x) => x.position === p)) ?? data.positions[0]
   const [note, setNote] = useState(s?.note ?? '')
+  const [locked, setLocked] = useState(s?.locked ?? false)
   const startMin = fromTimeInput(start)
   const endMin = fromTimeInput(end)
   const total = endMin - startMin
@@ -404,7 +406,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
   }, [segs, total])
 
   const save = useAction(() => {
-    const payload = { storeId: data.store.id, userId, date, startMin, endMin, segments, note }
+    const payload = { storeId: data.store.id, userId, date, startMin, endMin, segments, note, locked }
     return s ? api(`/schedule/shifts/${s.id}`, { method: 'PUT', body: payload }) : api('/schedule/shifts', { body: payload })
   })
   const remove = useAction(() => api(`/schedule/shifts/${s!.id}`, { method: 'DELETE' }))
@@ -546,6 +548,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: Shif
         <Field label="Note (optional)">
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Training on Hot Bar" />
         </Field>
+        <Checkbox checked={locked} onChange={setLocked} label={<span>Lock this shift <span className="text-muted">· Generate and Clear week leave it alone</span></span>} />
         <ErrorNote error={save.error ?? remove.error ?? (localError && total !== 0 ? localError : null)} />
       </div>
     </Modal>

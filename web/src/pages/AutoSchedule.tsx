@@ -6,7 +6,7 @@ import { api, useAction, useApi, type SchedulePayload } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
 import { Button, Checkbox, cx, ErrorNote, Icon, Input, Modal, Select, toast } from '../ui/kit'
 
-type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean }
+type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean; day?: string | null; lockedCount?: number }
 interface AutoState {
   enabled: boolean
   rules: AutoRules
@@ -85,14 +85,19 @@ export function AutoScheduleBar({ data, week, onFill }: { data: SchedulePayload;
 // ---------------------------------------------------------------------------
 
 function GenerateModal({ data, week, onClose }: { data: SchedulePayload; week: string; onClose: () => void }) {
-  const upcoming = data.shifts.filter((s) => s.date >= data.today).length
+  // The whole week, or one day (from today on, open days only).
+  const dayOptions = data.days.filter((d) => d >= data.today && !data.dayHours[d]?.closed)
+  const [day, setDay] = useState('')
+  const inScope = data.shifts.filter((s) => s.date >= data.today && (!day || s.date === day))
+  const locked = inScope.filter((s) => s.locked).length
+  const upcoming = inScope.length - locked
   const [mode, setMode] = useState<'replace' | 'fill'>(upcoming ? 'fill' : 'replace')
-  const gen = useAction(() => api<{ runId: number; summary: RunSummary }>('/auto-schedule/generate', { body: { storeId: data.store.id, week, mode } }))
+  const gen = useAction(() => api<{ runId: number; summary: RunSummary }>('/auto-schedule/generate', { body: { storeId: data.store.id, week, mode, date: day || null } }))
   return (
     <Modal
       open
       onClose={onClose}
-      title="Generate this week"
+      title={day ? `Generate ${fmtDate(day, true)}` : 'Generate this week'}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -106,18 +111,34 @@ function GenerateModal({ data, week, onClose }: { data: SchedulePayload; week: s
         <p className="text-muted">
           Builds a draft from availability, time off, preferences and your rules. Nothing is published or texted. Review it, edit anything, then publish as usual.
         </p>
+        <label className="flex items-center gap-2">
+          <span className="text-[13px]">Build</span>
+          <Select className="w-52" value={day} onChange={(e) => setDay(e.target.value)}>
+            <option value="">The whole week</option>
+            {dayOptions.map((d) => (
+              <option key={d} value={d}>
+                Only {fmtDate(d, true)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        {locked > 0 && (
+          <p className="flex items-center gap-1.5 text-[12.5px] text-muted">
+            <Icon name="lock" className="h-3.5 w-3.5" /> {locked} locked shift{locked === 1 ? '' : 's'} stay{locked === 1 ? 's' : ''} as {locked === 1 ? 'it is' : 'they are'}.
+          </p>
+        )}
         {upcoming > 0 && (
           <div className="flex flex-col gap-2">
             <label className="flex cursor-pointer items-start gap-2">
               <input type="radio" className="mt-1 accent-[var(--accent)]" checked={mode === 'fill'} onChange={() => setMode('fill')} />
               <span>
-                <span className="font-medium">Keep the {upcoming} current shifts and fill the gaps</span>
+                <span className="font-medium">Keep the {upcoming} current shift{upcoming === 1 ? '' : 's'} and fill the gaps</span>
               </span>
             </label>
             <label className="flex cursor-pointer items-start gap-2">
               <input type="radio" className="mt-1 accent-[var(--accent)]" checked={mode === 'replace'} onChange={() => setMode('replace')} />
               <span>
-                <span className="font-medium">Replace the {upcoming} current shifts</span>
+                <span className="font-medium">Replace the {upcoming} current shift{upcoming === 1 ? '' : 's'}{locked ? ' (not the locked ones)' : ''}</span>
                 <span className="block text-[12.5px] text-muted">Undo puts them back.</span>
               </span>
             </label>
@@ -150,7 +171,7 @@ function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState[
     <div className="mb-3 border border-line bg-surface p-3" style={{ borderLeft: '3px solid var(--status-success)' }}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="text-[14px] font-medium">Draft ready</div>
+          <div className="text-[14px] font-medium">Draft ready{s.day ? ` · ${fmtDate(s.day, true)} only` : ''}</div>
           <div className="text-[12.5px] text-muted">
             {s.created} shift{s.created === 1 ? '' : 's'} · {fmtDuration(s.minutes)}
             {s.unfilled.length ? ` · ${s.unfilled.length} left unfilled` : ''}

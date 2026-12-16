@@ -41,7 +41,7 @@ async function latestRun(db: DB, storeId: number, week: string): Promise<Run | u
   })
 }
 
-export type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean }
+export type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean; day?: string | null; lockedCount?: number }
 
 autoScheduleRoutes.get('/', async (c) => {
   const db = c.get('db')
@@ -89,7 +89,7 @@ const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.leng
 autoScheduleRoutes.post('/generate', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
-  const b = await body<{ storeId: number; week: string; mode: 'replace' | 'fill' }>(c)
+  const b = await body<{ storeId: number; week: string; mode: 'replace' | 'fill'; date?: string | null }>(c)
   const storeId = intParam(String(b.storeId), 'store')
   const store = await storeFor(db, user, storeId)
   const week = weekParam(b.week)
@@ -101,6 +101,9 @@ autoScheduleRoutes.post('/generate', async (c) => {
   const days = weekDays(week)
   if (days[5] < today) fail(422, "Past weeks can't be changed.")
   if (days[0] > lastSchedulableDate(today, settings.scheduling.weeksAhead)) fail(422, `Schedules can only be built ${settings.scheduling.weeksAhead} weeks ahead.`)
+  // One day instead of the whole week (requested by Dustin, Dec 16, 2026).
+  const day = b.date == null || b.date === '' ? null : String(b.date)
+  if (day != null && (!days.includes(day) || day < today)) fail(422, 'Pick a day from today on in this week.')
 
   const people = await db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true)))
   const ids = people.map((p) => p.id)
@@ -115,14 +118,15 @@ autoScheduleRoutes.post('/generate', async (c) => {
       : Promise.resolve([]),
     db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) }),
   ])
-  // Replace only touches today on; earlier days this week stay as they are.
-  const removed = mode === 'replace' ? weekShifts.filter((s) => s.date >= today) : []
+  // Replace only touches today on (or the one day); earlier days stay as they are, and so do locked shifts.
+  const removed = mode === 'replace' ? weekShifts.filter((s) => s.date >= today && !s.locked && (day == null || s.date === day)) : []
+  const lockedCount = weekShifts.filter((s) => s.locked && s.date >= today && (day == null || s.date === day)).length
   const removedIds = new Set(removed.map((s) => s.id))
   const keep = weekShifts.filter((s) => !removedIds.has(s.id)).map((s) => shiftOut(s, store.timezone))
   const out = (s: typeof schema.shifts.$inferSelect) => shiftOut(s, store.timezone)
 
   const result = generateWeek({
-    days: days.map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos) })),
+    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos) })),
     today,
     people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, wageCents: p.wageCents, availability: avail.availability[p.id] ?? null, preferences: avail.preferences[p.id] ?? null })),
     positions: layoutPositions(shopLayout(store.layout)),
@@ -146,12 +150,12 @@ autoScheduleRoutes.post('/generate', async (c) => {
     createdIds.push(...rows.map((r) => r.id))
   }
   if (removed.length || createdIds.length) await markEdited(db, storeId, week, now)
-  const summary: RunSummary = { ...result.summary, mode, removedCount: removed.length, keptCount: keep.length, published: wk?.status === 'published' }
+  const summary: RunSummary = { ...result.summary, mode, removedCount: removed.length, keptCount: keep.length, published: wk?.status === 'published', day, lockedCount }
   const [run] = await db
     .insert(schema.autoScheduleRuns)
     .values({ storeId, weekStart: week, mode, rules, removed, createdIds, summary, createdBy: user.id, createdAt: now })
     .returning()
-  await audit(db, user, { action: 'auto_schedule', entity: 'week', entityId: week, storeId, before: { shifts: weekShifts.length, removed: removed.length }, after: { created: createdIds.length, unfilled: result.summary.unfilled.length, mode, rules } })
+  await audit(db, user, { action: 'auto_schedule', entity: 'week', entityId: week, storeId, before: { shifts: weekShifts.length, removed: removed.length }, after: { created: createdIds.length, unfilled: result.summary.unfilled.length, mode, day, rules } })
   return c.json({ runId: run.id, summary })
 })
 
