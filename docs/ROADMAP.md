@@ -97,6 +97,8 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Shift swaps (Dec 16, `docs/shift-swaps.md`): give away or trade in published weeks, not within 12 hours; teammate picks up or accepts; store manager approves (Dashboard, Schedule page, menu count); both texted. No open shifts. Migration 0022
 - [ ] Robby's OK on shift swaps (the Give away / Trade links on My schedule, Shifts you can pick up, the approval panel)
 - [x] Birthdays (Dec 16): month and day on each person (Team → Edit, migration 0024), shown that day on everyone's My schedule at the shop and on the schedule builder header, and on the person page
+- [x] Verse of the day (Dec 16): one KJV verse a day for every shop on My schedule, the manager dashboard and Regional overview; admins choose in Settings → Daily verse, starter list otherwise; anyone can hide it (migration 0025)
+- [ ] Owner reads the 48-verse starter list (`shared/verses.ts`); Robby's OK on the verse look (book icon, the line on each day, the dashboard card); a quick HR check that showing it with a hide switch is fine
 - [x] Crew set their own birthday on Me → Availability (Dec 16, Dustin); managers can too in Team → Edit
 - [ ] Robby's OK on the birthday look (cake icon, the line on My schedule, the builder header, the Your birthday card)
 - [x] Labor % target on sample sales (Dec 16, `auto-schedule.md` §5): reads Robby's `touchpoint_hourly_sales`; 6 weeks of made-up sample sales per shop (a "Sample sales (made up)" Gross Revenue import that real imports and the feed replace); projected sales per weekday; the labor target adds extras only while under it; busy-day Floaters; slow-day closing Middle; labor % in Draft ready and next to the shift count on the Schedule page
@@ -197,6 +199,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 16, 2026 | Verse of the day: KJV, one per day, same for every shop, no devotionals, chosen by admins, on My schedule and manager and regional dashboards; anyone can hide it | Dustin | CLAUDE.md feature 3 |
 | Dec 16, 2026 | Birthdays on the schedule: month and day only (no year), set by each person (optional) or their manager, shown to the whole shop that day | Dustin | CLAUDE.md feature 3 |
 | Dec 16, 2026 | Build the labor % target now on made-up sample sales; real Touchpoint sales replace them when imported | Dustin | auto-schedule.md §5 |
 | Dec 9, 2026 | Auto-schedule never schedules outside someone's availability | Dustin | auto-schedule.md |

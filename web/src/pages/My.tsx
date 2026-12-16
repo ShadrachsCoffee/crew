@@ -14,6 +14,7 @@ import type { DayHours } from '../../../shared/calendar'
 import { promosOn, type Promo } from '../../../shared/promos'
 import { PromoNote } from './Promos'
 import { BirthdayNote } from './Birthdays'
+import { useVerses, VerseLine, VerseToggle } from './Verses'
 import type { Birthday } from '../lib/api'
 import { MySwapPanels, ShiftSwapControls, type MySwaps } from './Swaps'
 
@@ -42,6 +43,8 @@ export function MySchedulePage() {
   const q = useApi<MySchedule>(`/me/schedule?week=${week}`)
   const avail = useApi<{ availability: unknown }>('/availability/me')
   const swaps = useApi<MySwaps>(`/swaps/mine?week=${week}`)
+  const verses = useVerses(week, addDays(week, 5))
+  const verseOn = (day: string) => (verses.data && !verses.data.hidden ? verses.data.verses[day] : undefined)
   const d = q.data
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
@@ -138,6 +141,7 @@ export function MySchedulePage() {
                       ))}
                     </div>
                   )}
+                  <VerseLine v={verseOn(day)} />
                 </section>
               )
             })}
@@ -220,11 +224,13 @@ export function MySchedulePage() {
                 ))}
                 {wx && <WeatherLine day={wx} className="mt-2.5" />}
                 {tip && <div className="mt-1.5 text-[12.5px] font-medium text-accent">{tip}</div>}
+                <VerseLine v={verseOn(day)} />
               </section>
             )
           })}
         </div>
       )}
+      {verses.data && <VerseToggle hidden={verses.data.hidden} />}
     </div>
   )
 }

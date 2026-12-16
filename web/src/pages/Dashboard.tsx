@@ -1,3 +1,4 @@
+import { VerseCard } from './Verses'
 import { useState, type ReactNode } from 'react'
 import { SwapApprovals, type SwapReq } from './Swaps'
 import { DeadlineBanner } from '../ui/DeadlineBanner'
@@ -74,6 +75,7 @@ export function DashboardPage() {
           <span className="text-muted">Approvals, the schedule, attendance and timesheets. Anything about you or the store manager waits for them.</span>
         </div>
       )}
+      <VerseCard />
       <DeadlineBanner storeId={store.id} autoSchedule={d.autoSchedule} />
       {!covering && <PayPeriodBanner storeId={store.id} />}
       {d.adminTime && <AdminTimeCard a={d.adminTime} tz={store.timezone} onOpen={() => navigate('/admin-time')} />}

@@ -1,3 +1,4 @@
+import { VerseCard } from './Verses'
 import { useState } from 'react'
 import { ReviewBody } from './Person'
 import { useLocation } from 'wouter'
@@ -41,6 +42,7 @@ export function RegionalPage() {
   return (
     <div className="animate-fade-in">
       <PageHeader title="Regional overview" subtitle={isAdmin ? `All stores · ${q.data?.length ?? '…'}` : `${me.user.firstName} ${me.user.lastName} · ${q.data?.length ?? '…'} stores`} />
+      <VerseCard />
       {q.isLoading ? (
         <Loading />
       ) : !q.data?.length ? (

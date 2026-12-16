@@ -63,6 +63,8 @@ export const users = sqliteTable(
     benchNote: text('bench_note'),
     // Birthday, month and day only ('MM-DD', no year): shown on the shop's schedules that day (shared/birthdays.ts).
     birthday: text('birthday'),
+    // Hides the daily Bible verse on their own screens (shared/verses.ts).
+    hideVerse: integer('hide_verse', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
@@ -1009,4 +1011,15 @@ export const touchpointFeedState = sqliteTable('touchpoint_feed_state', {
   lastError: text('last_error'),
   sourceSyncedAt: integer('source_synced_at'), // insights' sync_state.last_synced_ts, ms
   sourceFullDay: text('source_full_day'),
+})
+
+/** Verse of the day chosen by an admin (shared/verses.ts). Same for every shop; days without one use the starter list. */
+export const dailyVerses = sqliteTable('daily_verses', {
+  date: text('date').primaryKey(),
+  reference: text('reference').notNull(),
+  text: text('text').notNull(),
+  updatedBy: integer('updated_by')
+    .notNull()
+    .references(() => users.id),
+  updatedAt: integer('updated_at').notNull(),
 })

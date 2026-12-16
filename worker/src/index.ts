@@ -24,6 +24,7 @@ import { autoDraftJob } from './routes/autoSchedule'
 import { swapRoutes } from './routes/swaps'
 import { peopleRoutes } from './routes/people'
 import { coverRoutes } from './routes/covers'
+import { verseRoutes } from './routes/verses'
 import { touchpointFeedJob } from './lib/touchpointFeed'
 import { transferRoutes } from './routes/transfers'
 import { adminTimeRoutes } from './routes/adminTime'
@@ -83,6 +84,7 @@ app.route('/transfers', transferRoutes)
 app.route('/swaps', swapRoutes)
 app.route('/people', peopleRoutes)
 app.route('/covers', coverRoutes)
+app.route('/verses', verseRoutes)
 app.route('/workload', workloadRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
