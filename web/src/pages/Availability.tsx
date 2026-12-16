@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { MyBirthdayPanel } from './Birthdays'
 import { POSITION_LABEL, POSITIONS, ROLE_LABEL, type Position, type Role } from '../../../shared/constants'
 import { fmtDate } from '../../../shared/dates'
 import {
@@ -100,6 +101,8 @@ export function MyAvailabilityPage() {
           />
           {d.preferences?.updatedBy && <div className="mt-2 text-[12px] text-faint">Last updated {fmtStamp(d.preferences.updatedAt)} by {d.preferences.updatedBy}.</div>}
         </Panel>
+
+        <MyBirthdayPanel />
       </div>
     </div>
   )

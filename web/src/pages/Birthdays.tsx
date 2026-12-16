@@ -1,6 +1,7 @@
 import { MONTH_NAMES } from '../../../shared/birthdays'
-import type { Birthday } from '../lib/api'
-import { Icon, Select } from '../ui/kit'
+import { useEffect, useState } from 'react'
+import { api, useAction, useApi, type Birthday } from '../lib/api'
+import { Button, ErrorNote, Icon, Panel, Select, toast } from '../ui/kit'
 
 /** Birthdays (shared/birthdays.ts): month and day only, no year. */
 
@@ -53,5 +54,29 @@ export function BirthdayHeaderBadge({ birthdays }: { birthdays: Birthday[] }) {
       <Icon name="cake" className="h-3.5 w-3.5 shrink-0 text-accent" />
       <span className="truncate">{names}</span>
     </div>
+  )
+}
+
+/** Me → Availability: set your own birthday (or leave it blank so it isn't shown). */
+export function MyBirthdayPanel() {
+  const q = useApi<{ birthday: string | null }>('/me/birthday')
+  const [value, setValue] = useState('')
+  useEffect(() => setValue(q.data?.birthday ?? ''), [q.data?.birthday])
+  const save = useAction(() => api<{ birthday: string | null }>('/me/birthday', { method: 'PUT', body: { birthday: value || null } }))
+  if (!q.data) return null
+  const changed = value !== (q.data.birthday ?? '')
+  return (
+    <Panel title="Your birthday" actions={<span className="text-[12px] text-muted">Optional</span>}>
+      <p className="mb-3 text-[13px] text-muted">Month and day only. On your birthday your shop sees it on the schedule so they can celebrate with you. Leave it blank if you'd rather not.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-[15rem] flex-1">
+          <BirthdayField value={value} onChange={setValue} />
+        </div>
+        <Button variant="primary" disabled={!changed} loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: (r) => toast(r.birthday ? 'Birthday saved.' : 'Birthday removed.') })}>
+          Save
+        </Button>
+      </div>
+      <ErrorNote error={save.error} />
+    </Panel>
   )
 }

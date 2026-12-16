@@ -1,6 +1,7 @@
 import { swapsWaiting } from './swaps'
 import { Hono } from 'hono'
 import { storeBirthdays } from '../lib/birthdays'
+import { parseBirthday } from '../../../shared/birthdays'
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
@@ -147,6 +148,25 @@ meRoutes.get('/schedule', async (c) => {
     }),
     timeOff,
   })
+})
+
+// Your own birthday (decided by Dustin, Dec 16, 2026): month and day only; blank means it isn't shown.
+meRoutes.get('/birthday', async (c) => {
+  const u = await c.get('db').query.users.findFirst({ where: eq(schema.users.id, c.get('user').id) })
+  return c.json({ birthday: u?.birthday ?? null })
+})
+
+meRoutes.put('/birthday', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ birthday: string | null }>(c)
+  const birthday = b.birthday === null || b.birthday === '' ? null : (parseBirthday(b.birthday) ?? fail(422, 'Pick a month and day.'))
+  const u = (await db.query.users.findFirst({ where: eq(schema.users.id, user.id) }))!
+  if (u.birthday !== birthday) {
+    await db.update(schema.users).set({ birthday }).where(eq(schema.users.id, user.id))
+    await audit(db, user, { action: 'update', entity: 'user', entityId: user.id, storeId: u.storeId, before: { birthday: u.birthday }, after: { birthday } })
+  }
+  return c.json({ birthday })
 })
 
 meRoutes.get('/time-off', async (c) => {
