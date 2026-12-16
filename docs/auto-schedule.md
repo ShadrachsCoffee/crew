@@ -139,6 +139,20 @@ Opening and closing crews are filled as a group, so the leader can be placed in 
 
 ---
 
+## 6b. Building faster *(requested by Dustin, Dec 16, 2026; new patterns need Robby's OK)*
+
+- **Who can work this?** The shift window ranks the team for that day, time and position with auto-schedule's own weights (`shared/candidates.ts`): good fits first, then people with warnings (outside availability, asked off, over 8 hours a day or 40 a week, a Rather-not position), then those who can't (approved time off, overlap). Each shows hours so far against hours wanted and their preferences. One click picks them. Editing a shift shows **Replace with**, for call-offs.
+- **Fill** on each Couldn't fill spot in Draft ready opens the shift window with that spot's day, times and position. Filled spots drop off the list.
+- **Check before publishing** (`shared/scheduleCheck.ts`): the Publish window lists every shift on a closed day or outside store hours or availability, under 3 hours, over 8 hours a day, over 40 a week, on a day someone asked off, and every position with nobody on it, each with Open or Add. Never a block: the button says Publish anyway.
+- **Shift templates:** each shop saves its usual shifts (name, times, position; up to 16) and picks them with one tap in the shift window.
+- **Copy day** under each day header copies that day's shifts to other days of the week, skipping anyone off or already on.
+- **Drag** a shift to another person or day to move it; hold Option (Alt) to copy. The server checks every rule as usual.
+- **Lock** a shift in the shift window: Generate (replace) and Clear week leave it alone.
+- **Generate one day** instead of the whole week (Build: Only Tue, Jan 5).
+- **Fairness** (`shared/fairness.ts`): opens, closes and Saturdays per person over the last 4 weeks show under each person's hours (red when 2 or more above the team average). Auto-schedule scores people above average lower for closes (−6 each) and Saturdays (−6 each).
+- **What managers change after generating** is tracked per run (kept as made, changed, removed, added by hand), shown in Draft ready and kept in the publish audit row, to tune the weights from real use.
+- **Have a draft waiting** (store setting in Rules): at 6 AM on the Monday before a week's Saturday 7 PM deadline, the next week due is generated if it's still empty and was never generated. Nothing is published or texted; Draft ready says it was made automatically.
+
 ## 7. Data (suggested)
 
 ```

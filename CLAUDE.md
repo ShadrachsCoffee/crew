@@ -120,6 +120,7 @@ The original tablet design, kept for reference:
 - **Store calendar** (`docs/store-calendar.md`): Regional Managers and Admins set regular hours per weekday, holidays and special hours for their stores; store managers get alerts (Got it) and a text for closures and special hours.
 
 - **Availability** (Me → Availability): each person's weekly Mon–Sat availability (a day can be split into up to 3 blocks, e.g. 5:30a–10a and 1p–10p for students), max hours per day, and hours wanted per week. Set once directly; later changes are requests the store manager approves or denies (deny needs a note). Scheduling outside availability is a soft warning, not a block.
+- **Building faster** *(requested by Dustin, Dec 16, 2026; see `docs/auto-schedule.md` §6b)*: Who can work this? (ranked picker, Fill on unfilled spots, Replace), a check before publishing (reminders, never a block), shift templates per shop, copy a day, drag to move (Option to copy), lock shifts, generate one day, fairness counts (closes and Saturdays over 4 weeks), and an optional draft waiting before each deadline.
 - **Position & shift preferences:** Favorite / Fine / Rather not per position, plus mornings / evenings / no preference. Employees or managers change them any time; shown on the schedule and team list. Not guarantees.
 
 ### 4. Time off

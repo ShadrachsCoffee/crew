@@ -90,6 +90,10 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 ### On `dustin-1216`
 - [x] Manager dashboard (Dec 16): "Needs your attention" moved to the top, right under the deadline and payroll notices, with attendance to review in it (up to 5 rows per section, See all for the rest); the count tiles are gone; the deadline notice offers **Generate draft** when auto-schedule is on; a **My admin time** card (clocked in or not, this week's hours, last week's approval); "Today" shows today's schedule only (the kiosk's "on the clock" is hidden until Robby decides on the kiosk)
 
+- [x] Auto-schedule and split availability (Dec 16): no shift under 3 hours and 8 hours a day at most (hard rules for auto-schedule, warnings with Schedule anyway for hand-built shifts); two shifts a day allowed; extras fitted inside availability; opening/closing spots split between two people
+- [x] Building faster (Dec 16, `docs/auto-schedule.md` §6b): Who can work this? picker with Fill and Replace, check before publishing, shift templates, copy a day, drag to move or copy, lock shifts, generate one day, fairness counts (and auto-schedule spreads closes and Saturdays), changes after generating tracked, optional draft waiting before each deadline. Migration 0021
+- [ ] Robby's OK on the new patterns: drag and drop on the schedule, the templates row and Who can work this? list in the shift window, the check list in the Publish window
+
 **Touchpoint sales (#7) is Robby's**, on his own branch (Dec 16).
 
 ---
@@ -201,5 +205,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 | Dec 15, 2026 | Store Timesheets show a manager's admin time read-only (approved or waiting); approval stays on the Admin time page and payroll adds approved minutes | Dustin | manager-admin-time.md |
 | Dec 16, 2026 | Manager dashboard: Needs your attention first (with attendance), no count tiles, Generate draft on the deadline notice, the manager's own admin time; kiosk "on the clock" hidden. Robby builds Touchpoint sales | Dustin | ROADMAP |
 | Dec 16, 2026 | Auto-schedule: no shift under 3 hours and 8 hours a day at most are hard rules (not store settings); two shifts in one day are fine within the 8 hours; extras fit inside split availability and opening/closing spots can be split between two people | Dustin | auto-schedule.md |
+| Dec 16, 2026 | Hand-built shifts under 3 hours or over 8 hours a day are warnings the manager can schedule past | Dustin | CLAUDE.md feature 3 |
+| Dec 16, 2026 | Schedule helpers: Who can work this?, check before publishing, templates, copy day, drag, lock, one-day generate, fairness, edit tracking, draft waiting (store setting, off by default) | Dustin (new patterns need Robby's OK) | auto-schedule.md §6b |
 | Dec 14, 2026 | Before launch, make a walkthrough video on demo data that simulates using Crew, for ownership and store managers | Dustin | ROADMAP Step 3 |
 | Dec 11, 2026 | Store settings: store managers see only Shop layout. Time clock tablets, payroll export, import, rules and the audit log are for Regional Managers and Admins (checked on the server too); store managers keep timesheets. HQ's payroll export is unchanged (admins and the HQ approver) | Dustin | ROADMAP |
