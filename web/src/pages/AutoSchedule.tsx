@@ -6,9 +6,10 @@ import { api, useAction, useApi, type SchedulePayload } from '../lib/api'
 import { fromTimeInput, toTimeInput } from '../lib/util'
 import { Button, Checkbox, cx, ErrorNote, Icon, Input, Modal, Select, toast } from '../ui/kit'
 
-type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean; day?: string | null; lockedCount?: number }
+type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean; day?: string | null; lockedCount?: number; auto?: boolean }
 interface AutoState {
   enabled: boolean
+  autoDraft: boolean
   rules: AutoRules
   defaults: AutoRules
   summaryText: string
@@ -176,7 +177,7 @@ function DraftReady({ run, data, onHide, onFill }: { run: NonNullable<AutoState[
             {s.created} shift{s.created === 1 ? '' : 's'} · {fmtDuration(s.minutes)}
             {s.unfilled.length ? ` · ${s.unfilled.length} left unfilled` : ''}
             {s.mode === 'replace' && s.removedCount ? ` · replaced ${s.removedCount}` : ''}
-            {s.mode === 'fill' && s.keptCount ? ` · kept ${s.keptCount}` : ''} · by {run.createdBy}
+            {s.mode === 'fill' && s.keptCount ? ` · kept ${s.keptCount}` : ''} · {s.auto ? 'made automatically' : `by ${run.createdBy}`}
           </div>
           {run.edits && run.edits.changed + run.edits.removed + run.edits.added > 0 && (
             <div className="text-[12px] text-faint">
@@ -317,9 +318,10 @@ function RuleRow({ checked, onChange, children, hint, disabled }: { checked?: bo
 function RulesModal({ storeId, state, onClose }: { storeId: number; state: AutoState; onClose: () => void }) {
   const [r, setR] = useState<AutoRules>(state.rules)
   const [enabled, setEnabled] = useState(state.enabled)
+  const [autoDraft, setAutoDraft] = useState(state.autoDraft)
   useEffect(() => setR(state.rules), [state.rules])
   const set = (patch: Partial<AutoRules>) => setR({ ...r, ...patch })
-  const save = useAction(() => api('/auto-schedule/settings', { method: 'PUT', body: { storeId, enabled, rules: r } }))
+  const save = useAction(() => api('/auto-schedule/settings', { method: 'PUT', body: { storeId, enabled, autoDraft, rules: r } }))
   return (
     <Modal
       open
@@ -340,6 +342,16 @@ function RulesModal({ storeId, state, onClose }: { storeId: number; state: AutoS
     >
       <div className="flex flex-col gap-4">
         <Checkbox checked={enabled} onChange={setEnabled} label={<span className="font-medium">Auto-schedule is on for this store</span>} />
+        <Checkbox
+          checked={autoDraft && enabled}
+          onChange={setAutoDraft}
+          label={
+            <span>
+              <span className="font-medium">Have a draft waiting</span>
+              <span className="text-muted"> · each Monday at 6 AM, the next week due is generated if it's still empty. Nothing is published or texted.</span>
+            </span>
+          }
+        />
         <div className="text-[12.5px] text-muted">
           Always applied: never outside someone's availability or max hours a day, never on approved time off, no shift under 3 hours, 8 hours a day at most (two shifts in a day are fine,
           never overlapping), 40 hours a week, a Shift Leader or above leads every opening and closing crew, and Window is always covered. Only the positions in your shop layout are used. When no one

@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, body, displayName, fail, intParam, loadSettings, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
-import { addDays, todayIn, weekDays, zonedToUtc } from '../../../shared/dates'
+import { addDays, mondayOf, todayIn, weekDays, zonedToUtc } from '../../../shared/dates'
+import { deadlineStatus } from '../../../shared/deadlines'
 import { lastSchedulableDate } from '../../../shared/rules'
 import { layoutPositions, shopLayout } from '../../../shared/shopLayout'
 import { promosOn } from '../../../shared/promos'
@@ -32,7 +33,7 @@ async function storeFor(db: DB, user: Parameters<typeof requireManager>[0], stor
 
 async function settingsFor(db: DB, storeId: number) {
   const row = await db.query.autoScheduleSettings.findFirst({ where: eq(schema.autoScheduleSettings.storeId, storeId) })
-  return { enabled: row?.enabled ?? false, rules: autoRules(row?.rules) }
+  return { enabled: row?.enabled ?? false, autoDraft: row?.autoDraft ?? false, rules: autoRules(row?.rules) }
 }
 
 async function latestRun(db: DB, storeId: number, week: string): Promise<Run | undefined> {
@@ -42,7 +43,7 @@ async function latestRun(db: DB, storeId: number, week: string): Promise<Run | u
   })
 }
 
-export type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean; day?: string | null; lockedCount?: number }
+export type RunSummary = GenSummary & { mode: 'replace' | 'fill'; removedCount: number; keptCount: number; published: boolean; day?: string | null; lockedCount?: number; auto?: boolean }
 
 autoScheduleRoutes.get('/', async (c) => {
   const db = c.get('db')
@@ -54,6 +55,7 @@ autoScheduleRoutes.get('/', async (c) => {
   const by = run ? await db.query.users.findFirst({ where: eq(schema.users.id, run.createdBy) }) : null
   return c.json({
     enabled: s.enabled,
+    autoDraft: s.autoDraft,
     rules: s.rules,
     defaults: DEFAULT_AUTO_RULES,
     summaryText: rulesSummary(s.rules),
@@ -67,20 +69,19 @@ autoScheduleRoutes.get('/', async (c) => {
 autoScheduleRoutes.put('/settings', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
-  const b = await body<{ storeId: number; enabled?: boolean; rules?: Partial<AutoRules> }>(c)
+  const b = await body<{ storeId: number; enabled?: boolean; autoDraft?: boolean; rules?: Partial<AutoRules> }>(c)
   const storeId = intParam(String(b.storeId), 'store')
   await storeFor(db, user, storeId)
   const before = await settingsFor(db, storeId)
   if (b.enabled !== undefined && typeof b.enabled !== 'boolean') fail(422, 'Pick on or off.')
+  if (b.autoDraft !== undefined && typeof b.autoDraft !== 'boolean') fail(422, 'Pick on or off.')
   if (b.rules !== undefined) {
     const errors = validateRules(b.rules)
     if (errors.length) fail(422, errors[0])
   }
-  const after = { enabled: b.enabled ?? before.enabled, rules: b.rules ? autoRules({ ...before.rules, ...b.rules }) : before.rules }
-  await db
-    .insert(schema.autoScheduleSettings)
-    .values({ storeId, enabled: after.enabled, rules: after.rules as unknown as Record<string, unknown>, updatedBy: user.id, updatedAt: Date.now() })
-    .onConflictDoUpdate({ target: schema.autoScheduleSettings.storeId, set: { enabled: after.enabled, rules: after.rules as unknown as Record<string, unknown>, updatedBy: user.id, updatedAt: Date.now() } })
+  const after = { enabled: b.enabled ?? before.enabled, autoDraft: b.autoDraft ?? before.autoDraft, rules: b.rules ? autoRules({ ...before.rules, ...b.rules }) : before.rules }
+  const row = { enabled: after.enabled, autoDraft: after.autoDraft, rules: after.rules as unknown as Record<string, unknown>, updatedBy: user.id, updatedAt: Date.now() }
+  await db.insert(schema.autoScheduleSettings).values({ storeId, ...row }).onConflictDoUpdate({ target: schema.autoScheduleSettings.storeId, set: row })
   await audit(db, user, { action: 'update', entity: 'auto_schedule', entityId: storeId, storeId, before, after })
   return c.json({ ...after, summaryText: rulesSummary(after.rules) })
 })
@@ -97,13 +98,19 @@ autoScheduleRoutes.post('/generate', async (c) => {
   const mode = b.mode === 'fill' ? 'fill' : b.mode === 'replace' ? 'replace' : fail(422, 'Pick Replace or Fill the gaps.')
   const { enabled, rules } = await settingsFor(db, storeId)
   if (!enabled) fail(422, 'Turn auto-schedule on for this store first.')
+  // One day instead of the whole week (requested by Dustin, Dec 16, 2026).
+  const day = b.date == null || b.date === '' ? null : String(b.date)
+  return c.json(await runGenerate(db, store, week, mode, day, rules, user, user.id))
+})
+
+/** Generate a draft for a week (or one day of it), save it as a run, and audit it. `actor` is null for the automatic draft. */
+export async function runGenerate(db: DB, store: Store, week: string, mode: 'replace' | 'fill', day: string | null, rules: AutoRules, actor: { id: number } | null, createdBy: number, auto = false) {
+  const storeId = store.id
   const settings = await loadSettings(db)
   const today = todayIn(store.timezone)
   const days = weekDays(week)
   if (days[5] < today) fail(422, "Past weeks can't be changed.")
   if (days[0] > lastSchedulableDate(today, settings.scheduling.weeksAhead)) fail(422, `Schedules can only be built ${settings.scheduling.weeksAhead} weeks ahead.`)
-  // One day instead of the whole week (requested by Dustin, Dec 16, 2026).
-  const day = b.date == null || b.date === '' ? null : String(b.date)
   if (day != null && (!days.includes(day) || day < today)) fail(422, 'Pick a day from today on in this week.')
 
   const people = await db.select().from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.active, true)))
@@ -151,14 +158,15 @@ autoScheduleRoutes.post('/generate', async (c) => {
     createdIds.push(...rows.map((r) => r.id))
   }
   if (removed.length || createdIds.length) await markEdited(db, storeId, week, now)
-  const summary: RunSummary = { ...result.summary, mode, removedCount: removed.length, keptCount: keep.length, published: wk?.status === 'published', day, lockedCount }
+  const summary: RunSummary = { ...result.summary, mode, removedCount: removed.length, keptCount: keep.length, published: wk?.status === 'published', day, lockedCount, auto }
   const [run] = await db
     .insert(schema.autoScheduleRuns)
-    .values({ storeId, weekStart: week, mode, rules, removed, createdIds, summary, createdBy: user.id, createdAt: now })
+    .values({ storeId, weekStart: week, mode, rules, removed, createdIds, summary, createdBy, createdAt: now })
     .returning()
-  await audit(db, user, { action: 'auto_schedule', entity: 'week', entityId: week, storeId, before: { shifts: weekShifts.length, removed: removed.length }, after: { created: createdIds.length, unfilled: result.summary.unfilled.length, mode, day, rules } })
-  return c.json({ runId: run.id, summary })
-})
+  await audit(db, actor, { action: auto ? 'auto_schedule_draft' : 'auto_schedule', entity: 'week', entityId: week, storeId, before: { shifts: weekShifts.length, removed: removed.length }, after: { created: createdIds.length, unfilled: result.summary.unfilled.length, mode, day, rules } })
+  return { runId: run.id, summary }
+}
+
 
 /** Undo the latest run for a week: remove what it made and put back what it replaced. */
 autoScheduleRoutes.post('/undo', async (c) => {
@@ -178,3 +186,49 @@ autoScheduleRoutes.post('/undo', async (c) => {
   await audit(db, user, { action: 'auto_schedule_undo', entity: 'week', entityId: run.weekStart, storeId: run.storeId, before: { created: run.createdIds.length }, after: { restored: removed.length } })
   return c.json({ removed: run.createdIds.length, restored: removed.length })
 })
+
+// ---------------------------------------------------------------------------
+// Draft waiting before the deadline (requested by Dustin, Dec 16, 2026)
+// ---------------------------------------------------------------------------
+
+/** The draft is made at 6 AM store time on the Monday before the week's Saturday 7 PM deadline. */
+export const AUTO_DRAFT_DAYS_BEFORE_DEADLINE = 5
+export const AUTO_DRAFT_MINUTES = 6 * 60
+
+/**
+ * For stores with auto-schedule and "draft ready" on: once it's time, generate the next week due if it's still empty
+ * and was never generated. Nothing is published or texted; the manager reviews and publishes as usual.
+ */
+export async function autoDraftJob(db: DB, now = Date.now()) {
+  const rows = await db.select().from(schema.autoScheduleSettings).where(and(eq(schema.autoScheduleSettings.enabled, true), eq(schema.autoScheduleSettings.autoDraft, true)))
+  const settings = await loadSettings(db)
+  let made = 0
+  for (const row of rows) {
+    try {
+      const store = await storeById(db, row.storeId)
+      if (store.kind !== 'store' || !store.active) continue
+      const today = todayIn(store.timezone, now)
+      const weeks = await db.select({ week: schema.weeks.weekStart, firstPublishedAt: schema.weeks.firstPublishedAt }).from(schema.weeks).where(and(eq(schema.weeks.storeId, store.id), gte(schema.weeks.weekStart, mondayOf(today))))
+      const next = deadlineStatus(weeks, now, today, settings.scheduling, store.timezone, settings.scheduling.weeksAhead).next
+      if (!next) continue
+      const draftAt = zonedToUtc(addDays(next.date, -AUTO_DRAFT_DAYS_BEFORE_DEADLINE), AUTO_DRAFT_MINUTES, store.timezone)
+      if (now < draftAt) continue
+      const days = weekDays(next.week)
+      const [existing, run] = await Promise.all([
+        db.select({ id: schema.shifts.id }).from(schema.shifts).where(and(eq(schema.shifts.storeId, store.id), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5]))).limit(1),
+        latestRun(db, store.id, next.week),
+      ])
+      if (existing.length || run) continue
+      // The run is recorded under the store's manager (or an admin), and the summary says it was automatic.
+      const owner =
+        (await db.query.users.findFirst({ where: and(eq(schema.users.storeId, store.id), eq(schema.users.role, 'manager'), eq(schema.users.active, true)) })) ??
+        (await db.query.users.findFirst({ where: and(eq(schema.users.access, 'admin'), eq(schema.users.active, true)) }))
+      if (!owner) continue
+      await runGenerate(db, store, next.week, 'replace', null, autoRules(row.rules), null, owner.id, true)
+      made++
+    } catch (e) {
+      console.error('auto draft failed', row.storeId, e)
+    }
+  }
+  return made
+}
