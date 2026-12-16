@@ -49,7 +49,8 @@ In the review form, next to each area, what the data says, with the reason. The 
 
 - **Reliability**: needs 8+ shifts. Standout: on time 98%+ and no missed clock-ins. Solid: 93%+. Getting there: 85%+.
   Needs work: below that. Two or more missed clock-ins: Getting there at best. Missing clock-outs are mentioned.
-- **Teamwork**: no rating, a fact: shifts picked up for teammates.
+- **Teamwork**: no rating, a fact: shifts picked up for teammates, shown only when there are some. Not picking up
+  never counts against anyone (school, a second job); it isn't in readiness or To work on either.
 - **Speed, Quality**: "From Touchpoint sales, once imported." No rating yet.
 - Other review areas (if an admin adds some): no suggestion.
 

@@ -207,7 +207,8 @@ export function suggestRatings(areas: string[], f: PersonFacts): Record<string, 
         out[a] = { rating: r, why: `${parts.filter(Boolean).join(', ')} in 90 days → ${RATING_LABEL[r]}` }
       }
     } else if (k === 'teamwork') {
-      out[a] = { rating: null, why: f.pickups90 ? `Picked up ${f.pickups90} shift${f.pickups90 === 1 ? '' : 's'} for teammates in 90 days.` : 'No shifts picked up for teammates in 90 days.' }
+      // Only ever in their favor: no pickups says nothing (class, a second job), so no line at all.
+      if (f.pickups90) out[a] = { rating: null, why: `Picked up ${f.pickups90} shift${f.pickups90 === 1 ? '' : 's'} for teammates in 90 days.` }
     } else if (k === 'speed' || k === 'quality') {
       out[a] = { rating: null, why: 'From Touchpoint sales, once they are imported.' }
     }

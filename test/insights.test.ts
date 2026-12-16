@@ -118,6 +118,9 @@ describe('suggested ratings and sentences', () => {
     expect(r.Teamwork.why).toMatch(/Picked up 3/)
     expect(r.Attitude).toBeUndefined()
   })
+  it('no pickups: nothing shown under Teamwork', () => {
+    expect(suggestRatings(areas, facts({ pickups90: 0 })).Teamwork).toBeUndefined()
+  })
   it('sentences from the facts', () => {
     const f = facts({ positionsWorked: ['window', 'hot_bar', 'middle'], lates: 3, opensOrCloses: 1, pickups90: 2 })
     const s = suggestSentences(f, [...SHOP], readiness('barista', f, [...SHOP], S, TODAY))
