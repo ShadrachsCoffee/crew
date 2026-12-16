@@ -488,12 +488,79 @@ export const touchpointImports = sqliteTable('touchpoint_imports', {
   userId: integer('user_id')
     .notNull()
     .references(() => users.id),
-  kind: text('kind', { enum: ['timecards'] }).notNull(),
+  kind: text('kind', { enum: ['timecards', 'gross', 'options'] }).notNull(),
   fromDate: text('from_date').notNull(),
   toDate: text('to_date').notNull(),
-  shifts: integer('shifts').notNull(),
+  shifts: integer('shifts').notNull(), // timecards: shifts; other reports: 0
   unmatched: integer('unmatched').notNull(),
+  rows: integer('rows').notNull().default(0), // rows saved (hours with sales, drink-mix pulls, shifts)
+  fileName: text('file_name'),
+  hourFrom: integer('hour_from'), // All Options for a time window (whole hours, hourTo exclusive)
+  hourTo: integer('hour_to'),
   createdAt: integer('created_at').notNull(),
+})
+
+/** Gross Revenue (by hour): sales per store, business date and hour, Monday–Saturday. Re-importing a week replaces it. */
+export const touchpointHourlySales = sqliteTable(
+  'touchpoint_hourly_sales',
+  {
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    businessDate: text('business_date').notNull(),
+    hour: integer('hour').notNull(), // 0–23, store local time
+    salesCents: integer('sales_cents').notNull(),
+    importId: integer('import_id')
+      .notNull()
+      .references(() => touchpointImports.id),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.businessDate, t.hour] })],
+)
+
+/** All Options (drink mix) pulls: drinks by station, plus counts per drink type (shared/touchpointReports.ts). */
+export const touchpointDrinkMix = sqliteTable(
+  'touchpoint_drink_mix',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    importId: integer('import_id')
+      .notNull()
+      .references(() => touchpointImports.id),
+    fromDate: text('from_date').notNull(),
+    toDate: text('to_date').notNull(),
+    hourFrom: integer('hour_from'), // null = whole day
+    hourTo: integer('hour_to'),
+    hotBar: integer('hot_bar').notNull(),
+    middle: integer('middle').notNull(),
+    both: integer('both').notNull(),
+    total: integer('total').notNull(),
+    detail: text('detail', { mode: 'json' }).notNull().$type<Record<string, unknown>>(), // { counts, shots, toppings, size32, oldMenuDrinks }
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('touchpoint_drink_mix_store').on(t.storeId, t.fromDate)],
+)
+
+/** Station workload model: a store's seconds per drink for each step, where it differs from the defaults (shared/workload.ts). */
+export const stationTiming = sqliteTable(
+  'station_timing',
+  {
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    step: text('step').notNull(),
+    seconds: integer('seconds').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.step] })],
+)
+
+/** Minutes of drink work one person keeps up with per hour, where a store differs from the default 45. */
+export const storeCapacity = sqliteTable('store_capacity', {
+  storeId: integer('store_id')
+    .primaryKey()
+    .references(() => stores.id),
+  minutesPerHour: integer('minutes_per_hour').notNull(),
 })
 
 /** Timecard problems from the last import covering a date: missed clock-outs, after-the-fact entries, edits. */
