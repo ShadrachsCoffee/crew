@@ -185,7 +185,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
     limits: { weeklyMaxMinutes: settings.scheduling.weeklyOvertimeMinutes, maxShiftMinutes: settings.scheduling.maxShiftMinutes },
     seed: Date.now() >>> 0,
     weekSalesCents: sales.weekCents,
-    caps: stationCaps(shopLayout(store.layout)),
+    caps: stationCaps(shopLayout(store.layout), settings.stationCaps),
   })
 
   for (const part of chunk([...removedIds], 90)) await db.delete(schema.shifts).where(inArray(schema.shifts.id, part))

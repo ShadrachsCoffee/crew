@@ -131,6 +131,8 @@ export interface Settings {
   covering: CoveringSettings // docs/covering.md
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
   shopGrades: ShopGradeSettings // docs/shop-grades.md weights and targets (weights decided by Dustin, Dec 17, 2026)
+  /** Most people at each position at once: per window and per hot bar, the others per shop (shared/shopLayout.ts). */
+  stationCaps: Record<Position, number>
   adminTime: AdminTimeSettings // docs/manager-admin-time.md
   touchpoint: {
     oldMenuGroups: Record<string, DrinkType> // All Options before August 2026: size group → drink type (docs/touchpoint-import.md)
@@ -154,6 +156,7 @@ export const DEFAULT_SETTINGS: Settings = {
   covering: DEFAULT_COVERING,
   shopReport: DEFAULT_SHOP_REPORT,
   shopGrades: DEFAULT_SHOP_GRADES,
+  stationCaps: { window: 1, hot_bar: 2, middle: 4, line_buster: 4, floater: 1 }, // decided by Dustin, Dec 17, 2026
   reviews: { traineeReviewDays: 90, reviewDays: 180, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {
     weeksAhead: 13,

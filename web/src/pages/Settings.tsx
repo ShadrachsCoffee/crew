@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { standardText } from '../../../shared/deadlines'
 import { addDays, fmtDate, fmtDateLong, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
-import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
+import { POSITION_LABEL, POSITIONS, ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
@@ -565,6 +565,16 @@ function Rules({ editable }: { editable: boolean }) {
             {TBD}
           </div>
           <Checkbox checked={s.permissions.crewSeeReportCards} onChange={(v) => !ro && set('permissions', { crewSeeReportCards: v })} label="Crew can see their own report cards" />
+        </div>
+      </Panel>
+      <Panel title="Most people at each position">
+        <p className="max-w-2xl text-[12.5px] text-muted">
+          How many people can usefully work a position at the same time (decided by Dustin, Dec 17, 2026). Window and Hot Bar are per window and per hot bar, so a two-lane shop gets twice as many. Station workload never asks for more than this at Hot Bar or Middle and marks the hour over capacity; auto-schedule moves or leaves off an extra person who'd go over.
+        </p>
+        <div className="mt-3 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {POSITIONS.map((p) => (
+            <NumField key={p} label={p === 'window' ? 'Window, per window' : p === 'hot_bar' ? 'Hot Bar, per hot bar' : POSITION_LABEL[p]} value={s.stationCaps[p]} onChange={(v) => set('stationCaps', { [p]: Math.max(1, Math.min(10, Math.round(v ?? 1))) })} disabled={ro} />
+          ))}
         </div>
       </Panel>
       <ShopGradeRules g={s.shopGrades} set={(patch) => set('shopGrades', patch)} ro={ro} />

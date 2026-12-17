@@ -1,4 +1,5 @@
 import { swapsWaiting } from './swaps'
+import { STATION_CAP_MAX } from '../../../shared/shopLayout'
 import { Hono } from 'hono'
 import { storeBirthdays } from '../lib/birthdays'
 import { parseBirthday } from '../../../shared/birthdays'
@@ -370,6 +371,8 @@ adminRoutes.put('/settings', async (c) => {
   for (const [key, val] of Object.entries(b)) {
     if (!(key in DEFAULT_SETTINGS) || typeof val !== 'object' || val === null) fail(422, `Unknown setting: ${key}`)
     const defaults = DEFAULT_SETTINGS[key as keyof typeof DEFAULT_SETTINGS] as Record<string, unknown>
+    // Station caps (shared/shopLayout.ts): whole people, 1 to 10.
+    if (key === 'stationCaps') for (const v of Object.values(val)) if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > STATION_CAP_MAX) fail(422, `Most people at a position must be 1 to ${STATION_CAP_MAX}.`)
     const clean: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(val)) {
       if (!(k in defaults)) fail(422, `Unknown setting: ${key}.${k}`)

@@ -107,7 +107,7 @@ export function WorkloadSection({ storeId, isOverseer }: { storeId: number; isOv
                   {d.feedMix?.hourly ? ' Each hour uses its own drink mix from the Touchpoint feed.' : w.hourWindowPulls > 0 ? ` ${w.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ''} Each cell is the minutes of drink work that hour ÷ {d.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and anything over one person's hour needs another. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
                 </p>
                 <p>
-                  A station never needs more people than can work it at once: 2 per hot bar, 4 at Middle. A cell marked + has more drink work than that: more people won't help there, so expect slower service, or look at what slows that station down.
+                  {w.caps ? `A station never needs more people than can work it at once: ${w.caps.hotBar} at Hot Bar, ${w.caps.middle} at Middle (set by admins). ` : ''}A cell marked + has more drink work than that: more people won't help there, so expect slower service, or look at what slows that station down.
                 </p>
                 <p>
                   Seconds of work per drink{d.custom ? ' (set for this shop)' : ' (defaults)'}: {TIMING_STEPS.map((k) => `${TIMING_LABEL[k].label} ${d.timing[k]}`).join(' · ')}. {isOverseer ? 'Change them on Touchpoint data.' : 'Your regional manager sets them.'}

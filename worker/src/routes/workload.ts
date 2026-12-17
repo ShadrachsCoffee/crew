@@ -4,7 +4,7 @@
 import { Hono } from 'hono'
 import { and, eq, gte, isNotNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { auditRow, body, fail, intParam, requireManager, storeById, type AppEnv } from '../lib/core'
+import { auditRow, body, fail, intParam, loadSettings, requireManager, storeById, type AppEnv } from '../lib/core'
 import { addDays, utcToZoned, zonedToUtc } from '../../../shared/dates'
 import { canOverseeStore } from '../../../shared/rules'
 import {
@@ -67,7 +67,7 @@ workloadRoutes.get('/', async (c) => {
     capacity,
     defaultCapacity: DEFAULT_CAPACITY,
     custom,
-    workload: workload(sales, pulls, timing, capacity, importedDates, workloadCaps(store.layout)),
+    workload: workload(sales, pulls, timing, capacity, importedDates, workloadCaps(store.layout, (await loadSettings(db)).stationCaps)),
     pace: measuredPace(sales, pulls, timing, shifts, importedDates),
     feedMix: (() => {
       const days = mixRows.filter((m) => fromFeed(m) && m.hourFrom == null)

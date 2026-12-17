@@ -3,9 +3,9 @@
 // the auto-scheduler (the busier station for midday shifts).
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import type { DB } from './core'
+import { loadSettings, type DB } from './core'
 import { addDays } from '../../../shared/dates'
-import { PER_STATION, shopLayout, stationCaps } from '../../../shared/shopLayout'
+import { shopLayout, stationCaps } from '../../../shared/shopLayout'
 import { emptyCounts, type DrinkCounts } from '../../../shared/touchpointReports'
 import { DEFAULT_CAPACITY, timingWith, workload, type MixPull, type StationTiming } from '../../../shared/workload'
 
@@ -43,14 +43,14 @@ export async function workloadInputs(db: DB, storeId: number) {
   return { allMix, mixRows, fromFeed, pulls, sales, latest, first, importedDates }
 }
 
-/** Most people at Hot Bar and Middle at once, from the shop layout (shared/shopLayout.ts PER_STATION). */
-export function workloadCaps(layout: unknown) {
-  const c = stationCaps(shopLayout(layout))
-  return { hotBar: c.hot_bar, middle: c.middle || PER_STATION.middle }
+/** Most people at Hot Bar and Middle at once, from the shop layout and the admins' caps (settings.stationCaps). */
+export function workloadCaps(layout: unknown, per: Record<string, number>) {
+  const c = stationCaps(shopLayout(layout), per)
+  return { hotBar: c.hot_bar, middle: c.middle || stationCaps({ ...shopLayout(layout), middle: true }, per).middle }
 }
 
 /** The store's workload model, or null without sales and a drink mix. */
 export async function storeWorkload(db: DB, storeId: number) {
-  const [{ timing, capacity }, x, store] = await Promise.all([timingFor(db, storeId), workloadInputs(db, storeId), db.query.stores.findFirst({ where: eq(schema.stores.id, storeId) })])
-  return workload(x.sales, x.pulls, timing, capacity, x.importedDates, workloadCaps(store?.layout))
+  const [{ timing, capacity }, x, store, settings] = await Promise.all([timingFor(db, storeId), workloadInputs(db, storeId), db.query.stores.findFirst({ where: eq(schema.stores.id, storeId) }), loadSettings(db)])
+  return workload(x.sales, x.pulls, timing, capacity, x.importedDates, workloadCaps(store?.layout, settings.stationCaps))
 }

@@ -170,6 +170,8 @@ export interface Workload {
   cells: WorkloadCell[]
   busiest: { weekday: number; hour: number; station: 'Hot Bar' | 'Middle'; minutes: number; people: number; busy: number; over: boolean }[]
   hourWindowPulls: number // hour-window rows (uploaded pulls and the feed's hourly mix)
+  /** Most people at Hot Bar (all of the shop's hot bars) and Middle at once; null = no limit. */
+  caps: { hotBar: number; middle: number } | null
 }
 
 /**
@@ -242,6 +244,7 @@ export function workload(sales: SalesHour[], pulls: MixPull[], t: StationTiming,
     cells,
     busiest,
     hourWindowPulls: pulls.filter((m) => m.hourFrom != null).length,
+    caps: caps ?? null,
   }
 }
 

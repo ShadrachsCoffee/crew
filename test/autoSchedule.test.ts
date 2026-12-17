@@ -455,4 +455,9 @@ describe('station caps (2 per Hot Bar, 4 Middle, 1 per Window, 1 Floater, 4 Line
     expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, hotBars: 2, windows: 2 })).toMatchObject({ hot_bar: 4, window: 2, middle: 4, floater: 1, line_buster: 4 })
     expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, middle: false }).middle).toBe(0)
   })
+  it("uses the admins' caps when set, kept between 1 and 10", () => {
+    expect(stationCaps(DEFAULT_SHOP_LAYOUT, { hot_bar: 3, floater: 2 })).toMatchObject({ hot_bar: 3, floater: 2, middle: 4 })
+    expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, hotBars: 2 }, { hot_bar: 3 }).hot_bar).toBe(6)
+    expect(stationCaps(DEFAULT_SHOP_LAYOUT, { middle: 0, line_buster: 50 })).toMatchObject({ middle: 1, line_buster: 10 })
+  })
 })
