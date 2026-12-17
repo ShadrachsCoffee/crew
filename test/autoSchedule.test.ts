@@ -4,7 +4,7 @@ import { dayHours } from '../shared/calendar'
 import { addDays, weekDays } from '../shared/dates'
 import type { Availability } from '../shared/availability'
 import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, workloadSlots, skillScore, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
-import { DEFAULT_SHOP_LAYOUT, layoutPositions } from '../shared/shopLayout'
+import { DEFAULT_SHOP_LAYOUT, layoutPositions, stationCaps } from '../shared/shopLayout'
 
 const WEEK = '2026-12-14' // Monday
 const days = weekDays(WEEK)
@@ -430,5 +430,29 @@ describe('skill from rush-hour pace', () => {
       fast += mid.filter((s) => s.userId === 6).length - mid.filter((s) => s.userId === 7).length
     }
     expect(fast).toBeGreaterThan(0)
+  })
+})
+
+describe('station caps (2 per Hot Bar, 4 Middle, 1 per Window, 1 Floater, 4 Line Buster)', () => {
+  const caps = stationCaps(DEFAULT_SHOP_LAYOUT)
+  const atOnce = (r: ReturnType<typeof generateWeek>, date: string, base: string, t: number) => r.shifts.filter((s) => s.date === date && POSITION_BASE[s.segments[0].position as ShiftPosition] === base && s.startMin <= t && t < s.endMin).length
+  it('never puts a 3rd person on one hot bar or a 2nd Floater on as an extra', () => {
+    const rushy = { ...DEFAULT_AUTO_RULES, rushOn: true, rushPeople: 9 }
+    const r = generateWeek(input({ caps, rules: rushy }))
+    for (const date of days)
+      for (let t = 5 * 60; t < 19 * 60; t += 30) {
+        expect(atOnce(r, date, 'hot_bar', t)).toBeLessThanOrEqual(2)
+        expect(atOnce(r, date, 'floater', t)).toBeLessThanOrEqual(1)
+      }
+  })
+  it('moves a midday shift off a full hot bar to Middle', () => {
+    const r = generateWeek(input({ caps }))
+    const mid = r.shifts.filter((s) => s.date === days[0] && s.note?.startsWith('Midday'))
+    expect(mid[0].segments[0].position).toBe('middle')
+    expect(mid[0].note).toBe('Midday (Hot Bar is full then)')
+  })
+  it('caps by how many hot bars a shop has', () => {
+    expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, hotBars: 2, windows: 2 })).toMatchObject({ hot_bar: 4, window: 2, middle: 4, floater: 1, line_buster: 4 })
+    expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, middle: false }).middle).toBe(0)
   })
 })

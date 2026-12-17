@@ -21,7 +21,7 @@ import {
   type StationTiming,
 } from '../../../shared/workload'
 
-import { timingFor, workloadInputs } from '../lib/workload'
+import { timingFor, workloadCaps, workloadInputs } from '../lib/workload'
 
 export const workloadRoutes = new Hono<AppEnv>()
 
@@ -67,7 +67,7 @@ workloadRoutes.get('/', async (c) => {
     capacity,
     defaultCapacity: DEFAULT_CAPACITY,
     custom,
-    workload: workload(sales, pulls, timing, capacity, importedDates),
+    workload: workload(sales, pulls, timing, capacity, importedDates, workloadCaps(store.layout)),
     pace: measuredPace(sales, pulls, timing, shifts, importedDates),
     feedMix: (() => {
       const days = mixRows.filter((m) => fromFeed(m) && m.hourFrom == null)

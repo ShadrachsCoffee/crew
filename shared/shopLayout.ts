@@ -1,4 +1,4 @@
-import { POSITION_LABEL, SHIFT_POSITIONS, type ShiftPosition } from './constants'
+import { POSITION_LABEL, SHIFT_POSITIONS, type Position, type ShiftPosition } from './constants'
 
 /**
  * How a shop is laid out, set by its manager (Store settings → Shop layout).
@@ -25,6 +25,24 @@ export function shopLayout(v: unknown): ShopLayout {
     middle: typeof o.middle === 'boolean' ? o.middle : d.middle,
     lineBuster: typeof o.lineBuster === 'boolean' ? o.lineBuster : d.lineBuster,
     floater: typeof o.floater === 'boolean' ? o.floater : d.floater,
+  }
+}
+
+/**
+ * Most people who can usefully work a station at once (decided by Dustin, Dec 17, 2026): 2 per hot bar, 4 at
+ * Middle, 1 per window, 1 Floater, 4 Line Busters (out at the cars taking orders and cash). Past this, more
+ * people don't make drinks faster; Station workload calls the hour over capacity instead of asking for more.
+ */
+export const PER_STATION: Record<Position, number> = { window: 1, hot_bar: 2, middle: 4, line_buster: 4, floater: 1 }
+
+/** Each position's cap at this shop: per window and per hot bar times how many the shop has; 0 when not used. */
+export function stationCaps(layout: ShopLayout): Record<Position, number> {
+  return {
+    window: PER_STATION.window * layout.windows,
+    hot_bar: PER_STATION.hot_bar * layout.hotBars,
+    middle: layout.middle ? PER_STATION.middle : 0,
+    line_buster: layout.lineBuster ? PER_STATION.line_buster : 0,
+    floater: layout.floater ? PER_STATION.floater : 0,
   }
 }
 

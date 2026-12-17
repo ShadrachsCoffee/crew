@@ -84,6 +84,7 @@ export function WorkloadSection({ storeId, isOverseer }: { storeId: number; isOv
                     </span>
                     <span className="tabular-nums text-muted">
                       {b.people} {b.people === 1 ? 'person' : 'people'}, {b.busy}% busy
+                      {b.over && <b style={{ color: 'var(--accent)' }}> · over capacity</b>}
                     </span>
                   </li>
                 ))}
@@ -104,6 +105,9 @@ export function WorkloadSection({ storeId, isOverseer }: { storeId: number; isOv
                 <p>
                   Average of {range(w.from, w.to)} Touchpoint sales, turned into drinks at {fmtMoney(w.salesPerDrinkCents)} per drink (from the drink mix over the same dates).
                   {d.feedMix?.hourly ? ' Each hour uses its own drink mix from the Touchpoint feed.' : w.hourWindowPulls > 0 ? ` ${w.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ''} Each cell is the minutes of drink work that hour ÷ {d.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and anything over one person's hour needs another. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
+                </p>
+                <p>
+                  A station never needs more people than can work it at once: 2 per hot bar, 4 at Middle. A cell marked + has more drink work than that: more people won't help there, so expect slower service, or look at what slows that station down.
                 </p>
                 <p>
                   Seconds of work per drink{d.custom ? ' (set for this shop)' : ' (defaults)'}: {TIMING_STEPS.map((k) => `${TIMING_LABEL[k].label} ${d.timing[k]}`).join(' · ')}. {isOverseer ? 'Change them on Touchpoint data.' : 'Your regional manager sets them.'}
@@ -240,6 +244,7 @@ interface Tip {
   busy: number
   drinks: number
   minutes: number
+  over: boolean
 }
 
 function useCellTip() {
@@ -309,6 +314,7 @@ function CellTip({ tip }: { tip: Tip }) {
           {tip.busy}%
         </span>
       </div>
+      {tip.over && <p className="mt-0.5 font-medium" style={{ color: 'var(--accent)' }}>Over capacity: more work than {tip.people} people can keep up with here</p>}
       <p className="mt-0.5 text-muted">
         {tip.people === 0
           ? 'No drink work'
@@ -327,7 +333,7 @@ function CellTip({ tip }: { tip: Tip }) {
 function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) {
   const { tip, handlers } = useCellTip()
   const name = station === 'hotBar' ? 'Hot Bar' : 'Middle'
-  const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople, busy: c.hotBarBusy } : { min: c.middleMinutes, ppl: c.middlePeople, busy: c.middleBusy })
+  const get = (c: WorkloadCell) => (station === 'hotBar' ? { min: c.hotBarMinutes, ppl: c.hotBarPeople, busy: c.hotBarBusy, over: !!c.hotBarOver } : { min: c.middleMinutes, ppl: c.middlePeople, busy: c.middleBusy, over: !!c.middleOver })
   const byKey = new Map(w.cells.map((c) => [`${c.weekday}|${c.hour}`, c]))
   const max = Math.max(1, ...w.cells.map((c) => get(c).min))
   return (
@@ -357,12 +363,13 @@ function HeatMap({ w, station }: { w: Workload; station: 'hotBar' | 'middle' }) 
                   return (
                     <td
                       key={wd}
-                      {...handlers({ title: `${WEEKDAYS[wd]} ${hr(h)} · ${name}`, people: v.ppl, busy: v.busy, drinks: c.drinks, minutes: v.min })}
-                      aria-label={`${WEEKDAYS[wd]} ${hr(h)}: ${v.ppl} ${v.ppl === 1 ? 'person' : 'people'}, ${v.busy}% busy, ${Math.round(c.drinks)} drinks`}
+                      {...handlers({ title: `${WEEKDAYS[wd]} ${hr(h)} · ${name}`, people: v.ppl, busy: v.busy, drinks: c.drinks, minutes: v.min, over: v.over })}
+                      aria-label={`${WEEKDAYS[wd]} ${hr(h)}: ${v.ppl} ${v.ppl === 1 ? 'person' : 'people'}${v.over ? ', over capacity' : ''}, ${v.busy}% busy, ${Math.round(c.drinks)} drinks`}
                       className="h-9 cursor-default select-none rounded-md text-center [-webkit-touch-callout:none]"
                       style={{ background: `color-mix(in srgb, var(--accent) ${pct}%, var(--bg-sunken))`, color: pct > 50 ? 'var(--accent-fg)' : undefined }}
                     >
                       {v.ppl}
+                      {v.over && '+'}
                     </td>
                   )
                 })}

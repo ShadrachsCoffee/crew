@@ -264,6 +264,8 @@ export interface GenInput {
   seed: number
   /** The whole week's projected sales (even when generating one day); null without Touchpoint sales. */
   weekSalesCents?: number | null
+  /** Most people at each position at once (shared/shopLayout.ts stationCaps); none = no limit. */
+  caps?: Partial<Record<Position, number>>
 }
 
 export type SlotKind = 'open' | 'close' | 'rush' | 'midday' | 'promo' | 'busy' | 'workload'
@@ -453,7 +455,13 @@ export function generateWeek(input: GenInput): GenResult {
   const groups: { kind: 'open' | 'close'; date: string; start: number; end: number; positions: ShiftPosition[] }[] = []
   const singles: Slot[] = []
   const daysSkipped: string[] = []
+  /** Max people at a base position at any moment in [start, end), among these shifts. */
+  const peak = (list: { start: number; end: number; position: ShiftPosition }[], base: Position, start: number, end: number) => {
+    const at = list.filter((x) => POSITION_BASE[x.position] === base && x.start < end && start < x.end)
+    return Math.max(0, ...[start, ...at.map((x) => x.start).filter((t) => t > start)].map((t) => at.filter((x) => x.start <= t && t < x.end).length))
+  }
   for (const day of input.days) {
+    const firstSingle = singles.length
     const h = day.hours
     if (day.date < input.today) {
       daysSkipped.push(day.date)
@@ -518,16 +526,37 @@ export function generateWeek(input: GenInput): GenResult {
         const order = [...(has('floater') ? (['floater'] as const) : []), ...(has('line_buster') ? (['line_buster'] as const) : []), firstHot, ...(has('middle') ? (['middle'] as const) : [])]
         for (let i = 0; i < pr.extraStaff; i++) singles.push({ date: day.date, start: ps, end: pe, position: order[i % order.length], kind: 'promo', note: `Promo: ${pr.name}`, optional: true })
       }
+    // Station caps (decided by Dustin, Dec 17, 2026): an extra person goes where there's room. Required slots first,
+    // then extras in fill order; one that would put too many on its station moves to the next spot with room
+    // (drink extras only to the other drink station; never to Window), or is left off: more people wouldn't help.
+    const planned = [
+      ...groups.filter((g) => g.date === day.date).flatMap((g) => g.positions.map((position) => ({ start: g.start, end: g.end, position }))),
+      ...input.keep.filter((s) => s.date === day.date).map((s) => ({ start: s.startMin, end: s.endMin, position: s.segments[0].position as ShiftPosition })),
+    ]
+    const caps = input.caps
+    const fits = (pos: ShiftPosition, start: number, end: number) => {
+      const cap = caps?.[POSITION_BASE[pos]]
+      return cap == null || peak([...planned, ...singles.filter((s) => s.date === day.date)], POSITION_BASE[pos], start, end) < cap
+    }
+    const drink = (p: ShiftPosition) => ['hot_bar', 'middle'].includes(POSITION_BASE[p])
+    const others = (p: ShiftPosition) =>
+      (drink(p) ? [firstHot, ...(has('middle') ? (['middle'] as const) : [])] : [...(has('line_buster') ? (['line_buster'] as const) : []), ...(has('middle') ? (['middle'] as const) : []), firstHot, ...(has('floater') ? (['floater'] as const) : [])]).filter(
+        (x) => POSITION_BASE[x] !== POSITION_BASE[p],
+      )
+    if (caps) {
+      const fillRank: SlotKind[] = ['promo', 'rush', 'busy', 'midday']
+      const daySingles = singles.splice(firstSingle).sort((a, b) => Number(a.optional) - Number(b.optional) || fillRank.indexOf(a.kind) - fillRank.indexOf(b.kind))
+      for (const s of daySingles) {
+        const pos = [s.position, ...others(s.position)].find((p) => fits(p, s.start, s.end))
+        if (pos) singles.push(pos === s.position ? s : { ...s, position: pos, note: s.kind === 'midday' ? `${SLOT_NOTE.midday} (${POSITION_LABEL[POSITION_BASE[s.position]]} is full then)` : s.note })
+        else if (!s.optional) singles.push(s)
+      }
+    }
     // Staff by the hour: extra Hot Bar or Middle where Station workload needs more people than everything above.
     if (rules.workloadOn && day.need?.length) {
-      const planned = [
-        ...groups.filter((g) => g.date === day.date).flatMap((g) => g.positions.map((position) => ({ start: g.start, end: g.end, position }))),
-        ...singles.filter((s) => s.date === day.date),
-        ...input.keep.filter((s) => s.date === day.date).map((s) => ({ start: s.startMin, end: s.endMin, position: s.segments[0].position as ShiftPosition })),
-      ]
-      for (const x of workloadSlots(day.need, planned, { dayStart, dayEnd, max: rules.workloadMax, hasMiddle: has('middle') })) {
+      for (const x of workloadSlots(day.need, [...planned, ...singles.filter((s) => s.date === day.date)], { dayStart, dayEnd, max: rules.workloadMax, hasMiddle: has('middle') })) {
         const position = x.station === 'middle' ? 'middle' : firstHot
-        singles.push({ date: day.date, start: x.start, end: x.end, position, kind: 'workload', note: `Extra ${POSITION_LABEL[x.station]} (${SLOT_NOTE.workload})`, optional: true })
+        if (fits(position, x.start, x.end)) singles.push({ date: day.date, start: x.start, end: x.end, position, kind: 'workload', note: `Extra ${POSITION_LABEL[x.station]} (${SLOT_NOTE.workload})`, optional: true })
       }
     }
   }

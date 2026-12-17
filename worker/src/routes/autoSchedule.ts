@@ -9,7 +9,7 @@ import { audit, body, displayName, fail, intParam, loadSettings, requireManager,
 import { addDays, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../../../shared/dates'
 import { deadlineStatus } from '../../../shared/deadlines'
 import { lastSchedulableDate } from '../../../shared/rules'
-import { layoutPositions, shopLayout } from '../../../shared/shopLayout'
+import { layoutPositions, shopLayout, stationCaps } from '../../../shared/shopLayout'
 import { promosOn } from '../../../shared/promos'
 import { autoRules, DEFAULT_AUTO_RULES, generateWeek, rulesSummary, validateRules, type AutoRules, type GenPerson, type GenSummary } from '../../../shared/autoSchedule'
 import { positionPeople } from '../../../shared/storeData'
@@ -185,6 +185,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
     limits: { weeklyMaxMinutes: settings.scheduling.weeklyOvertimeMinutes, maxShiftMinutes: settings.scheduling.maxShiftMinutes },
     seed: Date.now() >>> 0,
     weekSalesCents: sales.weekCents,
+    caps: stationCaps(shopLayout(store.layout)),
   })
 
   for (const part of chunk([...removedIds], 90)) await db.delete(schema.shifts).where(inArray(schema.shifts.id, part))
