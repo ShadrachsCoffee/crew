@@ -152,6 +152,8 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
     if (!work || h.closed || h.open == null) return null
     return busierStation(work, weekdayIndex(date), Math.floor((h.open + 4 * 60) / 60), Math.ceil((h.open + 10 * 60) / 60))
   }
+  // People needed at each station by the hour on that weekday, for staffing by the hour.
+  const needOn = (date: string) => (work ? work.cells.filter((c) => c.weekday === weekdayIndex(date)).map((c) => ({ hour: c.hour, hotBar: c.hotBarPeople, middle: c.middlePeople })) : null)
   const salesOn = new Map(sales.days.map((d) => [d.date, d]))
   // Replace only touches today on (or the one day); earlier days stay as they are, and so do locked shifts.
   const removed = mode === 'replace' ? weekShifts.filter((s) => s.date >= today && !s.locked && (day == null || s.date === day)) : []
@@ -161,7 +163,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
   const out = (s: typeof schema.shifts.$inferSelect) => shiftOut(s, store.timezone)
 
   const result = generateWeek({
-    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos), sales: sales.weekCents != null ? { cents: salesOn.get(date)!.cents, level: salesOn.get(date)!.level } : null, middayStation: middayStation(date) })),
+    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos), sales: sales.weekCents != null ? { cents: salesOn.get(date)!.cents, level: salesOn.get(date)!.level } : null, middayStation: middayStation(date), need: needOn(date) })),
     today,
     people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, wageCents: p.wageCents, availability: avail.availability[p.id] ?? null, preferences: avail.preferences[p.id] ?? null })),
     positions: layoutPositions(shopLayout(store.layout)),

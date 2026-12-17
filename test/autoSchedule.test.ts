@@ -3,7 +3,7 @@ import { POSITION_BASE, type Role, type ShiftPosition } from '../shared/constant
 import { dayHours } from '../shared/calendar'
 import { addDays, weekDays } from '../shared/dates'
 import type { Availability } from '../shared/availability'
-import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
+import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, workloadSlots, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
 import { DEFAULT_SHOP_LAYOUT, layoutPositions } from '../shared/shopLayout'
 
 const WEEK = '2026-12-14' // Monday
@@ -45,7 +45,7 @@ describe('auto-schedule rules', () => {
   })
 
   it('summarizes the active rules in one line', () => {
-    expect(rulesSummary(DEFAULT_AUTO_RULES)).toBe('no 3 days in a row in one position · no 3 Saturdays in a row · max 2 managers/AMs at once · preferences on · 30 min prep and cleanup')
+    expect(rulesSummary(DEFAULT_AUTO_RULES)).toBe('no 3 days in a row in one position · no 3 Saturdays in a row · max 2 managers/AMs at once · up to 2 station shifts a day by workload · preferences on · 30 min prep and cleanup')
   })
 
   it('orders crew positions from the shop layout', () => {
@@ -367,5 +367,45 @@ describe('midday station from Station workload', () => {
     const r = generateWeek(input({ positions: noMiddle, days: days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: 'middle' })) }))
     expect(midday(r, days[0])[0]).toMatchObject({ note: 'Midday' })
     expect(midday(r, days[0])[0].segments[0].position).toBe('hot_bar')
+  })
+})
+
+describe('staff by the hour (Station workload)', () => {
+  const need = (rows: [number, number, number][]) => rows.map(([hour, hotBar, middle]) => ({ hour, hotBar, middle }))
+  const day = { dayStart: 5 * 60 + 30, dayEnd: 18 * 60 + 30, max: 2, hasMiddle: true }
+  const crew = [
+    { start: 5 * 60 + 30, end: 13 * 60 + 30, position: 'hot_bar' as const },
+    { start: 5 * 60 + 30, end: 13 * 60 + 30, position: 'middle' as const },
+    { start: 10 * 60 + 30, end: 18 * 60 + 30, position: 'hot_bar' as const },
+    { start: 10 * 60 + 30, end: 18 * 60 + 30, position: 'middle' as const },
+  ]
+  it('adds a shift where a station needs more people than planned', () => {
+    const out = workloadSlots(need([[6, 1, 1], [7, 2, 1], [8, 3, 1], [9, 2, 1], [10, 1, 1], [12, 1, 1]]), crew, day)
+    expect(out[0]).toMatchObject({ station: 'hot_bar', start: 7 * 60, end: 10 * 60 })
+    // 8 AM still needs one more after the first extra.
+    expect(out[1]).toMatchObject({ station: 'hot_bar' })
+    expect(out[1].start).toBeLessThanOrEqual(8 * 60)
+    expect(out[1].end - out[1].start).toBeGreaterThanOrEqual(3 * 60)
+  })
+  it('counts Floaters toward the bigger gap, and stops at the day limit', () => {
+    const floater = [...crew, { start: 6 * 60, end: 12 * 60, position: 'floater' as const }]
+    expect(workloadSlots(need([[7, 2, 1], [8, 2, 1]]), floater, day)).toEqual([])
+    expect(workloadSlots(need([[7, 5, 4], [8, 5, 4]]), crew, { ...day, max: 2 })).toHaveLength(2)
+  })
+  it('puts Middle work on Hot Bar at a shop without Middle, and adds nothing when covered', () => {
+    const hotOnly = crew.filter((s) => s.position === 'hot_bar')
+    const out = workloadSlots(need([[8, 1, 1]]), hotOnly, { ...day, hasMiddle: false })
+    expect(out).toHaveLength(1)
+    expect(out[0].station).toBe('hot_bar')
+    expect(workloadSlots(need([[8, 1, 1], [14, 1, 1]]), crew, day)).toEqual([])
+  })
+  it('adds the shifts to a generated week, and not when the rule is off', () => {
+    const busy = need([[6, 1, 1], [7, 3, 2], [8, 3, 2], [9, 3, 2], [10, 1, 1]])
+    const days2 = days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], need: busy }))
+    const extra = (r: ReturnType<typeof generateWeek>) => r.shifts.filter((s) => s.note?.includes('(Station workload)'))
+    const on = generateWeek(input({ days: days2 }))
+    expect(extra(on).length).toBeGreaterThan(0)
+    expect(extra(on).every((s) => ['hot_bar', 'middle'].includes(s.segments[0].position))).toBe(true)
+    expect(extra(generateWeek(input({ days: days2, rules: { ...DEFAULT_AUTO_RULES, workloadOn: false } })))).toEqual([])
   })
 })

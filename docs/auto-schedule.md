@@ -81,6 +81,7 @@ The generator only builds a draft. The manager keeps full control: they can edit
 | Trainees can't open or close | Off | |
 | Leave trainees off the schedule | Off | |
 | Schedule leaders only (Managers, AMs, Shift Leaders) | Off | Shifts leaders can't cover are left open for the manager to fill |
+| Add Hot Bar and Middle shifts where the drink work needs them, up to **N** a day | On, N = 2 | *Requested by Dustin, Dec 17, 2026; confirm with Robby.* Staff by the hour from Station workload (section 5). Does nothing without Touchpoint drink mix |
 | Add extra people on promo days | On | See `docs/promos.md` |
 | Aim for each person's requested weekly hours | On | Favors people below their requested weekly hours (default 32 if not set). Strong boost for anyone under half of it |
 
@@ -95,6 +96,7 @@ The generator only builds a draft. The manager keeps full control: they can edit
 - **Morning rush** (when the rush rule is off): Line Buster from 30 minutes after opening for 6 hours, and Floater from 1 hour after opening for 6 hours.
 - **Midday:** a 6-hour shift starting 4 hours after opening, at whichever station (Hot Bar or Middle) has more drink work in that window on that weekday (Station workload, from the last 4 weeks of hourly sales and drink mix), defaulting to Hot Bar.
 - **Busy day:** if the weekday averages 8%+ above the store's average sales, add a 5-hour Floater from 10 AM.
+- **Staff by the hour** *(Dec 17, 2026)*: Station workload says how many people Hot Bar and Middle need each hour on that weekday (last 4 weeks of hourly sales and drink mix ÷ the shop's capacity per person). Every shift planned above counts for an hour when it's on at half past; Floaters fill the bigger gap first; Window and Line Buster don't make drinks; a shop with no Middle counts all drink work at Hot Bar. Where a station is still short, an extra shift there covers the biggest gap, growing toward the next-biggest while those hours are short too: 3 to 6 hours, up to the rule's limit a day, noted "Extra Hot Bar (Station workload)". These are extras: filled after the morning rush and before busy-day Floaters and midday, and left off first after those to stay under a labor target. A slow day's dropped closing Middle can come back this way when the drink work needs it.
 - **Promos and manager floats:** see section 4 and `docs/promos.md`.
 - On holiday or special-hours days, slots follow that day's hours.
 
@@ -120,7 +122,7 @@ Opening and closing crews are filled as a group, so the leader can be placed in 
 - **Labor %** = scheduled hours × each person's wage ÷ projected sales.
 - **Projected sales** for each day: the average of the same weekday over the last 4 weeks that have sales (up to 12 weeks back). Closed days are 0; special-hours days are scaled by how much shorter they are than the regular day. Promo bumps aren't included yet.
 - The whole week counts: shifts kept from before plus the new ones, even when generating one day.
-- Required opening and closing crews (and the morning-rush rule's shifts) are always scheduled. Extras are then added in this order, each only while the week stays at or under the target: promo help, morning-rush Line Buster and Floater, busy-day Floaters, midday (the first to go). Anything cut is listed in the summary.
+- Required opening and closing crews (and the morning-rush rule's shifts) are always scheduled. Extras are then added in this order, each only while the week stays at or under the target: promo help, morning-rush Line Buster and Floater, station workload shifts, busy-day Floaters, midday (the first to go). Anything cut is listed in the summary.
 - With a target, people paid more than the store's average are a little less likely to be picked (−4 per $1/hr above).
 - **Busy days** (8% or more above the week's average): a Floater 10a–3p (Line Buster if the shop has no Floater). **Slow days** (10% or more below): the closing Middle is left off, unless the openers/closers rule is on.
 - **Live labor %:** the Schedule page shows the week's labor % next to the shift count (accent color when over the target). Wage viewers only; a covering Assistant Manager doesn't see it.
