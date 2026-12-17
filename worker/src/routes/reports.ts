@@ -28,6 +28,7 @@ reportRoutes.get('/managers', async (c) => {
   ])
   // By store, not by person: D1 allows at most 100 values in one query.
   const changes = await db.select().from(schema.roleChanges).where(inArray(schema.roleChanges.storeId, ids))
+  const training = (await db.select().from(schema.trainingEntries).where(inArray(schema.trainingEntries.storeId, ids))).map((x) => ({ userId: x.userId, kind: x.kind, item: x.item, result: x.result, date: x.date }))
   const managerIds = [...new Set(stints.map((s) => s.userId))]
   const managers = managerIds.length ? await db.select().from(schema.users).where(inArray(schema.users.id, managerIds)) : []
   const name = new Map(managers.map((m) => [m.id, displayName(m)]))
@@ -50,13 +51,25 @@ reportRoutes.get('/managers', async (c) => {
     from,
     today,
     today,
+    training,
   ).sort((a, b) => Number(b.current) - Number(a.current) || a.manager.localeCompare(b.manager))
   const storeName = new Map(stores.map((s) => [s.id, s.name]))
+  // By store: the whole period at each store, whoever was manager (requested by Dustin, Dec 16, 2026).
+  const byStore = managerRows(
+    ids.map((id) => ({ storeId: id, userId: 0, name: stints.filter((s) => s.storeId === id && s.endDate == null).map((s) => name.get(s.userId) ?? '?').join(', ') || 'No manager', startDate: from, endDate: null })),
+    people,
+    changes.map((x) => ({ userId: x.userId, fromRole: x.fromRole, toRole: x.toRole, date: x.date })),
+    from,
+    today,
+    today,
+    training,
+  ).sort((a, b) => (storeName.get(a.storeId) ?? '').localeCompare(storeName.get(b.storeId) ?? ''))
   return c.json({
     months,
     from,
     to: today,
     rows: rows.map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
+    stores: byStore.map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
     averages: averages(rows),
     noManager: ids.filter((id) => !stints.some((s) => s.storeId === id && s.endDate == null)).map((id) => storeName.get(id) ?? '?'),
   })

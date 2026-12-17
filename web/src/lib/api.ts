@@ -1,3 +1,4 @@
+import type { FairCounts } from '../../../shared/fairness'
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import type { Access, PunchType, Role, Settings, ShiftPosition } from '../../../shared/constants'
 import type { ShopLayout } from '../../../shared/shopLayout'
@@ -68,9 +69,11 @@ export interface Me {
   canSeeReportCards: boolean
   adminTime: boolean
   transfersWaiting: number
+  swapsWaiting: number
   transferIssues: number
   transfersToPrice: number // Admins: transfers to price
   orderStoreIds: number[] // stores this person can order for (docs/orders.md)
+  covering: { store: Store; toDate: string } | null // an Assistant Manager covering for the store manager today (docs/covering.md)
   authMode: 'demo' | 'twilio'
 }
 
@@ -91,6 +94,9 @@ export interface Shift {
   segments: Segment[]
   note: string | null
   source?: 'manual' | 'auto'
+  locked?: boolean
+  /** A Trainee's training shift: who trains them (docs/training.md). */
+  trainerId?: number | null
 }
 
 export interface SchedulePayload {
@@ -117,6 +123,20 @@ export interface SchedulePayload {
   promos: Promo[]
   hoursLimits: HoursLimits
   unreadAlerts: number
+  templates: { id: number; name: string; startMin: number; endMin: number; position: ShiftPosition }[]
+  /** Last 4 weeks (3 before this one and this one): opens, closes, Saturdays per person and the team average. */
+  fairness: { counts: Record<number, FairCounts>; avg: FairCounts; from: string }
+  /** The week's wages / projected sales; null without Touchpoint sales or for people who can't see wages. */
+  labor: { pct: number | null; salesCents: number; targetPct: number | null } | null
+  birthdays: Birthday[]
+}
+
+/** Someone at the shop celebrating a birthday that day (shared/birthdays.ts). */
+export interface Birthday {
+  date: string
+  userId: number
+  name: string
+  mine: boolean
 }
 
 export interface Person {
@@ -129,6 +149,7 @@ export interface Person {
   role: Role | null
   storeId: number | null
   hireDate: string | null
+  birthday: string | null // 'MM-DD', no year
   lastReviewDate: string | null
   lastRaiseDate: string | null
   wageCents: number | null
@@ -226,6 +247,7 @@ export interface RaiseRequest {
   requestedByName?: string
   decidedByName?: string | null
   canDecide?: boolean
+  latestReview?: import('../pages/Person').Review | null
 }
 
 export interface FollowUp {

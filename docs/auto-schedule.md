@@ -4,7 +4,7 @@
 
 **Decided by Dustin, Dec 11, 2026:** store managers can change their own store's rules (regionals and admins too). Openers start **30 minutes before opening** and closers stay **30 minutes after closing** (rule *Prep and cleanup time*, 0–60 min).
 
-**Not built yet (needs Touchpoint sales):** report-card skill scores (everyone gets the fallback score), busy-day Floaters, picking the busier midday station (Hot Bar is used), the labor % target (shown disabled), manager float shifts on the busiest days, and leader rotation swaps. Undo removes everything the latest run made and puts back what it replaced; only the latest run for a week can be undone.
+**Built on sales (Dec 16, 2026, at Dustin's request):** the labor % target, busy-day Floaters, the slow-day closing Middle and a live labor % on the Schedule page, all from Touchpoint hourly sales (`touchpoint_hourly_sales`: the Gross Revenue import and the automatic feed; `shared/sales.ts`). Demo stores have **6 weeks of made-up sample sales**, saved as a "Sample sales (made up)" import that real data replaces (`npm run seed:sales`). **Not built yet:** report-card skill scores (everyone gets the fallback score), picking the busier midday station (Hot Bar is used), manager float shifts on the busiest days, and leader rotation swaps. Undo removes everything the latest run made and puts back what it replaced; only the latest run for a week can be undone.
 **Source:** the prototype's Schedule page (`reference/Crew Scheduler.html`: the auto-schedule bar, the **Rules** dialog, and **Generate this week**). Use it for behavior only. Don't copy its code.
 **Still being tuned:** the rules and weights below are a starting point. Dustin is fine-tuning hard rules and weighted preferences next.
 
@@ -52,9 +52,11 @@ The generator builds a **draft** week for one store. Nothing is published automa
 - **Never outside someone's availability** *(decided by Dustin, Dec 9, 2026)*. Each generated shift must fit entirely inside one of that person's availability blocks for the day and within their **max hours** for that day. If nobody is available, the slot is left unfilled and listed in the summary; the generator never stretches someone's hours to fill it. This is stricter than manual scheduling, where going outside availability is only a warning (Feature 3 in CLAUDE.md).
 - Not on **approved time off**
 - Inside **store hours**, and not on closed days or Sundays
-- **One shift per person per day**, and no overlaps
+- **8 hours a day at most, and no overlaps** *(decided by Dustin, Dec 16, 2026; replaces one shift per person per day)*. Two shifts in one day are fine, for example a student free 5:30–10a and 1–10p working 7–10a and 1–4p, as long as the day adds up to 8 hours or less (or less than that if their max hours for the day is lower).
+- **No shift under 3 hours** *(decided by Dustin, Dec 16, 2026)*. A hard rule, not a store setting.
+- For **hand-built** shifts both of these are only warnings: the manager sees them and can press Schedule anyway.
 - **40-hour weekly cap**
-- **12-hour max per shift.** Generated shifts are usually 3–9 hours (morning-rush shifts can be as short as the rush window, at least 1 hour). A slot over 8 hours that nobody can fill is retried as 8 hours.
+- **12-hour max per shift.** With the 8-hour day above, generated shifts are 3–8 hours. A slot over 8 hours is retried as 8 hours.
 - **A Shift Leader or above** (Shift Leader, Assistant Manager or Manager) leads every opening and closing crew
 - **Window is always covered:** if an opening or closing crew's Window slot goes unfilled, someone on the same crew is moved from Floater, then Line Buster, Middle or Hot Bar, to Window
 - Only days from today forward are scheduled
@@ -108,14 +110,20 @@ For each slot, every eligible employee gets a score. The highest score wins:
 - −12 for a Trainee on Window or in a leader slot
 - −6 for Managers (save them for management work)
 - With a labor target: cheaper wages favored (−4 per $1/hr above the store average)
+- −18 if they already have a shift that day (a second shift goes to them only when it suits better than someone who's off)
+- −10 for a shift cut to fit someone's availability (below), plus +1 per hour of the piece, so longer pieces win
 - A small random factor so identical weeks don't come out the same
 
 Opening and closing crews are filled as a group, so the leader can be placed in whichever position suits them and the others shift around.
 
 ### Step 3: labor target (if on)
 - **Labor %** = scheduled hours × each person's wage ÷ projected sales.
-- **Projected sales** for each weekday come from the store's recent Touchpoint averages, scaled down on short holiday or special-hours days.
-- Required opening and closing crews are always scheduled. Optional extra coverage is added only while the week stays at or under the target. Anything cut is listed in the summary.
+- **Projected sales** for each day: the average of the same weekday over the last 4 weeks that have sales (up to 12 weeks back). Closed days are 0; special-hours days are scaled by how much shorter they are than the regular day. Promo bumps aren't included yet.
+- The whole week counts: shifts kept from before plus the new ones, even when generating one day.
+- Required opening and closing crews (and the morning-rush rule's shifts) are always scheduled. Extras are then added in this order, each only while the week stays at or under the target: promo help, morning-rush Line Buster and Floater, busy-day Floaters, midday (the first to go). Anything cut is listed in the summary.
+- With a target, people paid more than the store's average are a little less likely to be picked (−4 per $1/hr above).
+- **Busy days** (8% or more above the week's average): a Floater 10a–3p (Line Buster if the shop has no Floater). **Slow days** (10% or more below): the closing Middle is left off, unless the openers/closers rule is on.
+- **Live labor %:** the Schedule page shows the week's labor % next to the shift count (accent color when over the target). Wage viewers only; a covering Assistant Manager doesn't see it.
 
 ### Step 4: rotation swaps and the Window check (section 3 and 4)
 
@@ -134,6 +142,20 @@ Opening and closing crews are filled as a group, so the leader can be placed in 
 - **Undo** and **Review the schedule**
 
 ---
+
+## 6b. Building faster *(requested by Dustin, Dec 16, 2026; new patterns need Robby's OK)*
+
+- **Who can work this?** The shift window ranks the team for that day, time and position with auto-schedule's own weights (`shared/candidates.ts`): good fits first, then people with warnings (outside availability, asked off, over 8 hours a day or 40 a week, a Rather-not position), then those who can't (approved time off, overlap). Each shows hours so far against hours wanted and their preferences. One click picks them. Editing a shift shows **Replace with**, for call-offs.
+- **Fill** on each Couldn't fill spot in Draft ready opens the shift window with that spot's day, times and position. Filled spots drop off the list.
+- **Check before publishing** (`shared/scheduleCheck.ts`): the Publish window lists every shift on a closed day or outside store hours or availability, under 3 hours, over 8 hours a day, over 40 a week, on a day someone asked off, and every position with nobody on it, each with Open or Add. Never a block: the button says Publish anyway.
+- **Shift templates:** each shop saves its usual shifts (name, times, position; up to 16) and picks them with one tap in the shift window.
+- **Copy day** under each day header copies that day's shifts to other days of the week, skipping anyone off or already on.
+- **Drag** a shift to another person or day to move it; hold Option (Alt) to copy. The server checks every rule as usual.
+- **Lock** a shift in the shift window: Generate (replace) and Clear week leave it alone.
+- **Generate one day** instead of the whole week (Build: Only Tue, Jan 5).
+- **Fairness** (`shared/fairness.ts`): opens, closes and Saturdays per person over the last 4 weeks show under each person's hours (red when 2 or more above the team average). Auto-schedule scores people above average lower for closes (−6 each) and Saturdays (−6 each).
+- **What managers change after generating** is tracked per run (kept as made, changed, removed, added by hand), shown in Draft ready and kept in the publish audit row, to tune the weights from real use.
+- **Have a draft waiting** (store setting in Rules): at 6 AM on the Monday before a week's Saturday 7 PM deadline, the next week due is generated if it's still empty and was never generated. Nothing is published or texted; Draft ready says it was made automatically.
 
 ## 7. Data (suggested)
 
@@ -160,6 +182,11 @@ station_timing            (per store; minutes per drink type and station, with d
 
 shifts.source             ('manual' | 'auto'), shifts.note
 ```
+
+*Split availability (Dustin, Dec 16, 2026):* people free in two blocks a day used to fit no slot, so they got almost no shifts.
+- **Extras (rush, midday, promo):** if no one can work one in full, even at 4 hours, the biggest piece of it (3 hours or more) that fits inside someone's availability block is given to them, marked "fits availability (7a–10a)".
+- **Opening and closing spots:** if no one can work a crew spot in full, it's split between two people: the first covers the opening end (or the closing end for closers) inside their availability, the second covers the rest. Both parts are at least 3 hours; if the second part can't be filled, neither is placed and the spot stays on the Couldn't fill list. Marked "first part" and "second part". The leader's spot isn't split.
+- The Draft ready summary counts both under "Rules that changed who was picked".
 
 *Tuned by Dustin, Dec 15, 2026:* Saturdays and promo days are filled first, then the other days by date, so people still have hours left for the hardest days. A rush or midday extra no one can work in full is retried as 4 hours from the same start and marked "shortened to 4 h".
 

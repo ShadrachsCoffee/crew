@@ -2,13 +2,14 @@
 import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, loadSettings, type DB } from './core'
-import { gradeSinceOf, lateFollowUpNote, lateTrigger, nextRoleCheckin, nextTraineeCheckin, raiseCheckDue, raiseCheckNote, raiseDeniedNote, raiseWaitNote, waitStreak, type RaiseDecision } from '../../../shared/followups'
+import { benchTarget, checkinNote, reviewCountsForCheck, gradeSinceOf, lateFollowUpNote, lateTrigger, nextRoleCheckin, nextTraineeCheckin, raiseCheckDue, raiseCheckNote, raiseDeniedNote, raisePeriodDays, raiseWaitNote, timingFor, waitStreak, type RaiseDecision } from '../../../shared/followups'
+import { ROLE_LABEL } from '../../../shared/constants'
 import { addDays, daysBetween, fmtDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 
 /**
  * Creates any automatic follow-ups that are due to exist for the given stores:
- *  - Trainees: every 2 weeks
- *  - Animals, Shift Leaders, Assistant Managers: every 2 months
+ *  - check-ins by role (settings.followUps.ladder): Trainees every 2 weeks, Baristas and Animals every 3 months,
+ *    Shift Leaders and Assistant Managers every 2 months
  *  - anyone with more than 3 late clock-ins in 30 days
  *  - raise checks: after a set time at the same role and wage, the manager decides to recommend or wait
  *    (store managers' raise checks go to their regional manager)
@@ -34,6 +35,9 @@ export async function syncAutoFollowUps(db: DB, storeIds?: number[]) {
     (await db.select({ userId: schema.raiseRequests.userId }).from(schema.raiseRequests).where(and(inArray(schema.raiseRequests.storeId, ids), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin'])))).map((x) => x.userId),
   )
   const tz = new Map(stores.map((s) => [s.id, s.timezone]))
+  // When each person was promoted into their current role (an Animal's 6-month promotion check happens once per role).
+  const roleRows = await db.select({ userId: schema.roleChanges.userId, toRole: schema.roleChanges.toRole, date: schema.roleChanges.date }).from(schema.roleChanges).where(inArray(schema.roleChanges.userId, people.map((p) => p.id)))
+  const promotedOn = (p: (typeof people)[number]) => roleRows.filter((x) => x.userId === p.id && x.toRole === p.role).map((x) => x.date).sort().pop() ?? p.hireDate
   const earliest = addDays(todayIn(stores[0].timezone), -(r.lateWindowDays * 2))
   const lates = await db
     .select({ userId: schema.attendanceFlags.userId, date: schema.attendanceFlags.date })
@@ -61,7 +65,7 @@ export async function syncAutoFollowUps(db: DB, storeIds?: number[]) {
       // Once a raise check in this period is decided, the decision creates what comes next (Wait → a new raise
       // check; recommended → the regional decides; denied → a new raise check). Only the first is created here.
       if (!raiseChecks.some((f) => f.createdAt >= sinceMs)) {
-        const period = p.role === 'trainee' ? settings.reviews.traineeRaiseDays : settings.reviews.raiseDays
+        const period = raisePeriodDays(timingFor(r, p.role)!, since, promotedOn(p))
         const due = raiseCheckDue(since, period, today, p.id, r)
         // Created once it's close; ones already past due (when raise checks start) are created now, spread out.
         if (due && since && addDays(since, period) <= addDays(today, r.raiseCheckAheadDays)) {
@@ -90,7 +94,7 @@ export async function syncAutoFollowUps(db: DB, storeIds?: number[]) {
       add.push({
         ...base,
         kind,
-        note: kind === 'trainee_checkin' ? 'Two-week Trainee check-in: training progress, positions learned, questions.' : 'Two-month check-in: how they are growing in their role.',
+        note: kind === 'trainee_checkin' ? 'Two-week Trainee check-in: training progress, positions learned, questions.' : checkinNote(timingFor(r, p.role)?.checkinDays ?? 60),
         dueDate: due,
       })
     }
@@ -148,6 +152,49 @@ export async function waitOnRaiseCheck(db: DB, f: typeof schema.followUps.$infer
     .returning()
   await audit(db, actor, { action: 'raise_wait', entity: 'user', entityId: person.id, storeId: f.storeId, before: { followUpId: f.id }, after: { nextRaiseCheck: nextDate, followUpId: next.id, waitsInARow: waits }, reason: note })
   return { next, waits }
+}
+
+/**
+ * Baristas and Animals: the written review is done at the raise check, before deciding (Dec 16, 2026). Returns what's
+ * missing, or null. No open raise check, or a role that doesn't need it: null.
+ */
+export async function reviewMissingForCheck(db: DB, person: Person, today: string): Promise<string | null> {
+  const settings = await loadSettings(db)
+  if (!timingFor(settings.followUps, person.role)?.reviewWithCheck) return null
+  const open = await db.query.followUps.findFirst({ where: and(eq(schema.followUps.userId, person.id), eq(schema.followUps.kind, 'raise_check'), isNull(schema.followUps.doneAt)) })
+  if (!open) return null
+  const latest = await db.query.reviews.findFirst({ where: eq(schema.reviews.userId, person.id), orderBy: desc(schema.reviews.date) })
+  return reviewCountsForCheck(latest?.date ?? null, open.dueDate, today) ? null : `Write ${person.firstName}'s review first, then decide.`
+}
+
+/**
+ * Ready, waiting for a spot (Animals and up): closes the raise check, puts them on the leadership bench, and sets the
+ * next raise check (a pay check) laterRaiseDays out.
+ */
+export async function readyOnRaiseCheck(db: DB, f: typeof schema.followUps.$inferSelect, person: Person, actor: { id: number }, note: string, today: string) {
+  const settings = await loadSettings(db)
+  const t = timingFor(settings.followUps, person.role)!
+  const target = benchTarget(person.role)
+  const nextDate = addDays(today, t.laterRaiseDays ?? t.raiseDays)
+  const now = Date.now()
+  const since = person.benchRole === person.role && person.benchSince ? person.benchSince : today
+  await db.update(schema.followUps).set({ doneAt: now, doneBy: actor.id, decision: 'ready', outcome: `Ready for ${target ? ROLE_LABEL[target] : 'the next role'}, waiting for a spot: ${note}` }).where(eq(schema.followUps.id, f.id))
+  await db.update(schema.users).set({ benchRole: person.role, benchSince: since, benchNote: note }).where(eq(schema.users.id, person.id))
+  const [next] = await db
+    .insert(schema.followUps)
+    .values({
+      userId: person.id,
+      storeId: f.storeId,
+      kind: 'raise_check',
+      audience: f.audience,
+      note: `On the leadership bench since ${fmtDate(since)}: “${note}” Look at their pay, and promote them if a spot has opened.`,
+      dueDate: nextDate,
+      createdBy: actor.id,
+      createdAt: now,
+    })
+    .returning()
+  await audit(db, actor, { action: 'bench_add', entity: 'user', entityId: person.id, storeId: f.storeId, before: { benchRole: person.benchRole, benchSince: person.benchSince }, after: { benchRole: person.role, benchSince: since, nextRaiseCheck: nextDate, followUpId: next.id }, reason: note })
+  return { next }
 }
 
 /** A denied recommendation: a new raise check so the conversation isn't dropped. */

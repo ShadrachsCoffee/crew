@@ -10,7 +10,7 @@ This is a **fresh build**. An earlier HTML prototype existed (see `STATUS.md` fo
 - **Logos:** `img/` (`CircleS-LightMode.svg`, `CircleS-DarkMode.svg`, `FuelSoul.svg`)
 - **Stores:** `docs/stores.md` (seed data for all 15 locations)
 - **Roadmap:** `docs/ROADMAP.md` (what's done, what's waiting on Robby, which feature branch comes next). Read it at the start of a session; update it when a branch is merged or a decision is made.
-- **Feature specs (proposed, pending Robby's OK):** `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
+- **Feature specs (proposed, pending Robby's OK):** `docs/shift-swaps.md`, `docs/store-calendar.md`, `docs/schedule-deadlines.md`, `docs/promos.md`, `docs/attendance.md`, `docs/manager-admin-time.md`, `docs/touchpoint-import.md`, `docs/shop-report.md`, `docs/auto-schedule.md`, `docs/shop-layout.md`, `docs/orders.md`, `docs/phone-layout.md`, `docs/team-records.md`, `docs/team-insights.md`, `docs/covering.md`, `docs/training.md`. Read the matching spec before building in that area. Where a spec and this file disagree, this file wins.
 - **Prototype:** `reference/Crew Scheduler.html` is the earlier single-file prototype (sample data, saves only to the browser). Open it to see how screens and flows were meant to work: schedule builder, hybrid shifts, time-off approval, raise approvals, report cards. Use it for **behavior and layout ideas only**. Don't copy its code, data structures, or styling; the design system replaces its look, and it has no time clock.
 
 ---
@@ -51,6 +51,8 @@ If a choice here turns out to be a poor fit, explain why and propose an alternat
 | **Regional Manager** | Nathan Maddox (all stores, for now) | Only their assigned stores |
 | **Store Manager** | The person with the Manager role at a store | Only their store |
 | **Crew** | Everyone else | Their own schedule, time off, and punches |
+
+**Covering for the store manager** *(decided by Dustin, Dec 16, 2026; `docs/covering.md`)*: when the store manager is away, they (or the regional or an admin) name an **Assistant Manager to cover** for set dates (Store settings → Covering, at most 31 days, ends on its own; the Assistant Manager is texted; audit-logged). While covering, the Assistant Manager does the day-to-day work at that store: approve time off, swaps and availability changes, build and publish the schedule (auto-schedule too, not its rules), review attendance, fix punches and approve timesheets. Never wages, team pages, reviews, follow-ups, raises or store settings, and nothing about themselves or the store manager. Shift Leaders stay at Crew access (plus ordering if turned on). Server check: `requireStoreWork()` (`canWorkStore` in `shared/rules.ts`); everything else keeps `requireManager()`.
 
 **Headquarters** is a location (`stores.kind = 'hq'`, Jonesboro, AR), not a store: no schedule, no regional, no tablet. The admins, Nathan, Corey Smith and Caroline Hockle work there. HQ staff who aren't admins (Corey, Caroline) see only **My week** (clock in/out, notes) and **Time off** (recorded, auto-approved, paid or unpaid). Corey, the accountant, also approves HQ timesheets (`settings.hq.timesheetApproverId`).
 
@@ -115,10 +117,14 @@ The original tablet design, kept for reference:
 - Daily coverage count per position; flag positions with nobody on them.
 - Weekly hours per person; warn over 40 hours.
 - Hard rules: no overlapping shifts, no shifts on approved time off, 12-hour max per shift.
+- **Short shifts and long days** *(decided by Dustin, Dec 16, 2026)*: a shift under 3 hours, or someone working more than 8 hours in a day (two shifts in a day are fine), is a **warning** on hand-built shifts: the manager can press Schedule anyway. Auto-schedule never breaks either (`shared/rules.ts`).
 - Shifts may start up to 60 min before opening and end up to 60 min after closing (prep and cleanup); further is a warning. No shifts on closed days.
 - **Store calendar** (`docs/store-calendar.md`): Regional Managers and Admins set regular hours per weekday, holidays and special hours for their stores; store managers get alerts (Got it) and a text for closures and special hours.
 
 - **Availability** (Me → Availability): each person's weekly Mon–Sat availability (a day can be split into up to 3 blocks, e.g. 5:30a–10a and 1p–10p for students), max hours per day, and hours wanted per week. Set once directly; later changes are requests the store manager approves or denies (deny needs a note). Scheduling outside availability is a soft warning, not a block.
+- **Building faster** *(requested by Dustin, Dec 16, 2026; see `docs/auto-schedule.md` §6b)*: Who can work this? (ranked picker, Fill on unfilled spots, Replace), a check before publishing (reminders, never a block), shift templates per shop, copy a day, drag to move (Option to copy), lock shifts, generate one day, fairness counts (closes and Saturdays over 4 weeks), and an optional draft waiting before each deadline.
+- **Birthdays** *(requested by Dustin, Dec 16, 2026)*: a kind touch so a shop can celebrate together. Each person can set their own on **Me → Availability** (optional; blank means it isn't shown), and managers (and regionals, admins) can set it in Team → Edit. **Month and day only, no year.** Changes are audit-logged. On that day it shows on everyone's **My schedule** at that shop, working or not ("Happy birthday from your crew!" for the person), and on the schedule builder's day header. A Sunday birthday shows on Saturday; Feb 29 is Feb 28 in other years; people who've left aren't shown. Rules in `shared/birthdays.ts`.
+- **Weekly Bible verse** *(decided by Dustin, Dec 16, 2026; changed from daily to weekly the same day)*: we're a Christian company, so each Mon–Sat week shows one **King James Version** verse (public domain), **the same for every shop**. No devotionals. It shows at the top of everyone's **My schedule** for that week and of the **manager dashboard** and **Regional overview**. Admins (the owner and Robby) choose verses ahead in Settings → Weekly verse (audit-logged); a week nobody chose uses the starter list in rotation (have the owner read it). Anyone can hide it for themselves; nothing is tracked or required. Rules in `shared/verses.ts`.
 - **Position & shift preferences:** Favorite / Fine / Rather not per position, plus mornings / evenings / no preference. Employees or managers change them any time; shown on the schedule and team list. Not guarantees.
 
 ### 4. Time off
@@ -132,24 +138,39 @@ The original tablet design, kept for reference:
 - Team list: hire date, role, wage, next review, next raise check.
 - Default timing (configurable, not hard-coded):
   - Trainees: review and raise check at 90 days
-  - Everyone else: review every 180 days, raise check after 365 days at the same role and wage
+  - Everyone else: review every 180 days; raise checks by role (see **Career ladder** below)
   - Show as "due" 14 days ahead
 - Follow-ups: employee, note, due date, done (with an optional outcome note). Managers add their own any time.
+- **Team records** *(decided by Dustin, Dec 16, 2026; `docs/team-records.md`)*: each person has a page (Team → a name) with their whole history, last 4 weeks, open follow-ups and, for their first 30 days, a new-hire checklist. **Reviews** are written (Speed, Quality, Teamwork, Reliability rated Needs work / Getting there / Solid / Standout, plus strengths and what to work on; areas in `settings.reviews.areas`) and set the last review date. **Coaching notes** (coaching, verbal warning, written warning) record what happened and what was agreed, with an optional check-in follow-up. The author can correct either for 7 days; both are audit-logged and never deleted. Employees never see them in v1; nobody opens their own record. The regional sees the latest review on raise requests. Rules in `shared/teamRecords.ts`.
 - **Automatic follow-ups** *(decided by Dustin, Dec 10, 2026)*, created for the store manager with a summary of the employee (role, tenure, hours scheduled vs worked, late clock-ins, timecard problems, preferences, earlier follow-ups):
   - Trainees: every 2 weeks (the first 2 weeks after hire; the next is scheduled when one is done).
-  - Animals, Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done).
+  - Baristas and Animals: every 3 months; Shift Leaders and Assistant Managers: every 2 months (the next is scheduled when one is done; a new role starts its own clock).
   - More than 3 late clock-ins (over 5 min after the scheduled start, from Touchpoint timecards) in any 30 days.
-  - **Raise checks** *(decided by Dustin, Dec 10, 2026)*: raises are based on performance, not time in grade. After 90 days (Trainees) or 365 days (everyone else) at the same role and wage (`users.grade_since`: hire, last raise or last promotion), a Raise check follow-up asks the manager to decide. It closes only by **recommending** a raise or promotion (regionals and admins: making the change) or by **Wait**: a required note and a date 30/60/90 days out (up to 180), which creates the next raise check showing that note. A denied recommendation creates a new raise check 60 days out with the regional's note. A store manager's own raise check goes to their Regional Manager (`follow_ups.audience = 'regional'`, hidden from the manager). A Trainee or 2-month check-in within 14 days of a raise check is folded into it. Past-due ones at launch are spread over 4 weeks. Waits are audit-logged; 3+ Waits in a row show on the shop report.
+  - **Raise checks** *(decided by Dustin, Dec 10, 2026)*: raises are based on performance, not time in grade. After 90 days (Trainees) or 365 days (everyone else) at the same role and wage (`users.grade_since`: hire, last raise or last promotion), a Raise check follow-up asks the manager to decide. It closes only by **recommending** a raise or promotion (regionals and admins: making the change) or by **Wait**: a required note and a date 30/60/90 days out (up to 180), which creates the next raise check showing that note. A denied recommendation creates a new raise check 60 days out with the regional's note. A store manager's own raise check goes to their Regional Manager (`follow_ups.audience = 'regional'`, hidden from the manager). A Trainee or 2-month check-in within 14 days of a raise check is folded into it. Past-due ones at launch are spread over 4 weeks. Waits are audit-logged; 3+ Waits in a row show on the shop report (Trainees and Baristas only).
+  - **Career ladder** *(decided by Dustin, Dec 16, 2026; `docs/team-records.md` §6)*: Shift Leader and up is leadership; most people stay at Animal, and that's normal. A typical shop: 1 Manager, 2–3 Assistant Managers, 2–3 Shift Leaders, several Animals and Baristas, Trainees always coming in. Timing per role in `settings.followUps.ladder` (`shared/followups.ts`), counted from the last promotion or raise:
+
+    | Role | Check-in | Raise / promotion check | Longest Wait |
+    |---|---|---|---|
+    | Trainee | every 2 weeks | 90 days (ready for Barista?) | 180 days |
+    | Barista | every 3 months | 6 months (ready for Animal?) | **60 days**, so nobody is left a year |
+    | Animal | every 3 months | 6 months after the promotion (ready for Shift Leader?); after that, a pay check every 12 months | 180 days |
+    | Shift Leader, Assistant Manager | every 2 months | 12 months | 180 days |
+    | Manager | none | 12 months (by the regional) | 180 days |
+
+    Baristas and Animals **write their review at the raise check, before deciding** (the review then isn't listed separately). Animals and leaders can be marked **Ready, waiting for a spot**: they go on the **leadership bench** (Regional overview and the person page; `users.bench_role`, kept only while they hold that role), and the next raise check is a pay check a year out. A manager can take someone off the bench; both are audit-logged.
   - Timing lives in `settings.followUps` (`shared/followups.ts`).
+- **Team insights** *(requested by Dustin, Dec 16, 2026; `docs/team-insights.md`; owner to confirm the criteria)*: from Touchpoint timecards, the schedule and swaps, Crew shows a **Ready for the next role?** check (positions worked, on time, missed clock-ins, latest review, opens/closes, shifts in 90 days; criteria per role in `settings.insights`) on the person page and in every raise check, suggests review ratings and sentences, and gives the store manager up to 5 weekly **Suggestions** on the Dashboard (attendance slipping, hours vs wanted, one person on a position, stalled, bench, say thanks; Got it hides one for 30 days). Suggestions only, always with the numbers; employees never see them. Each person's page also shows **Trends**: shifts and positions by month, on time by month, review averages over time, and late or missed clock-ins in the 30 days before and after each coaching note (numbers only). Speed and Quality suggestions wait for Touchpoint sales. Rules in `shared/insights.ts`.
+- **Training tracker** *(decided by Dustin, Dec 16, 2026; `docs/training.md`)*: from the shops' training packet. A Trainee's person page has a **Training** panel: Phase I is **8 training shifts** (3 Hot Bar, 3 Middle, then 2 Customer service) and four tests (Hot Bar, Middle, Customer service, Comprehensive) plus an evaluation; Phase II is 2–6 weeks with the **critical-thinking test 4–8 shifts after Phase I**, then **Ready for Barista** (opens the raise check now instead of at 90 days) or Not a fit. Managers record it (not covering AMs), with the trainer; tests are Passed or Retake only. **Crew never holds recipes, study material or test answers** (the repo is public). A Trainee's shift can be a **training shift** with a trainer (warning if the trainer isn't on); auto-schedule leaves out Trainees in Phase I; the dashboard lists Trainees and their next step. Rules in `shared/training.ts`.
 - **Wages are visible to Store Managers (their store), Regional Managers (their stores), Admins, and the accountant (Corey, the HQ timesheet approver) in the payroll report only.**
 
 ### 6. Raise & promotion approvals
-- Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.
+- **Store-level promotions** *(decided by Dustin, Dec 16, 2026)*: **Trainee → Barista and Barista → Animal don't need the regional.** The store manager promotes directly (Promote in the raise check or Team → Edit; required note; not covering AMs). The wage rises to the new role's wage, never down; blank keeps the wage. **Admins set a wage for every role** in Settings → Rules (`settings.approvals.startingWageCents`); new hires start at it and recommendations start from it (never below what the person makes now). More than that is a recommendation as below. Audit-logged; regionals see it in the Manager report. Rules in `shared/promotions.ts`.
+- Otherwise Store Managers **cannot** change wages or roles directly. They submit a **recommendation**: new role and/or new wage, plus a required note.
 - It goes to that store's Regional Manager, who can adjust, approve, or deny (denial requires a note).
 - The review screen shows the change, % increase, manager's note, and the employee's report card.
 - Approval updates wage, role, last-raise date and `grade_since`, and starts a new raise check period. Recommending closes the open raise check.
 - Managers can't recommend themselves or another Manager. Those go to the Regional Manager.
-- Changes made by a Regional Manager go to an Admin for approval (to confirm, see Open questions).
+- **Regional Managers promote and approve on their own** *(decided by Dustin, Dec 16, 2026)*: their wage and role changes don't need an Admin's approval. Admins can also change anyone's role. (`settings.approvals.regionalChangesNeedAdmin` stays off.)
 
 ### 7. Touchpoint POS import
 - Regional Managers and Admins upload a CSV (or paste rows) of sales data by hour and employee.
@@ -170,7 +191,7 @@ The original tablet design, kept for reference:
 ### 9. Regional overview
 - Per store: sales, sales per labor hour, labor cost %, average ticket, service time, labor hours, open manager items.
 - Store comparison and top performers across assigned stores.
-- **Manager report** *(requested by Dustin, Dec 10, 2026)*: per Store Manager, for Regional Managers (their stores) and Admins only, never the store managers themselves. Shows average time as a Trainee (hire to first promotion), Trainees now and how long, Trainees who left, and turnover (people who left ÷ average team size, per year, with reasons and how many left in their first 90 days), compared with the average across the viewer's stores. Each promotion or departure counts for whoever was Store Manager that day (`store_managers`). Deactivating someone requires their last day and a reason. Moves between stores aren't counted as turnover yet. Math in `shared/managerStats.ts`.
+- **Manager report** *(requested by Dustin, Dec 10, 2026)*: per Store Manager, for Regional Managers (their stores) and Admins only, never the store managers themselves. Shows average time as a Trainee (hire to first promotion), Trainees now and how long, Trainees who left, and turnover (people who left ÷ average team size, per year, with reasons and how many left in their first 90 days), compared with the average across the viewer's stores. Each promotion or departure counts for whoever was Store Manager that day (`store_managers`). Deactivating someone requires their last day and a reason. Moves between stores aren't counted as turnover yet. Also *(requested by Dustin, Dec 16, 2026)*: **By store or By manager**, with **Growing people** (Trainee → Barista and Barista → Animal median days, training Phase I and II times and test retakes from the training tracker, leaders grown, people stalled: Trainees past 90 days and Baristas past 6 months) and **Keeping people** (Trainees now, left as Trainee, left, new hires lost within 90 days, turnover per year). Math in `shared/managerStats.ts`.
 - **Shop report** *(decided by Dustin, Dec 10, 2026)*: a scorecard per store for Regional Managers (their stores) and Admins, never store managers. Manager tasks, scheduling, timecards, trend and team checks rated On track / Watch / Behind / No data, a Needs attention list and a Copy summary (no automatic sends). Thresholds in `settings.shopReport` (revised by Dustin Dec 10: rates where store size matters, at least 3 items before rating a response time, holiday and promo weeks skipped, build time not rated, stores show New for their first 4 weeks; tune from real data). See `docs/shop-report.md`; rules in `shared/shopReport.ts`.
 
 ### 10. Notifications (text)
@@ -214,9 +235,11 @@ Reviews, raise-eligibility tracking, follow-ups, raise & promotion approvals.
 **Phase 4: Performance**
 Touchpoint import, report cards, insights, regional overview.
 
-**Auto-schedule** *(built Dec 11, 2026 at Dustin's request; confirm with Robby)*: draft-week generator on the Schedule page, spec **`docs/auto-schedule.md`**, rules in `shared/autoSchedule.ts`. Store managers, regionals and admins can run it and change their store's rules. Report-card skill scores, busy days and the labor target are wired in once Touchpoint sales exist.
+**Auto-schedule** *(built Dec 11, 2026 at Dustin's request; confirm with Robby)*: draft-week generator on the Schedule page, spec **`docs/auto-schedule.md`**, rules in `shared/autoSchedule.ts`. Store managers, regionals and admins can run it and change their store's rules. The labor % target, busy days and a live labor % on the Schedule page run on Touchpoint hourly sales (Robby's `touchpoint_hourly_sales`, from the Gross Revenue import and the automatic feed; `shared/sales.ts`); demo stores have 6 weeks of made-up sample sales, saved as a "Sample sales (made up)" import. Report-card skill scores still wait for Touchpoint sales.
 
-**Later ideas (don't build yet):** labor budget targets with live cost while scheduling; availability and shift-swap approvals; training progress by position.
+**Shift swaps** *(decided by Dustin, Dec 16, 2026; `docs/shift-swaps.md`)*: crew give away or trade their own shifts in published weeks (not within 12 hours of the start); the store manager approves; leader spots go only to Shift Leaders and above; both people are texted on the decision. **No open shifts** for now.
+
+**Later ideas (don't build yet):** labor budget targets with live cost while scheduling; open shifts; training for later roles (Animal, Shift Leader).
 
 ---
 
@@ -230,8 +253,8 @@ Don't guess on these. Build so they're easy to fill in, and ask Robby when one b
 4. **Overtime:** confirm over 40 hours/week; whether to warn before someone reaches it.
 5. **Payroll provider and export format.** Pay period and deadline are settled (see Feature 11).
 6. **Regional assignments** for each store. For now Nathan Maddox oversees all of them.
-7. **Admin approval:** do Regional Managers' wage/role changes need Admin approval?
-8. **Assistant Manager and Shift Leader access:** can they do anything beyond Crew (e.g., fix punches when the manager is away)?
+7. ~~**Admin approval.**~~ Decided Dec 16, 2026: no. Regional Managers promote and change pay on their own; Admins can also change roles.
+8. ~~**Assistant Manager and Shift Leader access.**~~ Decided Dec 16, 2026: Assistant Managers get the store manager's day-to-day tasks only while named to cover; Shift Leaders stay Crew (`docs/covering.md`).
 9. ~~**Shift limits around opening hours.**~~ Decided Dec 10, 2026: 60 minutes each side, beyond that a warning (`docs/store-calendar.md`).
 10. **When I Work export:** what can be exported and in what format.
 11. **Touchpoint export:** need a real sample file.

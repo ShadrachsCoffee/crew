@@ -162,6 +162,34 @@
       "when": 1797451672885,
       "tag": "0022_touchpoint_feed",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1797454646594,
+      "tag": "0023_schedule_swaps_records_covers",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797455545459,
+      "tag": "0024_birthdays",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797456224912,
+      "tag": "0025_daily_verses",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797457267976,
+      "tag": "0026_training",
+      "breakpoints": true
     }
   ]
 }

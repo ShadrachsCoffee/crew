@@ -10,13 +10,31 @@ interface Report {
   months: number
   from: string
   to: string
-  rows: (ManagerRow & { store: string })[]
-  averages: { traineeAvgDays: number | null; traineeMedianDays: number | null; graduated: number; left: number; early: number; annualRate: number | null; avgTeam: number }
+  rows: Row[]
+  stores: Row[]
+  averages: {
+    traineeAvgDays: number | null
+    traineeMedianDays: number | null
+    graduated: number
+    left: number
+    early: number
+    annualRate: number | null
+    avgTeam: number
+    toAnimalMedianDays: number | null
+    toAnimal: number
+    leaders: number
+    hiresCounted: number
+    hiresLeftEarly: number
+    testsTaken: number
+    retakes: number
+  }
   noManager: string[]
 }
+type Row = ManagerRow & { store: string }
 
 const pct = (x: number | null) => (x == null ? '—' : `${Math.round(x * 100)}%`)
 const days = (d: number | null) => (d == null ? '—' : `${d} days`)
+const ratio = (a: number, b: number) => (b > 0 ? a / b : null)
 const reasons = (r: ManagerRow['turnover']['byReason']) =>
   Object.entries(r)
     .map(([k, n]) => `${n} ${k === 'unknown' ? 'reason not recorded' : LEFT_REASON_LABEL[k as LeftReason].toLowerCase()}`)
@@ -27,84 +45,148 @@ const worse = (v: number | null, avg: number | null, margin: number) => v != nul
 
 export function ManagerReportPage() {
   const [months, setMonths] = useState<'3' | '6' | '12'>('12')
+  const [by, setBy] = useState<'store' | 'manager'>('store')
   const q = useApi<Report>(`/reports/managers?months=${months}`)
-  const [open, setOpen] = useState<(ManagerRow & { store: string }) | null>(null)
+  const [open, setOpen] = useState<Row | null>(null)
   const d = q.data
+  const rows = d ? (by === 'store' ? d.stores : d.rows) : []
+  const a = d?.averages
+  const name = (r: Row) =>
+    by === 'store' ? (
+      <>
+        <div className="font-medium">{r.store}</div>
+        <div className="text-xs text-ink-muted">{r.manager}</div>
+      </>
+    ) : (
+      <>
+        <div className="font-medium">{r.manager}</div>
+        <div className="text-xs text-ink-muted">
+          {r.store} · {r.current ? `since ${fmtDateLong(r.managingSince)}` : `until ${fmtDateLong(r.to)}`}
+        </div>
+      </>
+    )
+  const head = (cols: string[]) => (
+    <thead className="text-left text-xs text-ink-muted">
+      <tr className="border-b border-line">
+        <th className="px-4 py-2 font-medium">{by === 'store' ? 'Store' : 'Manager'}</th>
+        {cols.map((c) => (
+          <th key={c} className="px-3 py-2 font-medium">
+            {c}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  )
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="Manager report"
-        subtitle="How long people stay Trainees, and how many people leave, under each Store Manager"
+        subtitle="How fast people grow, and how many stay, at each store"
         actions={
-          <Segmented
-            value={months}
-            onChange={setMonths}
-            options={[
-              { value: '3', label: '3 months' },
-              { value: '6', label: '6 months' },
-              { value: '12', label: '12 months' },
-            ]}
-          />
+          <div className="flex flex-wrap gap-2">
+            <Segmented
+              value={by}
+              onChange={setBy}
+              options={[
+                { value: 'store', label: 'By store' },
+                { value: 'manager', label: 'By manager' },
+              ]}
+            />
+            <Segmented
+              value={months}
+              onChange={setMonths}
+              options={[
+                { value: '3', label: '3 months' },
+                { value: '6', label: '6 months' },
+                { value: '12', label: '12 months' },
+              ]}
+            />
+          </div>
         }
       />
-      {q.isLoading || !d ? (
+      {q.isLoading || !d || !a ? (
         <Loading />
-      ) : !d.rows.length ? (
-        <Empty title="No managers to show" icon="users" />
+      ) : !rows.length ? (
+        <Empty title="Nothing to show" icon="users" />
       ) : (
         <div className="flex flex-col gap-5">
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Tile label="Avg time as Trainee" value={days(d.averages.traineeAvgDays)} sub={`${d.averages.graduated} promoted · median ${days(d.averages.traineeMedianDays)}`} />
-            <Tile label="Turnover, per year" value={pct(d.averages.annualRate)} sub={`${d.averages.left} left of ~${Math.round(d.averages.avgTeam)} people`} />
-            <Tile label="Left in first 90 days" value={String(d.averages.early)} sub={d.averages.left ? `${pct(d.averages.early / d.averages.left)} of everyone who left` : 'Nobody left'} />
-            <Tile label="Period" value={`${months} months`} sub={`${fmtDateLong(d.from)} – ${fmtDateLong(d.to)}`} />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Tile label="Trainee → Barista" value={days(a.traineeMedianDays)} sub={`median · ${a.graduated} promoted · average ${days(a.traineeAvgDays)}`} />
+            <Tile label="Barista → Animal" value={days(a.toAnimalMedianDays)} sub={`median · ${a.toAnimal} promoted`} />
+            <Tile label="Turnover, per year" value={pct(a.annualRate)} sub={`${a.left} left of ~${Math.round(a.avgTeam)} people`} />
+            <Tile label="New hires lost in 90 days" value={pct(ratio(a.hiresLeftEarly, a.hiresCounted))} sub={`${a.hiresLeftEarly} of ${a.hiresCounted} hired at least 90 days ago`} />
           </div>
 
-          <Panel title="By manager" pad={false}>
+          <Panel title="Growing people" pad={false}>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] text-sm">
+                {head(['Trainee → Barista', 'Barista → Animal', 'Training (Phase I · II)', 'Test retakes', 'Leaders grown', 'Stalled now'])}
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={`${r.managerId}-${r.storeId}-${r.from}`} className="cursor-pointer border-b border-line last:border-0 hover:bg-sunken" onClick={() => setOpen(r)}>
+                      <td className="px-4 py-3">{name(r)}</td>
+                      <td className={cx('px-3 py-3', worse(r.trainee.medianDays, a.traineeMedianDays, 1.25) && 'font-medium text-accent')}>
+                        {days(r.trainee.medianDays)}
+                        {r.trainee.graduated > 0 && <span className="text-xs text-ink-muted"> · {r.trainee.graduated}</span>}
+                      </td>
+                      <td className={cx('px-3 py-3', worse(r.growth.toAnimalMedianDays, a.toAnimalMedianDays, 1.25) && 'font-medium text-accent')}>
+                        {days(r.growth.toAnimalMedianDays)}
+                        {r.growth.toAnimal > 0 && <span className="text-xs text-ink-muted"> · {r.growth.toAnimal}</span>}
+                      </td>
+                      <td className="px-3 py-3">
+                        {r.growth.phase1MedianDays == null && r.growth.phase2MedianDays == null ? '—' : `${days(r.growth.phase1MedianDays)} · ${days(r.growth.phase2MedianDays)}`}
+                        {r.growth.notFit > 0 && <span className="text-xs text-ink-muted"> · {r.growth.notFit} not a fit</span>}
+                      </td>
+                      <td className={cx('px-3 py-3', worse(ratio(r.growth.retakes, r.growth.testsTaken), ratio(a.retakes, a.testsTaken), 1.5) && 'font-medium text-accent')}>
+                        {r.growth.testsTaken ? `${pct(ratio(r.growth.retakes, r.growth.testsTaken))} of ${r.growth.testsTaken}` : '—'}
+                      </td>
+                      <td className="px-3 py-3">{r.growth.leaders}</td>
+                      <td className={cx('px-3 py-3', r.growth.stalledTrainees + r.growth.stalledBaristas >= 3 && 'font-medium text-accent')}>
+                        {r.current ? `${r.growth.stalledTrainees} Trainee${r.growth.stalledTrainees === 1 ? '' : 's'} · ${r.growth.stalledBaristas} Barista${r.growth.stalledBaristas === 1 ? '' : 's'}` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="bg-sunken text-ink-muted">
+                    <td className="px-4 py-3 font-medium">All your stores</td>
+                    <td className="px-3 py-3">{days(a.traineeMedianDays)}</td>
+                    <td className="px-3 py-3">{days(a.toAnimalMedianDays)}</td>
+                    <td className="px-3 py-3" />
+                    <td className="px-3 py-3">{a.testsTaken ? pct(ratio(a.retakes, a.testsTaken)) : '—'}</td>
+                    <td className="px-3 py-3">{a.leaders}</td>
+                    <td className="px-3 py-3" />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+
+          <Panel title="Keeping people" pad={false}>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-sm">
-                <thead className="text-left text-xs text-ink-muted">
-                  <tr className="border-b border-line">
-                    <th className="px-4 py-2 font-medium">Manager</th>
-                    <th className="px-3 py-2 font-medium">Avg time as Trainee</th>
-                    <th className="px-3 py-2 font-medium">Trainees now</th>
-                    <th className="px-3 py-2 font-medium">Left as Trainee</th>
-                    <th className="px-3 py-2 font-medium">Left</th>
-                    <th className="px-3 py-2 font-medium">First 90 days</th>
-                    <th className="px-3 py-2 font-medium">Turnover / year</th>
-                  </tr>
-                </thead>
+                {head(['Trainees now', 'Left as Trainee', 'Left', 'New hires lost in 90 days', 'Turnover / year'])}
                 <tbody>
-                  {d.rows.map((r) => (
+                  {rows.map((r) => (
                     <tr key={`${r.managerId}-${r.storeId}-${r.from}`} className="cursor-pointer border-b border-line last:border-0 hover:bg-sunken" onClick={() => setOpen(r)}>
-                      <td className="px-4 py-3">
-                        <div className="font-medium">{r.manager}</div>
-                        <div className="text-xs text-ink-muted">
-                          {r.store} · {r.current ? `since ${fmtDateLong(r.managingSince)}` : `until ${fmtDateLong(r.to)}`}
-                        </div>
-                      </td>
-                      <td className={cx('px-3 py-3', worse(r.trainee.avgDays, d.averages.traineeAvgDays, 1.25) && 'font-medium text-accent')}>
-                        {days(r.trainee.avgDays)}
-                        {r.trainee.graduated > 0 && <span className="text-xs text-ink-muted"> · {r.trainee.graduated} promoted</span>}
-                      </td>
+                      <td className="px-4 py-3">{name(r)}</td>
                       <td className="px-3 py-3">{r.current ? `${r.trainee.current}${r.trainee.longestCurrentDays != null ? ` · longest ${r.trainee.longestCurrentDays}d` : ''}` : '—'}</td>
                       <td className="px-3 py-3">{r.trainee.leftAsTrainee}</td>
                       <td className="px-3 py-3">
                         {r.turnover.left}
                         <span className="text-xs text-ink-muted"> of ~{Math.round(r.turnover.avgTeam)}</span>
                       </td>
-                      <td className={cx('px-3 py-3', r.turnover.early >= 2 && 'font-medium text-accent')}>{r.turnover.early}</td>
-                      <td className={cx('px-3 py-3', worse(r.turnover.annualRate, d.averages.annualRate, 1.25) && 'font-medium text-accent')}>{pct(r.turnover.annualRate)}</td>
+                      <td className={cx('px-3 py-3', worse(ratio(r.growth.hiresLeftEarly, r.growth.hiresCounted), ratio(a.hiresLeftEarly, a.hiresCounted), 1.25) && 'font-medium text-accent')}>
+                        {r.growth.hiresCounted ? `${r.growth.hiresLeftEarly} of ${r.growth.hiresCounted} (${pct(ratio(r.growth.hiresLeftEarly, r.growth.hiresCounted))})` : '—'}
+                      </td>
+                      <td className={cx('px-3 py-3', worse(r.turnover.annualRate, a.annualRate, 1.25) && 'font-medium text-accent')}>{pct(r.turnover.annualRate)}</td>
                     </tr>
                   ))}
                   <tr className="bg-sunken text-ink-muted">
                     <td className="px-4 py-3 font-medium">All your stores</td>
-                    <td className="px-3 py-3">{days(d.averages.traineeAvgDays)}</td>
                     <td className="px-3 py-3" />
                     <td className="px-3 py-3" />
-                    <td className="px-3 py-3">{d.averages.left}</td>
-                    <td className="px-3 py-3">{d.averages.early}</td>
-                    <td className="px-3 py-3">{pct(d.averages.annualRate)}</td>
+                    <td className="px-3 py-3">{a.left}</td>
+                    <td className="px-3 py-3">{a.hiresCounted ? `${a.hiresLeftEarly} of ${a.hiresCounted} (${pct(ratio(a.hiresLeftEarly, a.hiresCounted))})` : '—'}</td>
+                    <td className="px-3 py-3">{pct(a.annualRate)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -112,12 +194,12 @@ export function ManagerReportPage() {
           </Panel>
 
           <p className="text-sm text-ink-muted">
-            Red means more than 25% above the average across your stores (or 2+ people leaving in their first 90 days). Each promotion or departure counts for whoever was Store Manager that day. Time as Trainee runs from hire to their first promotion. Turnover is people who left ÷ the average team size (not counting the manager), scaled to a year. Click a manager for the names.
+            Red means more than 25% above the average across your stores (50% for test retakes; 3+ people stalled). Times are medians: Trainee → Barista from hire to first promotion, Barista → Animal from becoming a Barista. Training is the median days for Phase I (first training shift to the evaluation) and Phase II (to Ready for Barista), from the training tracker. Stalled: Trainees past 90 days, Baristas past 6 months in the role. Leaders grown: promotions to Shift Leader or above. New hires lost: of people hired in this period at least 90 days ago, how many left within 90 days. Turnover is people who left ÷ the average team size (not counting the manager), scaled to a year. {by === 'manager' ? 'Each promotion or departure counts for whoever was Store Manager that day.' : 'By store counts the whole period, whoever was manager.'} Click a row for the names.
             {d.noManager.length > 0 && ` No Store Manager on record: ${d.noManager.join(', ')}.`}
           </p>
         </div>
       )}
-      {open && <ManagerDetail row={open} onClose={() => setOpen(null)} />}
+      {open && <ManagerDetail row={open} title={by === 'store' ? `${open.store} · ${open.manager}` : `${open.manager} · ${open.store}`} onClose={() => setOpen(null)} />}
     </div>
   )
 }
@@ -132,9 +214,9 @@ function Tile({ label, value, sub }: { label: string; value: string; sub: string
   )
 }
 
-function ManagerDetail({ row: r, onClose }: { row: ManagerRow & { store: string }; onClose: () => void }) {
+function ManagerDetail({ row: r, title, onClose }: { row: Row; title: string; onClose: () => void }) {
   return (
-    <Modal open wide onClose={onClose} title={`${r.manager} · ${r.store}`}>
+    <Modal open wide onClose={onClose} title={title}>
       <div className="flex flex-col gap-5 text-sm">
         <p className="text-ink-muted">
           {fmtDateLong(r.from)} – {fmtDateLong(r.to)}
@@ -165,6 +247,18 @@ function ManagerDetail({ row: r, onClose }: { row: ManagerRow & { store: string 
               ))}
             </ul>
           )}
+        </section>
+        <section>
+          <Eyebrow className="mb-2">Growing people</Eyebrow>
+          <ul className="flex list-disc flex-col gap-1 pl-5">
+            <li>Barista → Animal: {r.growth.toAnimal} promoted{r.growth.toAnimal ? `, median ${days(r.growth.toAnimalMedianDays)}` : ''}</li>
+            <li>Leaders grown (to Shift Leader or above): {r.growth.leaders}</li>
+            <li>
+              Training: Phase I median {days(r.growth.phase1MedianDays)}, Phase II median {days(r.growth.phase2MedianDays)} · {r.growth.testsTaken} tests, {r.growth.retakes} retakes{r.growth.notFit ? ` · ${r.growth.notFit} not a fit` : ''}
+            </li>
+            {r.current && <li>Stalled now: {r.growth.stalledTrainees} Trainees past 90 days, {r.growth.stalledBaristas} Baristas past 6 months</li>}
+            <li>New hires: {r.growth.hires} in this period; {r.growth.hiresLeftEarly} of {r.growth.hiresCounted} counted left within 90 days</li>
+          </ul>
         </section>
         <section>
           <Eyebrow className="mb-2">People who left</Eyebrow>

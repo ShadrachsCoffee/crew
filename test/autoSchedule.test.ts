@@ -10,6 +10,8 @@ const WEEK = '2026-12-14' // Monday
 const days = weekDays(WEEK)
 const regular = [0, 1, 2, 3, 4, 5].map((d) => ({ isOpen: true, openMin: d === 5 ? 7 * 60 : 6 * 60, closeMin: d === 5 ? 17 * 60 : 18 * 60 }))
 const allDay = (from = 5 * 60, to = 22 * 60, max = 10 * 60): Availability => ({ days: [0, 1, 2, 3, 4, 5].map(() => ({ on: true, windows: [{ from, to }], maxMinutes: max })), weekMinutes: 32 * 60 })
+/** A student: free 5:30–10a and 1–10p every day, up to 8 hours a day. */
+const student = (): Availability => ({ days: [0, 1, 2, 3, 4, 5].map(() => ({ on: true, windows: [{ from: 5 * 60 + 30, to: 10 * 60 }, { from: 13 * 60, to: 22 * 60 }], maxMinutes: 8 * 60 })), weekMinutes: 25 * 60 })
 const roles: Role[] = ['manager', 'assistant_manager', 'shift_leader', 'shift_leader', 'animal', 'barista', 'barista', 'barista', 'barista', 'barista', 'trainee', 'trainee', 'barista', 'barista']
 const team = (n = roles.length): GenPerson[] =>
   roles.slice(0, n).map((role, i) => ({ id: i + 1, name: `P${i + 1}`, role, wageCents: 1200 + i * 50, availability: allDay(), preferences: null }))
@@ -103,18 +105,76 @@ describe('generating a week', () => {
     expect(r.summary.noAvailability.map((x) => x.userId)).toEqual([7])
   })
 
-  it('one shift per person per day, 40-hour cap, 12-hour max', () => {
-    const r = generateWeek(input())
-    const seen = new Set<string>()
-    const week = new Map<number, number>()
-    for (const s of r.shifts) {
-      const k = `${s.userId}|${s.date}`
-      expect(seen.has(k)).toBe(false)
-      seen.add(k)
-      week.set(s.userId, (week.get(s.userId) ?? 0) + s.endMin - s.startMin)
-      expect(s.endMin - s.startMin).toBeLessThanOrEqual(12 * 60)
+  it('spreads closes and Saturdays: someone who closed every day lately gets fewer', () => {
+    // P5 (an Animal) closed every day for the last 3 weeks and worked every Saturday.
+    const history: GenShift[] = []
+    for (let w = 1; w <= 3; w++) for (const d of days) history.push({ userId: 5, date: addDays(d, -7 * w), startMin: 10 * 60 + 30, endMin: 18 * 60 + 30, segments: [{ position: 'window', minutes: 480 }] })
+    const closes = (r: ReturnType<typeof generateWeek>) => r.shifts.filter((s) => s.userId === 5 && s.note?.startsWith('Closer')).length
+    const sats = (r: ReturnType<typeof generateWeek>) => r.shifts.filter((s) => s.userId === 5 && s.date === days[5]).length
+    let withHistory = 0
+    let without = 0
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const a = generateWeek(input({ seed, history }))
+      const b = generateWeek(input({ seed }))
+      withHistory += closes(a) + sats(a)
+      without += closes(b) + sats(b)
     }
-    for (const m of week.values()) expect(m).toBeLessThanOrEqual(40 * 60)
+    expect(withHistory).toBeLessThan(without)
+  })
+
+  it('no shift under 3 hours, 8 hours a day at most, no overlaps, 40-hour cap', () => {
+    for (const r of [generateWeek(input()), generateWeek(input({ people: team().map((p, i) => (i % 3 ? p : { ...p, availability: student() })) }))]) {
+      const day = new Map<string, GenShift[]>()
+      const week = new Map<number, number>()
+      for (const s of r.shifts) {
+        expect(s.endMin - s.startMin).toBeGreaterThanOrEqual(3 * 60)
+        const k = `${s.userId}|${s.date}`
+        day.set(k, [...(day.get(k) ?? []), s])
+        week.set(s.userId, (week.get(s.userId) ?? 0) + s.endMin - s.startMin)
+      }
+      for (const list of day.values()) {
+        expect(list.reduce((a, s) => a + s.endMin - s.startMin, 0)).toBeLessThanOrEqual(8 * 60)
+        for (const a of list) for (const b of list) if (a !== b) expect(a.endMin <= b.startMin || b.endMin <= a.startMin).toBe(true)
+      }
+      for (const m of week.values()) expect(m).toBeLessThanOrEqual(40 * 60)
+    }
+  })
+
+  it('fits extras inside split availability (a student free 5:30–10a and 1–10p)', () => {
+    // Everyone else is a leader or busy with crews; the students only fit pieces of the rush and midday extras.
+    const ppl = team().map((p) => (isLeader(p.role) ? p : { ...p, availability: student() }))
+    const r = generateWeek(input({ people: ppl }))
+    const studentShifts = r.shifts.filter((s) => !leaderIds(ppl).has(s.userId))
+    expect(studentShifts.length).toBeGreaterThan(10)
+    for (const s of studentShifts) expect((s.startMin >= 5 * 60 + 30 && s.endMin <= 10 * 60) || (s.startMin >= 13 * 60 && s.endMin <= 22 * 60)).toBe(true)
+    expect(r.summary.fitted).toBeGreaterThan(0)
+    expect(r.shifts.filter((s) => s.note?.includes('fits availability')).length).toBe(r.summary.fitted)
+  })
+
+  it('two shifts in one day are fine within 8 hours', () => {
+    // A small team: two leaders and three students.
+    const ppl = team(7).map((p) => (p.id <= 2 ? { ...p, availability: null } : isLeader(p.role) ? p : { ...p, availability: student() }))
+    const r = generateWeek(input({ people: ppl }))
+    const perDay = new Map<string, number>()
+    for (const s of r.shifts) perDay.set(`${s.userId}|${s.date}`, (perDay.get(`${s.userId}|${s.date}`) ?? 0) + 1)
+    expect([...perDay.values()].some((n) => n === 2)).toBe(true)
+  })
+
+  it('splits an opening or closing spot between two people when no one can work all of it', () => {
+    // One leader; everyone else is free only mornings (5–10a) or from 9a.
+    const ppl = team().map((p) => (p.id === 3 ? p : isLeader(p.role) ? { ...p, availability: null } : { ...p, availability: p.id % 2 ? allDay(5 * 60, 10 * 60) : allDay(9 * 60, 22 * 60) }))
+    const r = generateWeek(input({ people: ppl, days: [{ date: days[0], hours: dayHours(days[0], regular, []), promos: [] }], rules: { ...DEFAULT_AUTO_RULES, leaderCapOn: false } }))
+    const first = r.shifts.filter((s) => s.note?.startsWith('Opener · first part'))
+    const second = r.shifts.filter((s) => s.note === 'Opener · second part')
+    expect(first.length).toBeGreaterThan(0)
+    expect(second.length).toBe(first.length)
+    expect(r.summary.split).toBe(first.length)
+    // The two parts cover the whole opening spot: 5:30a (30 min before opening) to 1:30p.
+    for (const f of first) {
+      expect(f.startMin).toBe(5 * 60 + 30)
+      expect(second.some((s) => s.startMin === f.endMin && s.endMin === 13 * 60 + 30 && s.segments[0].position === f.segments[0].position)).toBe(true)
+    }
+    expect(r.summary.unfilled.filter((u) => u.kind === 'open' && !u.needLeader)).toEqual([])
   })
 
   it('only schedules today and later', () => {

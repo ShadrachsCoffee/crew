@@ -1,5 +1,8 @@
+import { swapsWaiting } from './swaps'
 import { Hono } from 'hono'
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from 'drizzle-orm'
+import { storeBirthdays } from '../lib/birthdays'
+import { parseBirthday } from '../../../shared/birthdays'
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
   allStores,
@@ -12,14 +15,18 @@ import {
   myManagedStoreIds,
   requireAccess,
   requireManager,
+  requireStoreWork,
+  coveringOff,
   storeById,
   usersByIds,
   type AppEnv,
+  type DB,
 } from '../lib/core'
-import { DEFAULT_SETTINGS, ROLES, type Role } from '../../../shared/constants'
+import { DEFAULT_SETTINGS, ROLES, type Role, type Settings } from '../../../shared/constants'
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
-import { canSeeReportCards, growthSchedule } from '../../../shared/rules'
+import { canManageStore, canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
+import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
@@ -28,6 +35,8 @@ import { calendarDays } from './calendar'
 import { promosFor } from '../lib/promos'
 import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
 import { syncAutoFollowUps } from '../lib/followups'
+import { shopSuggestions } from '../lib/insights'
+import { timingFor } from '../../../shared/followups'
 import { parseCsv } from '../../../shared/csv'
 
 // ---------------------------------------------------------------------------
@@ -55,13 +64,30 @@ meRoutes.get('/', async (c) => {
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
     orderStoreIds: await orderStoreIds(db, user),
+    // Covering for the store manager today (docs/covering.md).
+    covering: user.coverStoreId ? await coveringInfo(db, user.id, user.coverStoreId, stores) : null,
     // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
     transfersToPrice: await transfersToPrice(db, user),
+    swapsWaiting: await swapsWaiting(db, user),
     authMode: c.env.AUTH_MODE,
   })
 })
+
+async function coveringInfo(db: DB, userId: number, storeId: number, stores: (typeof schema.stores.$inferSelect)[]) {
+  const store = stores.find((s) => s.id === storeId)!
+  const today = todayIn(store.timezone)
+  const rows = await db
+    .select()
+    .from(schema.covers)
+    .where(and(eq(schema.covers.userId, userId), eq(schema.covers.storeId, storeId), isNull(schema.covers.endedAt), lte(schema.covers.fromDate, today), gte(schema.covers.toDate, today)))
+  // Back-to-back covers read as one stretch.
+  let toDate = rows.reduce((m, r) => (r.toDate > m ? r.toDate : m), today)
+  const later = await db.select().from(schema.covers).where(and(eq(schema.covers.userId, userId), eq(schema.covers.storeId, storeId), isNull(schema.covers.endedAt), gt(schema.covers.toDate, toDate)))
+  for (const r of later.sort((a, b) => a.fromDate.localeCompare(b.fromDate))) if (r.fromDate <= addDays(toDate, 1)) toDate = r.toDate
+  return { store, toDate }
+}
 
 meRoutes.get('/schedule', async (c) => {
   const db = c.get('db')
@@ -102,11 +128,16 @@ meRoutes.get('/schedule', async (c) => {
   const dayHours = home && home.kind === 'store' ? await calendarDays(db, home.id, days) : {}
   // Promo days at the home store, shown to everyone whether or not they work that day (docs/promos.md §3).
   const promos = home && home.kind === 'store' ? await promosFor(db, home.id, days[0], days[5]) : []
+  // Birthdays at the home store, shown to everyone whether or not they work that day (shared/birthdays.ts).
+  const birthdays = home && home.kind === 'store' ? await storeBirthdays(db, home.id, days, user.id) : []
+  const trainerIds = visible.map((s) => s.trainerId).filter((x): x is number => x != null)
+  const trainerNames = new Map((trainerIds.length ? await usersByIds(db, trainerIds) : []).map((p) => [p.id, p.firstName]))
   return c.json({
     week: ws,
     days,
     dayHours,
     promos,
+    birthdays,
     published: homePublished,
     everyone,
     shifts: visible.map((s) => {
@@ -114,11 +145,31 @@ meRoutes.get('/schedule', async (c) => {
       return {
         ...shiftOut(s, st.timezone),
         storeName: st.name,
+        trainer: s.trainerId ? (trainerNames.get(s.trainerId) ?? null) : null,
         with: coworkers.filter((x) => x.s.date === s.date && x.s.storeId === s.storeId && x.s.userId !== user.id && x.s.startsAt < s.endsAt && s.startsAt < x.s.endsAt).map((x) => x.firstName),
       }
     }),
     timeOff,
   })
+})
+
+// Your own birthday (decided by Dustin, Dec 16, 2026): month and day only; blank means it isn't shown.
+meRoutes.get('/birthday', async (c) => {
+  const u = await c.get('db').query.users.findFirst({ where: eq(schema.users.id, c.get('user').id) })
+  return c.json({ birthday: u?.birthday ?? null })
+})
+
+meRoutes.put('/birthday', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ birthday: string | null }>(c)
+  const birthday = b.birthday === null || b.birthday === '' ? null : (parseBirthday(b.birthday) ?? fail(422, 'Pick a month and day.'))
+  const u = (await db.query.users.findFirst({ where: eq(schema.users.id, user.id) }))!
+  if (u.birthday !== birthday) {
+    await db.update(schema.users).set({ birthday }).where(eq(schema.users.id, user.id))
+    await audit(db, user, { action: 'update', entity: 'user', entityId: user.id, storeId: u.storeId, before: { birthday: u.birthday }, after: { birthday } })
+  }
+  return c.json({ birthday })
 })
 
 meRoutes.get('/time-off', async (c) => {
@@ -148,7 +199,10 @@ dashboardRoutes.get('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
+  // An Assistant Manager covering for the store manager sees only the day-to-day work (docs/covering.md).
+  const covering = !canManageStore(user, storeId)
+  const off = await coveringOff(db, user, storeId)
   const store = await storeById(db, storeId)
   const settings = await loadSettings(db)
   const today = todayIn(store.timezone)
@@ -164,43 +218,63 @@ dashboardRoutes.get('/', async (c) => {
       .orderBy(asc(schema.followUps.dueDate)),
     db.select().from(schema.raiseRequests).where(eq(schema.raiseRequests.storeId, storeId)).orderBy(desc(schema.raiseRequests.createdAt)).limit(10),
     missedPunches(db, store),
-    db.select({ userId: schema.attendanceFlags.userId, kind: schema.attendanceFlags.kind }).from(schema.attendanceFlags).where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open'))),
+    db
+      .select({ id: schema.attendanceFlags.id, userId: schema.attendanceFlags.userId, kind: schema.attendanceFlags.kind, date: schema.attendanceFlags.date, minutesLate: schema.attendanceFlags.minutesLate })
+      .from(schema.attendanceFlags)
+      .where(and(eq(schema.attendanceFlags.storeId, storeId), eq(schema.attendanceFlags.status, 'open')))
+      .orderBy(desc(schema.attendanceFlags.date)),
   ])
   // Attendance flags waiting for review (a store manager's own are for the regional).
-  const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id))
+  const attendanceOpen = attendance.filter((a) => !(user.access === 'manager' && a.userId === user.id) && !off.has(a.userId))
   const names = new Map(people.map((p) => [p.id, displayName(p)]))
   const growth = people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, ...growthSchedule(p, settings, today) }))
-  const todayShifts = await db
-    .select()
-    .from(schema.shifts)
-    .where(and(eq(schema.shifts.storeId, storeId), eq(schema.shifts.date, today)))
-    .orderBy(asc(schema.shifts.startsAt))
-  const recentPunches = await db
-    .select()
-    .from(schema.punches)
-    .where(and(eq(schema.punches.storeId, storeId), isNull(schema.punches.deletedAt), gte(schema.punches.at, Date.now() - 18 * 3_600_000)))
-    .orderBy(asc(schema.punches.at))
-  const lastPunch = new Map<number, (typeof recentPunches)[number]>()
-  for (const p of recentPunches) lastPunch.set(p.userId, p)
+  // "On the clock" came from the tablet kiosk, which isn't the store clock (Touchpoint is, imported later), so it's left out.
+  const [todayShifts, auto, adminTime] = await Promise.all([
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), eq(schema.shifts.date, today))).orderBy(asc(schema.shifts.startsAt)),
+    db.query.autoScheduleSettings.findFirst({ where: eq(schema.autoScheduleSettings.storeId, storeId) }),
+    myAdminTime(db, user.id, store, settings, today),
+  ])
   return c.json({
     store,
     today,
-    timeOff: timeOff.map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
-    reviewsDue: growth.filter((g) => g.reviewDue),
+    covering,
+    timeOff: timeOff.filter((t) => !off.has(t.userId)).map((t) => ({ ...t, name: names.get(t.userId) ?? '?' })),
+    // Baristas and Animals with an open raise check do their review there, so it isn't listed twice.
+    reviewsDue: covering ? [] : growth.filter((g) => g.reviewDue && !(timingFor(settings.followUps, g.role)?.reviewWithCheck && followUps.some((f) => f.userId === g.id && f.kind === 'raise_check'))),
     // Raises are decided through raise checks, which show with the follow-ups.
     // Only follow-ups due within the next week; the full list is under Team → Follow-ups.
-    followUps: followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
-    followUpsOpen: followUps.length,
+    followUps: covering ? [] : followUps.filter((f) => f.dueDate <= addDays(today, 7)).map((f) => ({ ...f, name: names.get(f.userId) ?? '?', auto: f.kind !== 'manual', due: f.dueDate <= addDays(today, settings.reviews.dueSoonDays) })),
+    followUpsOpen: covering ? 0 : followUps.length,
+    // Weekly suggestions about the crew (docs/team-insights.md §4).
+    suggestions: covering ? { total: 0, shown: [] } : await shopSuggestions(db, store, today),
     attendanceOpen: attendanceOpen.length,
     noShowsOpen: attendanceOpen.filter((a) => a.kind === 'no_show').length,
-    raiseRequests: raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
-    missed,
-    onTheClock: [...lastPunch.values()]
-      .filter((p) => p.type !== 'clock_out')
-      .map((p) => ({ userId: p.userId, name: names.get(p.userId) ?? '?', state: p.type === 'break_start' ? 'break' : 'in', since: p.at })),
+    attendance: attendanceOpen.slice(0, 8).map((a) => ({ ...a, name: names.get(a.userId) ?? '?' })),
+    autoSchedule: auto?.enabled ?? false,
+    adminTime: covering ? null : adminTime,
+    raiseRequests: covering ? [] : raises.map((r) => ({ ...r, name: names.get(r.userId) ?? '?' })),
+    missed: missed.filter((m) => !off.has(m.userId)),
     todayShifts: todayShifts.map((s) => ({ ...shiftOut(s, store.timezone), name: names.get(s.userId) ?? '?' })),
   })
 })
+
+/** The signed-in store manager's own admin time for the dashboard, or null if they don't log it at this store. */
+async function myAdminTime(db: DB, userId: number, store: typeof schema.stores.$inferSelect, settings: Settings, today: string) {
+  const me = (await usersByIds(db, [userId]))[0]
+  if (!me?.active || me.storeId !== store.id || me.role == null || !settings.adminTime.roles.includes(me.role)) return null
+  const thisWeek = mondayOf(today)
+  const [now, last, open] = await Promise.all([
+    adminWeek(db, me, store, thisWeek, settings),
+    adminWeek(db, me, store, addDays(thisWeek, -7), settings),
+    db.query.adminTime.findFirst({ where: and(eq(schema.adminTime.userId, me.id), isNull(schema.adminTime.outAt), isNull(schema.adminTime.deletedAt)), orderBy: desc(schema.adminTime.inAt) }),
+  ])
+  return {
+    clockedIn: open && open.date === today ? { since: open.inAt, note: open.note } : null,
+    forgotten: open && open.date !== today ? { date: open.date, inAt: open.inAt } : null,
+    weekMinutes: now.totals.adminMinutes,
+    lastWeek: { week: last.week, minutes: last.totals.adminMinutes, status: last.status },
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Regional overview (Phase 4 adds sales data; for now: open items per store)
@@ -311,6 +385,17 @@ adminRoutes.put('/settings', async (c) => {
         const d = defaults[k] as unknown[]
         if (!Array.isArray(v) || v.length !== d.length || v.some((x) => typeof x !== 'number' || !Number.isFinite(x) || x < 0)) fail(422, `${k} must be ${d.length} positive numbers.`)
         clean[k] = v
+      } else if (t === 'object' && Object.values(defaults[k] as object).every((x) => x === null || typeof x === 'number')) {
+        // A flat map of amounts, e.g. approvals.startingWageCents = { barista: 1200, animal: null }
+        const d = defaults[k] as Record<string, unknown>
+        if (typeof v !== 'object' || v === null || Array.isArray(v)) fail(422, `${k} must be a set of amounts.`)
+        const out: Record<string, number | null> = {}
+        for (const [kk, vv] of Object.entries(v as Record<string, unknown>)) {
+          if (!(kk in d)) fail(422, `Unknown setting: ${key}.${k}.${kk}`)
+          if (vv !== null && (typeof vv !== 'number' || !Number.isInteger(vv) || vv < 0 || vv > 10_000)) fail(422, `${k}.${kk} must be an amount in cents.`)
+          out[kk] = vv as number | null
+        }
+        clean[k] = { ...d, ...out }
       }
     }
     await db.insert(schema.settings).values({ key, value: { ...(before[key as keyof typeof before] as object), ...clean } }).onConflictDoUpdate({ target: schema.settings.key, set: { value: { ...(before[key as keyof typeof before] as object), ...clean } } })

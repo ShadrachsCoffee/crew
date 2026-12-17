@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, type Settings } from '../shared/constants'
 import { dayHours } from '../shared/calendar'
 import { addDays, mondayOf, normalizePhone, utcToZoned, weekDays, zonedToUtc } from '../shared/dates'
 import {
+  shiftLengthWarnings,
   allowedActions,
   buildSessions,
   canDecideRaise,
@@ -105,14 +106,14 @@ describe('permissions', () => {
     expect(canDecideRaise(regional, { ...req, requestedBy: 2 }, S)).toBe(false) // not your own
     const awaiting = { ...req, status: 'awaiting_admin' }
     expect(canDecideRaise(admin, awaiting, S)).toBe(false)
-    expect(canDecideRaise(admin, awaiting, { ...S, approvals: { regionalChangesNeedAdmin: true } })).toBe(true)
-    expect(canDecideRaise(regional, awaiting, { ...S, approvals: { regionalChangesNeedAdmin: true } })).toBe(false)
+    expect(canDecideRaise(admin, awaiting, { ...S, approvals: { ...DEFAULT_SETTINGS.approvals, regionalChangesNeedAdmin: true } })).toBe(true)
+    expect(canDecideRaise(regional, awaiting, { ...S, approvals: { ...DEFAULT_SETTINGS.approvals, regionalChangesNeedAdmin: true } })).toBe(false)
   })
 
   it('report cards are a permission setting, off for crew by default', () => {
     expect(canSeeReportCards(crew, S)).toBe(false)
     expect(canSeeReportCards(manager, S)).toBe(true)
-    expect(canSeeReportCards(crew, { ...S, permissions: { crewSeeReportCards: true } })).toBe(true)
+    expect(canSeeReportCards(crew, { ...S, permissions: { crewSeeReportCards: true, crewSeeReviews: false } })).toBe(true)
   })
 })
 
@@ -298,13 +299,13 @@ describe('reviews & raises', () => {
     expect(g.raiseDue).toBe('due')
   })
 
-  it('everyone else: review every 180 days, raise every 365', () => {
-    const g = growthSchedule({ role: 'barista', hireDate: '2025-01-01', lastReviewDate: '2026-06-01', lastRaiseDate: '2025-11-20' }, S, '2026-12-01')
+  it('leaders: review every 180 days, raise check every 365', () => {
+    const g = growthSchedule({ role: 'shift_leader', hireDate: '2025-01-01', lastReviewDate: '2026-06-01', lastRaiseDate: '2025-11-20' }, S, '2026-12-01')
     expect(g.nextReview).toBe('2026-11-28')
     expect(g.reviewDue).toBe('overdue')
     expect(g.nextRaise).toBe('2026-11-20')
     expect(g.raiseDue).toBe('overdue')
-    const later = growthSchedule({ role: 'barista', hireDate: '2025-01-01', lastReviewDate: '2026-11-01', lastRaiseDate: '2026-10-01' }, S, '2026-12-01')
+    const later = growthSchedule({ role: 'shift_leader', hireDate: '2025-01-01', lastReviewDate: '2026-11-01', lastRaiseDate: '2026-10-01' }, S, '2026-12-01')
     expect(later.reviewDue).toBeNull()
     expect(later.raiseDue).toBeNull()
   })
@@ -330,5 +331,22 @@ describe('canHavePaidTimeOff', () => {
   it('keeps everyone else to unpaid', () => {
     for (const role of ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager'] as const) expect(canHavePaidTimeOff({ access: 'crew', role })).toBe(false)
     expect(canHavePaidTimeOff({ access: 'crew', role: null })).toBe(false)
+  })
+})
+
+describe('hand-built shift length warnings', () => {
+  const at = (h: number, h2: number) => ({ startMin: h * 60, endMin: h2 * 60 })
+  it('warns under 3 hours', () => {
+    expect(shiftLengthWarnings('Sam', at(7, 9), [])).toEqual(['This shift is under 3 hours.'])
+    expect(shiftLengthWarnings('Sam', at(7, 10), [])).toEqual([])
+  })
+  it('warns when the day goes over 8 hours, counting other shifts that day', () => {
+    expect(shiftLengthWarnings('Sam', at(6, 14), [])).toEqual([])
+    expect(shiftLengthWarnings('Sam', at(6, 15), [])).toEqual(['Sam would work 9 hours that day, over 8.'])
+    expect(shiftLengthWarnings('Sam', at(13, 17), [at(6, 10.5)])).toEqual(['Sam would work 8h 30m that day, over 8.'])
+    expect(shiftLengthWarnings('Sam', at(13, 16), [at(6, 10)])).toEqual([])
+  })
+  it('says nothing for an invalid time range', () => {
+    expect(shiftLengthWarnings('Sam', at(10, 9), [])).toEqual([])
   })
 })

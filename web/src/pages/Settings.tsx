@@ -1,28 +1,30 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { standardText } from '../../../shared/deadlines'
 import { addDays, fmtDate, fmtDateLong, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
-import { ROLE_LABEL, type Role } from '../../../shared/constants'
+import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
 import { ShopLayoutPanel } from './ShopLayout'
+import { CoveringPanel } from './Covering'
+import { WeeklyVersesPanel } from './Verses'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
-type Tab = 'layout' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'audit' | 'texts'
+type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'verse' | 'audit' | 'texts'
 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
   const admin = me.user.access === 'admin'
   // Store managers only set their Shop layout; everything else here is for Regional Managers and Admins.
   const tabs: { value: Tab; label: string }[] = [
-    ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }] : []),
+    ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }, { value: 'covering' as Tab, label: 'Covering' }] : []),
     ...(isOverseer
       ? [
           { value: 'tablets' as Tab, label: 'Time clock tablets' },
           { value: 'payroll' as Tab, label: 'Payroll export' },
           { value: 'import' as Tab, label: 'Import' },
           { value: 'rules' as Tab, label: 'Rules' },
-          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }] : []),
+          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }, { value: 'verse' as Tab, label: 'Weekly verse' }] : []),
           { value: 'audit' as Tab, label: 'Audit log' },
           ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
         ]
@@ -43,11 +45,13 @@ export function SettingsPage() {
         </div>
       )}
       {tab === 'layout' && store.kind !== 'hq' && <ShopLayoutPanel store={store} />}
+      {tab === 'covering' && store.kind !== 'hq' && <CoveringPanel store={store} />}
       {tab === 'tablets' && isOverseer && <Tablets store={store} />}
       {tab === 'payroll' && isOverseer && <Payroll store={store} />}
       {tab === 'import' && isOverseer && <ImportTeam store={store} />}
       {tab === 'rules' && isOverseer && <Rules editable={admin} />}
       {tab === 'stores' && admin && <Stores />}
+      {tab === 'verse' && admin && <WeeklyVersesPanel />}
       {tab === 'audit' && isOverseer && <Audit storeId={admin ? null : store.id} />}
       {tab === 'texts' && admin && <TextLog />}
     </div>
@@ -298,6 +302,18 @@ const TBD = (
   </Pill>
 )
 
+/** Dollars typed freely; saved as cents when you leave the field. Blank = not set. */
+function DollarInput({ cents, disabled, onChange }: { cents: number | null; disabled: boolean; onChange: (v: number | null) => void }) {
+  const [text, setText] = useState(cents == null ? '' : (cents / 100).toFixed(2))
+  useEffect(() => setText(cents == null ? '' : (cents / 100).toFixed(2)), [cents])
+  const commit = () => {
+    const v = text.trim() === '' || !Number.isFinite(Number(text)) ? null : Math.round(Number(text) * 100)
+    onChange(v)
+    setText(v == null ? '' : (v / 100).toFixed(2))
+  }
+  return <Input type="number" min={0} step={0.05} placeholder="Not set" disabled={disabled} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} />
+}
+
 function NumField({ label, value, onChange, disabled, hint, unit, nullable, tbd }: { label: string; value: number | null; onChange: (v: number | null) => void; disabled: boolean; hint?: ReactNode; unit?: string; nullable?: boolean; tbd?: boolean }) {
   return (
     <Field
@@ -346,10 +362,112 @@ function Rules({ editable }: { editable: boolean }) {
       <Panel title="Reviews & raises">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumField tbd label="Trainee review after" unit="days" value={s.reviews.traineeReviewDays} onChange={(v) => set('reviews', { traineeReviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Trainee raise check after" unit="days" value={s.reviews.traineeRaiseDays} onChange={(v) => set('reviews', { traineeRaiseDays: v ?? 0 })} disabled={ro} />
           <NumField tbd label="Review every" unit="days" value={s.reviews.reviewDays} onChange={(v) => set('reviews', { reviewDays: v ?? 0 })} disabled={ro} />
-          <NumField tbd label="Raise check after (same role and wage)" unit="days" value={s.reviews.raiseDays} onChange={(v) => set('reviews', { raiseDays: v ?? 0 })} disabled={ro} />
           <NumField label="Show as due" unit="days ahead" value={s.reviews.dueSoonDays} onChange={(v) => set('reviews', { dueSoonDays: v ?? 0 })} disabled={ro} />
+        </div>
+        <div className="mt-5">
+          <Eyebrow>Wage by role ($/hr)</Eyebrow>
+          <p className="mt-1 max-w-2xl text-[12.5px] text-muted">
+            The usual wage for each role. New hires start at it, and recommendations start from it. Store managers promote Trainee → Barista and Barista → Animal themselves: the wage rises to the new role's wage if it's below it, and anything higher is a recommendation to the regional manager. Blank: not set.
+          </p>
+          <div className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {ROLES.map((role) => {
+              const cents = s.approvals.startingWageCents[role]
+              return (
+                <Field key={role} label={ROLE_LABEL[role]}>
+                  <DollarInput cents={cents} disabled={ro} onChange={(v) => set('approvals', { startingWageCents: { ...s.approvals.startingWageCents, [role]: v } })} />
+                </Field>
+              )
+            })}
+          </div>
+        </div>
+        <div className="mt-5 overflow-x-auto">
+          <Eyebrow>Check-ins and raise checks by role (days, from their last promotion or raise)</Eyebrow>
+          <table className="mt-2 w-full min-w-[560px] text-[13px]">
+            <thead>
+              <tr className="text-left text-muted">
+                <th className="py-1.5 pr-3 font-medium">Role</th>
+                <th className="py-1.5 pr-3 font-medium">Check-in every</th>
+                <th className="py-1.5 pr-3 font-medium">Raise / promotion check</th>
+                <th className="py-1.5 pr-3 font-medium">Later checks</th>
+                <th className="py-1.5 pr-3 font-medium">Longest Wait</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROLES.map((role) => {
+                const t = s.followUps.ladder[role]
+                const put = (patch: Partial<typeof t>) => set('followUps', { ladder: { ...s.followUps.ladder, [role]: { ...t, ...patch } } })
+                const num = (v: string) => (v.trim() === '' ? null : Math.max(1, Math.round(Number(v))))
+                return (
+                  <tr key={role} className="border-t border-line">
+                    <td className="py-1.5 pr-3">{ROLE_LABEL[role]}</td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} placeholder="none" value={t.checkinDays ?? ''} disabled={ro} onChange={(e) => put({ checkinDays: num(e.target.value) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} value={t.raiseDays} disabled={ro} onChange={(e) => put({ raiseDays: num(e.target.value) ?? t.raiseDays })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} placeholder="same" value={t.laterRaiseDays ?? ''} disabled={ro} onChange={(e) => put({ laterRaiseDays: num(e.target.value) ?? undefined })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} value={t.maxWaitDays} disabled={ro} onChange={(e) => put({ maxWaitDays: num(e.target.value) ?? t.maxWaitDays })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[12px] text-muted">
+            Baristas and Animals write their review at the raise check. Animals and leaders can be marked Ready, waiting for a spot (the leadership bench). Later checks: after a pay raise in the same role, or once on the bench.
+          </p>
+        </div>
+        <div className="mt-5 overflow-x-auto">
+          <Eyebrow>Ready for the next role (last 90 days; shown at raise checks, never decides)</Eyebrow>
+          <table className="mt-2 w-full min-w-[640px] text-[13px]">
+            <thead>
+              <tr className="text-left text-muted">
+                <th className="py-1.5 pr-3 font-medium">Moving up from</th>
+                <th className="py-1.5 pr-3 font-medium">Positions</th>
+                <th className="py-1.5 pr-3 font-medium">On time %</th>
+                <th className="py-1.5 pr-3 font-medium">Missed clock-ins</th>
+                <th className="py-1.5 pr-3 font-medium">Review avg</th>
+                <th className="py-1.5 pr-3 font-medium">Opens / closes</th>
+                <th className="py-1.5 pr-3 font-medium">Shifts</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROLES.filter((r) => s.insights.readiness[r]).map((role) => {
+                const c = s.insights.readiness[role]!
+                const put = (patch: Partial<typeof c>) => set('insights', { readiness: { ...s.insights.readiness, [role]: { ...c, ...patch } } })
+                const n = (v: string, d: number) => (v.trim() === '' || Number.isNaN(Number(v)) ? d : Math.max(0, Number(v)))
+                return (
+                  <tr key={role} className="border-t border-line">
+                    <td className="py-1.5 pr-3">{ROLE_LABEL[role]}</td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" placeholder="all" value={c.positions === 'all' ? '' : c.positions} disabled={ro} onChange={(e) => put({ positions: e.target.value.trim() === '' ? 'all' : Math.round(n(e.target.value, 3)) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} max={100} value={c.onTimePct} disabled={ro} onChange={(e) => put({ onTimePct: n(e.target.value, c.onTimePct) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} value={c.maxNoShows} disabled={ro} onChange={(e) => put({ maxNoShows: Math.round(n(e.target.value, c.maxNoShows)) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={1} max={4} step={0.25} placeholder="none" value={c.reviewAvg ?? ''} disabled={ro} onChange={(e) => put({ reviewAvg: e.target.value.trim() === '' ? null : n(e.target.value, 3) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} value={c.opensOrCloses} disabled={ro} onChange={(e) => put({ opensOrCloses: Math.round(n(e.target.value, c.opensOrCloses)) })} />
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      <Input className="w-20" type="number" min={0} value={c.shifts} disabled={ro} onChange={(e) => put({ shifts: Math.round(n(e.target.value, c.shifts)) })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[12px] text-muted">Positions blank = every position the shop used. Review avg blank = no review needed. Performance by position joins this once Touchpoint sales are imported.</p>
         </div>
       </Panel>
       <Panel title="Scheduling">

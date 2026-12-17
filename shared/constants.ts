@@ -1,4 +1,6 @@
 import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
+import { DEFAULT_INSIGHTS, type InsightSettings } from './insightSettings'
+import { DEFAULT_COVERING, type CoveringSettings } from './covering'
 import { DEFAULT_SHOP_REPORT, type ShopReportSettings } from './shopReport'
 import { DEFAULT_ADMIN_TIME, type AdminTimeSettings } from './adminTime'
 import { DEFAULT_OLD_MENU_GROUPS, type DrinkType } from './touchpointReports'
@@ -94,10 +96,9 @@ export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export interface Settings {
   reviews: {
     traineeReviewDays: number
-    traineeRaiseDays: number
     reviewDays: number
-    raiseDays: number
     dueSoonDays: number
+    areas: string[] // rated 1–4 on each review (docs/team-records.md; Dustin's default, confirm with Robby)
   }
   scheduling: {
     weeksAhead: number
@@ -116,11 +117,17 @@ export interface Settings {
   }
   approvals: {
     regionalChangesNeedAdmin: boolean // Open question 7
+    // Wage per role, in cents, set by admins (decided by Dustin, Dec 16, 2026). Direct promotions move up to it
+    // (shared/promotions.ts); new hires and recommendations start from it. Null = not set.
+    startingWageCents: Record<Role, number | null>
   }
   permissions: {
     crewSeeReportCards: boolean
+    crewSeeReviews: boolean // employees see their own reviews (off in v1, docs/team-records.md)
   }
   followUps: FollowUpRules
+  insights: InsightSettings // docs/team-insights.md
+  covering: CoveringSettings // docs/covering.md
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
   adminTime: AdminTimeSettings // docs/manager-admin-time.md
   touchpoint: {
@@ -141,8 +148,10 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   followUps: DEFAULT_FOLLOW_UP_RULES,
+  insights: DEFAULT_INSIGHTS,
+  covering: DEFAULT_COVERING,
   shopReport: DEFAULT_SHOP_REPORT,
-  reviews: { traineeReviewDays: 90, traineeRaiseDays: 90, reviewDays: 180, raiseDays: 365, dueSoonDays: 14 },
+  reviews: { traineeReviewDays: 90, reviewDays: 180, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {
     weeksAhead: 13,
     maxShiftMinutes: 12 * 60,
@@ -154,8 +163,8 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   breaks: { defaultPaid: false },
   timeclock: { missedPunchAfterMinutes: 14 * 60 },
-  approvals: { regionalChangesNeedAdmin: false },
-  permissions: { crewSeeReportCards: false },
+  approvals: { regionalChangesNeedAdmin: false, startingWageCents: { trainee: null, barista: null, animal: null, shift_leader: null, assistant_manager: null, manager: null } },
+  permissions: { crewSeeReportCards: false, crewSeeReviews: false },
   adminTime: DEFAULT_ADMIN_TIME,
   touchpoint: { oldMenuGroups: DEFAULT_OLD_MENU_GROUPS },
   hq: { timesheetApproverId: null },

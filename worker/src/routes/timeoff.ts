@@ -1,10 +1,10 @@
 import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { auditRow, audit, body, displayName, fail, intParam, requireManager, storeById, usersByIds, type AppEnv } from '../lib/core'
+import { auditRow, audit, body, displayName, fail, intParam, coveringOff, requireNotCoveringFor, requireStoreWork, storeById, usersByIds, type AppEnv } from '../lib/core'
 import { notify } from '../lib/sms'
 import { fmtDate } from '../../../shared/dates'
-import { canHavePaidTimeOff, canManageStore, validateTimeOff } from '../../../shared/rules'
+import { canHavePaidTimeOff, canManageStore, canWorkStore, validateTimeOff } from '../../../shared/rules'
 import { shiftOut } from './schedule'
 
 export const timeOffRoutes = new Hono<AppEnv>()
@@ -13,7 +13,7 @@ timeOffRoutes.get('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const storeId = intParam(c.req.query('storeId'), 'store')
-  requireManager(user, storeId)
+  requireStoreWork(user, storeId)
   const store = await storeById(db, storeId)
   const status = c.req.query('status') as 'pending' | 'approved' | 'denied' | undefined
   const rows = await db
@@ -22,6 +22,11 @@ timeOffRoutes.get('/', async (c) => {
     .where(status ? and(eq(schema.timeOff.storeId, storeId), eq(schema.timeOff.status, status)) : eq(schema.timeOff.storeId, storeId))
     .orderBy(status === 'pending' ? schema.timeOff.startDate : desc(schema.timeOff.startDate))
     .limit(200)
+    .then(async (rs) => {
+      // A covering Assistant Manager doesn't see requests they can't decide: their own and the store manager's.
+      const off = await coveringOff(db, user, storeId)
+      return rs.filter((r) => !off.has(r.userId))
+    })
   const people = new Map((await usersByIds(db, [...new Set(rows.flatMap((r) => [r.userId, r.createdBy, r.decidedBy ?? r.userId]))])).map((u) => [u.id, u]))
   const minDate = rows.reduce((m, r) => (r.startDate < m ? r.startDate : m), '9999-12-31')
   const maxDate = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), '0000-01-01')
@@ -46,7 +51,7 @@ timeOffRoutes.post('/', async (c) => {
   const targetId = b.userId ? intParam(String(b.userId), 'person') : user.id
   const target = await db.query.users.findFirst({ where: eq(schema.users.id, targetId) })
   if (!target || target.storeId == null) fail(422, 'Time off is for people with a home store.')
-  if (targetId !== user.id && !canManageStore(user, target.storeId)) fail(403, 'Managers can enter requests for their own team only.')
+  if (targetId !== user.id && !canWorkStore(user, target.storeId)) fail(403, 'Managers can enter requests for their own team only.')
   const errors = validateTimeOff(b)
   if (errors.length) fail(422, errors[0])
   if (b.type === 'paid' && !canHavePaidTimeOff(target)) fail(422, 'Paid time off is for managers and above. Request unpaid time off instead.')
@@ -68,7 +73,8 @@ timeOffRoutes.post('/:id/decide', async (c) => {
   const id = intParam(c.req.param('id'))
   const req = await db.query.timeOff.findFirst({ where: eq(schema.timeOff.id, id) })
   if (!req) fail(404, 'Request not found.')
-  requireManager(user, req.storeId)
+  requireStoreWork(user, req.storeId)
+  await requireNotCoveringFor(db, user, req.storeId, [req.userId])
   if (req.userId === user.id && user.access !== 'admin') fail(403, 'Someone else has to decide your own request.')
   if (req.status !== 'pending') fail(409, 'This request was already decided.')
   const b = await body<{ approve: boolean; removeShifts?: boolean; note?: string }>(c)
@@ -104,7 +110,7 @@ timeOffRoutes.post('/:id/cancel', async (c) => {
   const req = await db.query.timeOff.findFirst({ where: eq(schema.timeOff.id, id) })
   if (!req) fail(404, 'Request not found.')
   const isOwner = req.userId === user.id
-  if (!isOwner && !canManageStore(user, req.storeId)) fail(403, "You can't cancel this request.")
+  if (!isOwner && !canWorkStore(user, req.storeId)) fail(403, "You can't cancel this request.")
   if (isOwner && !canManageStore(user, req.storeId) && req.status !== 'pending') fail(409, 'Ask your manager to cancel an approved request.')
   if (req.status === 'cancelled' || req.status === 'denied') fail(409, 'This request is already closed.')
   await db.update(schema.timeOff).set({ status: 'cancelled' }).where(eq(schema.timeOff.id, id))

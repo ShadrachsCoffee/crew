@@ -13,15 +13,16 @@ import {
   loadSettings,
   myManagedStoreIds,
   requireManager,
+  storeById,
   usersByIds,
   type AppEnv,
   type CurrentUser,
   type DB,
 } from '../lib/core'
-import { ACCESS, LEFT_REASONS, ROLES, type Role } from '../../../shared/constants'
+import { ACCESS, LEFT_REASONS, ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { addDays, daysBetween, fmtTimeIn, isValidDate, normalizePhone, todayIn, zonedToUtc } from '../../../shared/dates'
-import { FOLLOW_UP_KIND_LABEL, gradeSinceOf, validateWait, waitStreak } from '../../../shared/followups'
-import { closeRaiseCheck, raiseCheckAfterDenial, syncAutoFollowUps, waitOnRaiseCheck } from '../lib/followups'
+import { benchTarget, FOLLOW_UP_KIND_LABEL, gradeSinceOf, reviewCountsForCheck, timingFor, validateWait, waitStreak } from '../../../shared/followups'
+import { closeRaiseCheck, raiseCheckAfterDenial, readyOnRaiseCheck, reviewMissingForCheck, syncAutoFollowUps, waitOnRaiseCheck } from '../lib/followups'
 import { roleChangeRow, syncStoreManagers } from '../lib/history'
 import {
   canDecideRaise,
@@ -38,6 +39,10 @@ import {
 } from '../../../shared/rules'
 import { hqStore } from './hq'
 import { canPlaceOrders } from '../../../shared/orders'
+import { latestReviews } from './people'
+
+import { parseBirthday } from '../../../shared/birthdays'
+import { directPromotionTo, promotionWage } from '../../../shared/promotions'
 
 type UserRow = typeof schema.users.$inferSelect
 
@@ -53,6 +58,7 @@ export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, set
     role: u.role,
     storeId: u.storeId,
     hireDate: u.hireDate,
+    birthday: u.birthday,
     lastReviewDate: u.lastReviewDate,
     lastRaiseDate: wages ? u.lastRaiseDate : null,
     wageCents: wages ? u.wageCents : null,
@@ -163,7 +169,7 @@ teamRoutes.patch('/:id', async (c) => {
   const user = c.get('user')
   const u = await getPerson(db, intParam(c.req.param('id')))
   requireCanManagePerson(user, u)
-  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; canOrder: boolean | null; leftDate: string; leftReason: string; leftNote: string }>>(c)
+  const b = await body<Partial<{ firstName: string; lastName: string; phone: string; hireDate: string; birthday: string | null; active: boolean; role: Role | null; wageCents: number | null; access: UserRow['access']; storeId: number | null; regionalStoreIds: number[]; reason: string; canOrder: boolean | null; leftDate: string; leftReason: string; leftNote: string }>>(c)
   const settings = await loadSettings(db)
   const patch: Partial<UserRow> = {}
   if (b.firstName !== undefined) patch.firstName = String(b.firstName).trim() || fail(422, 'First name is required.')
@@ -183,6 +189,10 @@ teamRoutes.patch('/:id', async (c) => {
   if (b.hireDate !== undefined) {
     if (!isValidDate(b.hireDate)) fail(422, 'Invalid hire date.')
     patch.hireDate = b.hireDate
+  }
+  if (b.birthday !== undefined) {
+    // Month and day only, no year (shared/birthdays.ts). Empty clears it.
+    patch.birthday = b.birthday === null || b.birthday === '' ? null : (parseBirthday(b.birthday) ?? fail(422, 'Pick a month and day for the birthday.'))
   }
   if (b.active !== undefined && !!b.active !== u.active) {
     if (u.id === user.id) fail(422, "You can't deactivate yourself.")
@@ -288,6 +298,67 @@ teamRoutes.patch('/:id', async (c) => {
 })
 
 /** Set or reset an employee's clock-in PIN. Omit `pin` to generate one. */
+/** The wage per role admins set (Settings → Rules), for anyone who sees wages: new-hire and recommendation forms start from it. */
+teamRoutes.get('/role-wages', async (c) => {
+  const user = c.get('user')
+  if (!['admin', 'regional', 'manager'].includes(user.access)) fail(403, 'Managers only.')
+  return c.json((await loadSettings(c.get('db'))).approvals.startingWageCents)
+})
+
+/** What a direct promotion would do (for the Promote button): new role, wage before and after, the starting wage. */
+teamRoutes.get('/:id/promote', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, intParam(c.req.param('id'))) })
+  if (!u || !u.active || u.storeId == null) fail(404, 'Person not found.')
+  requireManager(user, u.storeId)
+  const toRole = u.id === user.id ? null : directPromotionTo(u.role as Role | null)
+  if (!toRole) return c.json({ toRole: null })
+  const settings = await loadSettings(db)
+  const wages = canSeeWages(user, u.storeId)
+  return c.json({
+    toRole,
+    fromWageCents: wages ? u.wageCents : null,
+    toWageCents: wages ? promotionWage(u.wageCents, toRole, settings.approvals.startingWageCents) : null,
+    startingCents: wages ? (settings.approvals.startingWageCents[toRole] ?? null) : null,
+  })
+})
+
+/**
+ * Promote Trainee → Barista or Barista → Animal directly (shared/promotions.ts): store managers (their shop), regionals,
+ * admins. Not covering Assistant Managers. The wage rises to the new role's starting wage if it's below it.
+ */
+teamRoutes.post('/:id/promote', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await db.query.users.findFirst({ where: eq(schema.users.id, intParam(c.req.param('id'))) })
+  if (!u || !u.active || u.storeId == null) fail(404, 'Person not found.')
+  requireManager(user, u.storeId)
+  if (u.id === user.id) fail(403, "You can't promote yourself.")
+  const toRole = directPromotionTo(u.role as Role | null) ?? fail(422, 'Only Trainees and Baristas are promoted here. Recommend other promotions to your regional manager.')
+  const b = await body<{ reason?: string }>(c)
+  const reason = b.reason?.trim()
+  if (!reason) fail(422, 'Add a short note on why they are ready.')
+  const pending = await db.query.raiseRequests.findFirst({ where: and(eq(schema.raiseRequests.userId, u.id), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin'])) })
+  if (pending) fail(409, 'A recommendation for this person is waiting with your regional manager.')
+  const store = await storeById(db, u.storeId)
+  const today = todayIn(store.timezone)
+  const noReview = await reviewMissingForCheck(db, u, today)
+  if (noReview) fail(422, noReview)
+  const settings = await loadSettings(db)
+  const wage = promotionWage(u.wageCents, toRole, settings.approvals.startingWageCents)
+  const patch: Partial<UserRow> = { role: toRole, gradeSince: today, benchRole: null }
+  if (wage !== u.wageCents) {
+    patch.wageCents = wage
+    patch.lastRaiseDate = today
+  }
+  await db.update(schema.users).set(patch).where(eq(schema.users.id, u.id))
+  await db.insert(schema.roleChanges).values(roleChangeRow(u, u.role, toRole, user.id, today))
+  await audit(db, user, { action: 'promote', entity: 'user', entityId: u.id, storeId: u.storeId, before: { role: u.role, wageCents: u.wageCents }, after: { role: toRole, wageCents: wage }, reason })
+  await closeRaiseCheck(db, u, user, 'raised', `Promoted to ${ROLE_LABEL[toRole]}. ${reason}`)
+  return c.json({ ok: true, role: toRole, wageCents: canSeeWages(user, u.storeId) ? wage : null })
+})
+
 teamRoutes.post('/:id/pin', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
@@ -310,19 +381,6 @@ teamRoutes.post('/:id/pin', async (c) => {
     return c.json({ pin: candidate })
   }
   fail(409, 'Could not find a free PIN. Try entering one.')
-})
-
-teamRoutes.post('/:id/review', async (c) => {
-  const db = c.get('db')
-  const user = c.get('user')
-  const u = await getPerson(db, intParam(c.req.param('id')))
-  requireCanManagePerson(user, u)
-  const b = await body<{ date?: string }>(c)
-  const date = b.date ?? todayIn('America/Chicago')
-  if (!isValidDate(date)) fail(422, 'Invalid date.')
-  await db.update(schema.users).set({ lastReviewDate: date }).where(eq(schema.users.id, u.id))
-  await audit(db, user, { action: 'review_done', entity: 'user', entityId: u.id, storeId: u.storeId, before: { lastReviewDate: u.lastReviewDate }, after: { lastReviewDate: date } })
-  return c.json({ ok: true })
 })
 
 // ---------------------------------------------------------------------------
@@ -393,10 +451,33 @@ followUpRoutes.post('/:id/wait', async (c) => {
   if (f.kind !== 'raise_check') fail(422, 'Only raise checks can wait.')
   if (f.doneAt) fail(409, 'That raise check is already decided.')
   const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
-  const why = validateWait(b.nextDate ?? '', b.note ?? '', todayIn(store?.timezone ?? 'America/Chicago'), settings.followUps)
+  const today = todayIn(store?.timezone ?? 'America/Chicago')
+  const why = validateWait(b.nextDate ?? '', b.note ?? '', today, timingFor(settings.followUps, p.role)?.maxWaitDays ?? 180)
   if (why) fail(422, why)
+  const noReview = await reviewMissingForCheck(db, p, today)
+  if (noReview) fail(422, noReview)
   const r = await waitOnRaiseCheck(db, f, p, user, b.nextDate, b.note.trim())
   return c.json({ ok: true, nextId: r.next.id, waits: r.waits })
+})
+
+/** Raise check: ready for the next role, waiting for a spot (Animals and up). Puts them on the leadership bench. */
+followUpRoutes.post('/:id/ready', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = await body<{ note: string }>(c)
+  const f = await db.query.followUps.findFirst({ where: eq(schema.followUps.id, intParam(c.req.param('id'))) })
+  if (!f) fail(404, 'Not found.')
+  requireFollowUp(user, f)
+  if (f.kind !== 'raise_check') fail(422, 'Only raise checks can be closed this way.')
+  if (f.doneAt) fail(409, 'That raise check is already decided.')
+  const [p, store, settings] = await Promise.all([getPerson(db, f.userId), db.query.stores.findFirst({ where: eq(schema.stores.id, f.storeId) }), loadSettings(db)])
+  if (!timingFor(settings.followUps, p.role)?.bench || !benchTarget(p.role)) fail(422, `"Ready, waiting for a spot" is for Animals and leadership.`)
+  if (!b.note?.trim()) fail(422, 'Add a note: why are they ready?')
+  const today = todayIn(store?.timezone ?? 'America/Chicago')
+  const noReview = await reviewMissingForCheck(db, p, today)
+  if (noReview) fail(422, noReview)
+  const r = await readyOnRaiseCheck(db, f, p, user, b.note.trim(), today)
+  return c.json({ ok: true, nextId: r.next.id })
 })
 
 /** Store managers act on their store's follow-ups; a store manager's own raise check belongs to the regional. */
@@ -457,7 +538,12 @@ followUpRoutes.get('/:id/summary', async (c) => {
       wageCents: canSeeWages(user, f.storeId) ? p.wageCents : null,
       waitsInARow: waitStreak(checks, since ? zonedToUtc(since, 0, tz) : 0),
       waitChoices: settings.followUps.raiseWaitChoices,
-      maxWaitDays: settings.followUps.raiseMaxWaitDays,
+      maxWaitDays: timingFor(settings.followUps, p.role)?.maxWaitDays ?? 180,
+      benchFor: timingFor(settings.followUps, p.role)?.bench ? benchTarget(p.role) : null,
+      onBench: !!p.benchRole && p.benchRole === p.role,
+      needsReview: !!timingFor(settings.followUps, p.role)?.reviewWithCheck,
+      reviewDone: reviewCountsForCheck((await db.query.reviews.findFirst({ where: eq(schema.reviews.userId, p.id), orderBy: desc(schema.reviews.date) }))?.date ?? null, f.dueDate, today),
+      reviewAreas: settings.reviews.areas,
       canRecommend: !canRecommendRaise(user, p),
       canEditPay: user.access === 'admin' || canEditPayAndRole(user, f.storeId),
       lastRequest: lastReq ? { status: lastReq.status, createdAt: lastReq.createdAt, toRole: lastReq.toRole, toWageCents: canSeeWages(user, f.storeId) ? lastReq.toWageCents : null, decisionNote: lastReq.decisionNote } : null,
@@ -521,6 +607,8 @@ raiseRoutes.get('/', async (c) => {
   const people = new Map((await usersByIds(db, ids)).map((u) => [u.id, u]))
   const stores = new Map((await allStores(db)).map((s) => [s.id, s.name]))
   const settings = await loadSettings(db)
+  // The latest written review sits next to each request (docs/team-records.md §2).
+  const reviews = await latestReviews(db, rows.map((r) => r.userId))
   return c.json(
     rows
       .filter((r) => !status || r.status === status)
@@ -534,6 +622,7 @@ raiseRoutes.get('/', async (c) => {
           requestedByName: people.get(r.requestedBy) ? displayName(people.get(r.requestedBy)!) : '?',
           decidedByName: r.decidedBy && people.get(r.decidedBy) ? displayName(people.get(r.decidedBy)!) : null,
           canDecide: canDecideRaise(user, r, settings),
+          latestReview: r.userId === user.id ? null : (reviews.get(r.userId) ?? null),
         }
       }),
   )
@@ -555,6 +644,8 @@ raiseRoutes.post('/', async (c) => {
   if (user.access === 'manager' && toRole === 'manager') fail(403, 'Promotions to Manager are handled by the regional manager.')
   const pending = await db.query.raiseRequests.findFirst({ where: and(eq(schema.raiseRequests.userId, u.id), inArray(schema.raiseRequests.status, ['pending', 'awaiting_admin'])) })
   if (pending) fail(409, 'There is already a pending request for this person.')
+  const noReview = await reviewMissingForCheck(db, u, todayIn((await db.query.stores.findFirst({ where: eq(schema.stores.id, u.storeId!) }))?.timezone ?? 'America/Chicago'))
+  if (noReview) fail(422, noReview)
   const [row] = await db
     .insert(schema.raiseRequests)
     .values({ userId: u.id, storeId: u.storeId!, requestedBy: user.id, fromRole: u.role, toRole, fromWageCents: u.wageCents, toWageCents: toWage, note: b.note.trim(), createdAt: Date.now() })

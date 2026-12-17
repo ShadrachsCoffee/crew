@@ -2,6 +2,8 @@
 
 **Status:** proposed by Dustin Laster, December 2026. **Timecard Audit Log import built on `dustin-1210`** (Dec 10, 2026): preview, name matching (remembered per person), flags, re-import replaces those days. **Gross Revenue, All Options, bulk import, import history and the station workload model built on `touchpoint-sales-mix`** (Dec 16, 2026), tested with made-up files only. Not done yet: matching sales to who was scheduled each hour (report cards, feature 8), the "other exports" below, the payroll report's missing-days warning, raw files to R2, and feeding the workload into auto-schedule. This fills in CLAUDE.md feature 7 and answers open question 11 ("Touchpoint export: need a real sample file"): the prototype was built and tested against **real Touchpoint exports** from store #101.
 **Source:** the prototype's **Touchpoint import** page and station-workload model in `reference/Crew Scheduler.html`. Use it for behavior only. Don't copy its code.
+**Auto-schedule uses these sales (Dec 16, 2026):** the labor % target and busy days read `touchpoint_hourly_sales`. Demo stores carry 6 weeks of made-up sample sales as a Gross Revenue import named "Sample sales (made up)"; a real import or the feed replaces them for the dates it covers.
+
 **Sample files:** real exports contain employee names and sales. **Don't commit them to this repo (it's public).** Ask Dustin for them directly, or create anonymized copies.
 
 **Who:** Regional Managers (their stores) and Admins.

@@ -1,11 +1,16 @@
+import { BirthdayHeaderBadge } from './Birthdays'
 import { useMemo, useState } from 'react'
+import { SwapApprovals } from './Swaps'
 import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
 import { dowLabel, fmtDate, fmtDuration, fmtMinutesOfDay, fmtWeek } from '../../../shared/dates'
-import { coverage, shiftMinutes } from '../../../shared/rules'
+import { coverage, shiftLengthWarnings, shiftMinutes } from '../../../shared/rules'
+import { rankCandidates } from '../../../shared/candidates'
+import type { FairCounts } from '../../../shared/fairness'
+import { ISSUE_LABEL, scheduleIssues, type Issue, type IssueKind } from '../../../shared/scheduleCheck'
 import { useApp } from '../App'
 import { api, useAction, useApi, type SchedulePayload, type Segment, type Shift } from '../lib/api'
 import { fromTimeInput, toTimeInput, useWeekParam } from '../lib/util'
-import { Button, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
+import { Button, Checkbox, cx, ErrorNote, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Pill, PositionLegend, PositionSwatch, SegmentBar, Select, toast, Textarea } from '../ui/kit'
 import { useForecast, WeatherCompact } from '../ui/Weather'
 import { WeekPicker } from '../ui/WeekPicker'
 import { availabilityWarnings, dayFor, dayText, DAY_NAMES, POSITION_PREF_LABEL, preferenceSummary } from '../../../shared/availability'
@@ -21,16 +26,23 @@ import { AutoScheduleBar } from './AutoSchedule'
 /** Promo-day columns are tinted with the brand red (docs/promos.md §2). */
 const PROMO_TINT = { background: 'var(--accent-wash)' }
 export function SchedulePage() {
-  const { store } = useApp()
+  const { store, covering } = useApp()
   const [week, setWeek] = useWeekParam()
   const forecast = useForecast(store?.id)
   const [roleFilter, setRoleFilter] = useState<Role | ''>('')
-  const [editing, setEditing] = useState<{ shift?: Shift; userId?: number; date?: string } | null>(null)
+  const [editing, setEditing] = useState<ShiftInit | null>(null)
   const [confirm, setConfirm] = useState<'clear' | 'publish' | null>(null)
   const q = useApi<SchedulePayload>(store ? `/schedule?storeId=${store.id}&week=${week}` : null)
   const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy', { body: { storeId: store!.id, week } }))
-  const clear = useAction(() => api<{ removed: number }>('/schedule/clear', { body: { storeId: store!.id, week } }))
+  const clear = useAction(() => api<{ removed: number; locked: number }>('/schedule/clear', { body: { storeId: store!.id, week } }))
   const publish = useAction(() => api<{ notified: number }>('/schedule/publish', { body: { storeId: store!.id, week } }))
+  const [copyDay, setCopyDay] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<string | null>(null)
+  // Drag a shift to another person or day to move it; hold Option (Alt) while dropping to copy it instead.
+  const drop = useAction((a: { shift: Shift; userId: number; date: string; copy: boolean }) => {
+    const payload = { storeId: a.shift.storeId, userId: a.userId, date: a.date, startMin: a.shift.startMin, endMin: a.shift.endMin, segments: a.shift.segments, note: a.shift.note }
+    return a.copy ? api('/schedule/shifts', { body: payload }) : api(`/schedule/shifts/${a.shift.id}`, { method: 'PUT', body: payload })
+  })
 
   const d = q.data
   const hours = useMemo(() => {
@@ -57,7 +69,7 @@ export function SchedulePage() {
   // The shop's positions, plus any older ones still on this week's shifts (e.g. after the layout changed).
   const usedThisWeek = new Set(d.shifts.flatMap((s) => s.segments.map((x) => x.position)))
   const shownPositions = [...d.positions, ...SHIFT_POSITIONS.filter((p) => !d.positions.includes(p) && usedThisWeek.has(p))]
-  const uncoveredDays = d.days.some((day) => !d.dayHours[day]?.closed && d.positions.some((p) => !cov.get(day)?.[p]))
+  const issues = scheduleIssues(d)
   const offOn = (userId: number, date: string) => d.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
 
   return (
@@ -102,6 +114,14 @@ export function SchedulePage() {
         <div className="ml-auto flex items-center gap-3">
           <span className="text-[12.5px] tabular-nums text-muted">
             {d.shifts.length} shifts · {fmtDuration(totalMinutes)}
+            {d.labor?.pct != null && (
+              <span
+                className={cx(d.labor.targetPct != null && d.labor.pct > d.labor.targetPct && 'font-medium text-accent')}
+                title={`Wages for this week ÷ about $${Math.round(d.labor.salesCents / 100).toLocaleString('en-US')} projected sales${d.labor.targetPct != null ? ` · target ${d.labor.targetPct}% or lower` : ''}`}
+              >
+                {' '}· labor {d.labor.pct}%
+              </span>
+            )}
           </span>
           <Button variant="primary" icon="send" disabled={!d.editable || (d.status === 'published' && !d.editedSincePublish)} onClick={() => setConfirm('publish')}>
             {d.status === 'published' ? 'Republish' : 'Publish'}
@@ -117,8 +137,9 @@ export function SchedulePage() {
         </div>
       ) : null}
       <DeadlineBanner storeId={store.id} currentWeek={week} compact />
-      <AutoScheduleBar data={d} week={week} />
-      {d.unreadAlerts > 0 && (
+      <SwapApprovals storeId={store.id} />
+      <AutoScheduleBar data={d} week={week} onFill={(u) => setEditing({ date: u.date, startMin: u.startMin, endMin: u.endMin, position: u.position })} />
+      {d.unreadAlerts > 0 && !covering && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border border-line bg-surface px-3 py-2 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <span>
             <span className="font-medium">
@@ -134,10 +155,10 @@ export function SchedulePage() {
       {!d.editable && <div className="mb-4 text-[12.5px] text-muted">This week can’t be edited (it’s in the past or more than 13 weeks out).</div>}
 
       <div className="overflow-x-auto rounded-xl border border-line bg-surface lg:overflow-visible">
-        <table className="w-full min-w-[760px] table-fixed border-collapse text-left lg:min-w-0">
+        <table className="w-full min-w-[760px] table-fixed border-collapse text-left lg:min-w-0 max-sm:min-w-[690px]">
           <thead>
             <tr>
-              <th className="sticky left-0 z-20 w-28 rounded-tl-xl bg-surface px-2 pb-2 pt-2.5 align-top shadow-[inset_0_-1px_0_var(--line)] lg:top-0 xl:w-44 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
+              <th className="sticky left-0 z-20 w-24 sm:w-28 rounded-tl-xl bg-surface px-2 pb-2 pt-2.5 align-top shadow-[inset_0_-1px_0_var(--line)] lg:top-0 xl:w-44 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Team member</th>
               {d.days.map((day) => (
                 <th key={day} className="bg-surface px-1 pb-2 pt-2.5 align-top font-normal shadow-[inset_0_-1px_0_var(--line)] lg:sticky lg:top-0 lg:z-10 xl:px-1.5" style={headTint(day)}>
                   <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{dowLabel(day)}</div>
@@ -153,6 +174,12 @@ export function SchedulePage() {
                   )}
                   {forecast.get(day) && <WeatherCompact day={forecast.get(day)!} className="mt-1 overflow-hidden whitespace-nowrap" />}
                   <PromoHeaderBadge promos={promosOn(day, d.promos)} />
+                  <BirthdayHeaderBadge birthdays={d.birthdays.filter((b) => b.date === day)} />
+                  {d.editable && day >= d.today && d.shifts.some((x) => x.date === day) && (
+                    <button type="button" onClick={() => setCopyDay(day)} className="mt-1 cursor-pointer text-[11.5px] font-medium text-accent hover:underline">
+                      Copy day
+                    </button>
+                  )}
                 </th>
               ))}
               <th className="w-[4.5rem] rounded-tr-xl bg-surface px-1.5 pb-2 pt-2.5 text-right align-top shadow-[inset_0_-1px_0_var(--line)] lg:sticky lg:top-0 lg:z-10 xl:w-24 xl:px-3 text-[11px] font-medium uppercase tracking-wide text-faint">Hours</th>
@@ -167,7 +194,7 @@ export function SchedulePage() {
               return (
                 <tr key={p.id} className="border-b border-line last:border-b-0">
                   <td className="sticky left-0 z-10 bg-surface px-2 py-2 align-top xl:px-3">
-                    <div className="truncate text-[14px] font-medium">{p.name}</div>
+                    <div className="break-words text-[14px] font-medium leading-snug sm:truncate">{p.name}</div>
                     <div className="text-[12px] text-muted">{p.role ? ROLE_LABEL[p.role] : '—'}</div>
                     {d.preferences[p.id] && preferenceSummary(d.preferences[p.id]) !== 'No strong preferences' && <div className="mt-0.5 hidden truncate text-[11px] text-faint 2xl:block" title={preferenceSummary(d.preferences[p.id])}>{preferenceSummary(d.preferences[p.id])}</div>}
                   </td>
@@ -178,11 +205,40 @@ export function SchedulePage() {
                     const unavailable = !!avail && !dayFor(avail, day)?.on
                     const closed = d.dayHours[day]?.closed
                     return (
-                      <td key={day} className={cx('group/cell px-0.5 py-1.5 align-top xl:px-1', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40')} style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}>
+                      <td
+                        key={day}
+                        className={cx('group/cell px-0.5 py-1.5 align-top xl:px-1', day === d.today && 'bg-sunken/60', closed && 'bg-sunken/40', dropAt === `${p.id}|${day}` && 'outline-2 -outline-offset-2 outline-accent outline-dashed')}
+                        style={!closed && promosOn(day, d.promos).length ? PROMO_TINT : undefined}
+                        onDragOver={(e) => {
+                          if (!d.editable || closed || day < d.today || !e.dataTransfer.types.includes('application/x-crew-shift')) return
+                          e.preventDefault()
+                          e.dataTransfer.dropEffect = e.altKey ? 'copy' : 'move'
+                          setDropAt(`${p.id}|${day}`)
+                        }}
+                        onDragLeave={() => setDropAt((x) => (x === `${p.id}|${day}` ? null : x))}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          setDropAt(null)
+                          const shift = d.shifts.find((x) => x.id === Number(e.dataTransfer.getData('application/x-crew-shift')))
+                          if (!shift) return
+                          const copy = e.altKey
+                          if (!copy && shift.userId === p.id && shift.date === day) return
+                          drop.mutate(
+                            { shift, userId: p.id, date: day, copy },
+                            { onSuccess: () => toast(`${copy ? 'Copied' : 'Moved'} to ${p.firstName}, ${dowLabel(day)}.`), onError: (err) => toast(err.message) },
+                          )
+                        }}
+                      >
                         <div className="flex flex-col gap-1">
                           {off && <Pill status={off.status === 'approved' ? 'inert' : 'pending'}>{off.status === 'approved' ? 'Time off' : 'Requested off'}</Pill>}
                           {shifts.map((s) => (
-                            <ShiftChip key={s.id} shift={s} unavailable={unavailable} onClick={() => d.editable && setEditing({ shift: s })} />
+                            <ShiftChip
+                              key={s.id}
+                              shift={s}
+                              unavailable={unavailable}
+                              draggable={d.editable && s.date >= d.today}
+                              onClick={() => d.editable && setEditing({ shift: s })}
+                            />
                           ))}
                           {closed && <span className="px-1 py-1 text-[11.5px] text-faint">Closed</span>}
                           {!closed && !off && !shifts.length && unavailable && <span className="px-1 pt-1 text-[11.5px] text-faint">Unavailable</span>}
@@ -206,6 +262,7 @@ export function SchedulePage() {
                     </div>
                     {over && <div className="text-[11px] text-accent">Over {d.overtimeMinutes / 60}h</div>}
                     <div className="text-[11px] text-faint">{wants != null ? `wants ${fmtDuration(wants)}` : 'no availability'}</div>
+                    <FairLine counts={d.fairness.counts[p.id]} avg={d.fairness.avg} from={d.fairness.from} />
                   </td>
                 </tr>
               )
@@ -244,12 +301,15 @@ export function SchedulePage() {
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <PositionLegend positions={shownPositions} />
-        <Link href="/settings?tab=layout" className="text-[12.5px] font-medium text-accent hover:underline">
-          Change shop layout
-        </Link>
+        {!covering && (
+          <Link href="/settings?tab=layout" className="text-[12.5px] font-medium text-accent hover:underline">
+            Change shop layout
+          </Link>
+        )}
       </div>
 
       {editing && <ShiftModal data={d} init={editing} onClose={() => setEditing(null)} />}
+      {copyDay && <CopyDayModal data={d} from={copyDay} onClose={() => setCopyDay(null)} />}
 
       <Modal
         open={confirm === 'clear'}
@@ -258,14 +318,15 @@ export function SchedulePage() {
         footer={
           <>
             <Button onClick={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="primary" loading={clear.isPending} onClick={() => clear.mutate(undefined, { onSuccess: (r) => (setConfirm(null), toast(`Removed ${r.removed} shifts.`)) })}>
+            <Button variant="primary" loading={clear.isPending} onClick={() => clear.mutate(undefined, { onSuccess: (r) => (setConfirm(null), toast(`Removed ${r.removed} shifts.${r.locked ? ` ${r.locked} locked shift${r.locked === 1 ? '' : 's'} stayed.` : ''}`)) })}>
               Clear week
             </Button>
           </>
         }
       >
         <p className="text-[13.5px] text-muted">
-          This removes all {d.shifts.length} shifts for {fmtWeek(week)} at {store.name}. You can’t undo it.
+          This removes the {d.shifts.filter((x) => !x.locked).length} shifts for {fmtWeek(week)} at {store.name}
+          {d.shifts.some((x) => x.locked) ? ` (${d.shifts.filter((x) => x.locked).length} locked ones stay)` : ''}. You can’t undo it.
         </p>
       </Modal>
       <Modal
@@ -276,36 +337,50 @@ export function SchedulePage() {
           <>
             <Button onClick={() => setConfirm(null)}>Cancel</Button>
             <Button variant="primary" loading={publish.isPending} onClick={() => publish.mutate(undefined, { onSuccess: (r) => (setConfirm(null), toast(`Published. Texted ${r.notified} people.`)) })}>
-              Publish & text team
+              {issues.length ? 'Publish anyway' : 'Publish & text team'}
             </Button>
           </>
         }
       >
         <p className="text-[13.5px] text-muted">Everyone scheduled for {fmtWeek(week)} can see their shifts and gets a text.</p>
-        {uncoveredDays && <p className="mt-3 text-[13px] text-accent">Some days have positions with nobody on them.</p>}
+        <IssueList
+          issues={issues}
+          onOpen={(x) => {
+            setConfirm(null)
+            const shift = x.shiftId != null ? d.shifts.find((sh) => sh.id === x.shiftId) : undefined
+            if (shift) setEditing({ shift })
+            else if (x.kind === 'uncovered' && x.date) setEditing({ date: x.date, position: d.positions.find((pos) => !cov.get(x.date!)?.[pos]) })
+          }}
+        />
       </Modal>
     </div>
   )
 }
 
-function ShiftChip({ shift, unavailable, onClick }: { shift: Shift; unavailable?: boolean; onClick: () => void }) {
+function ShiftChip({ shift, unavailable, draggable, onClick }: { shift: Shift; unavailable?: boolean; draggable?: boolean; onClick: () => void }) {
   const hybrid = shift.segments.length > 1
   const positions = shift.segments.map((s) => POSITION_LABEL[s.position]).join(' → ')
   return (
     <button
       type="button"
       onClick={onClick}
-      title={`${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
+      draggable={draggable}
+      onDragStart={(e) => {
+        e.dataTransfer.setData('application/x-crew-shift', String(shift.id))
+        e.dataTransfer.effectAllowed = 'copyMove'
+      }}
+      title={`${draggable ? 'Drag to move · hold Option (Alt) to copy\n' : ''}${fmtMinutesOfDay(shift.startMin, true)}–${fmtMinutesOfDay(shift.endMin, true)} · ${positions}${unavailable ? ' · outside availability' : ''}${shift.locked ? ' · Locked' : ''}${shift.source === 'auto' ? ` · Auto${shift.note ? `: ${shift.note}` : ''}` : ''}`}
       className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-line bg-bg px-1 py-1.5 text-left xl:px-1.5 transition-[background-color,border-color] duration-150 hover:border-line-strong hover:bg-hover"
     >
       <span className="flex items-center gap-1">
         <span className="truncate whitespace-nowrap text-[12px] font-medium leading-tight tabular-nums tracking-tight xl:text-[12.5px]">
           {fmtMinutesOfDay(shift.startMin, true)}–{fmtMinutesOfDay(shift.endMin, true)}
         </span>
-        {shift.source === 'auto' && <Icon name="wand" className="ml-auto h-3 w-3 shrink-0 text-faint" />}
+        {shift.locked ? <Icon name="lock" className="ml-auto h-3 w-3 shrink-0 text-muted" /> : shift.source === 'auto' && <Icon name="wand" className="ml-auto h-3 w-3 shrink-0 text-faint" />}
       </span>
       <SegmentBar segments={shift.segments} />
       <span className="truncate text-[11.5px] leading-tight text-muted">{hybrid ? shift.segments.map((s) => POSITION_SHORT[s.position]).join(' → ') : POSITION_LABEL[shift.segments[0]?.position]}</span>
+      {shift.trainerId ? <span className="truncate text-[11px] font-medium leading-tight text-accent">Training</span> : null}
       {unavailable && <span className="truncate text-[11px] font-medium leading-tight text-accent">Unavailable</span>}
     </button>
   )
@@ -315,20 +390,26 @@ function ShiftChip({ shift, unavailable, onClick }: { shift: Shift; unavailable?
 // Add / edit shift
 // ---------------------------------------------------------------------------
 
-function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { shift?: Shift; userId?: number; date?: string }; onClose: () => void }) {
+/** What the shift window opens with: an existing shift, a cell (person and day), or an unfilled spot (day, times, position). */
+type ShiftInit = { shift?: Shift; userId?: number; date?: string; startMin?: number; endMin?: number; position?: ShiftPosition }
+
+function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: ShiftInit; onClose: () => void }) {
   const s = init.shift
-  const [userId, setUserId] = useState<number>(s?.userId ?? init.userId ?? data.people[0]?.id)
+  // An unfilled spot opens with nobody picked, so the manager chooses from Who can work this.
+  const [userId, setUserId] = useState<number>(s?.userId ?? init.userId ?? (init.startMin != null ? 0 : data.people[0]?.id))
   const [date, setDate] = useState(s?.date ?? init.date ?? data.days[0])
   const initialOpen = data.dayHours[s?.date ?? init.date ?? data.days[0]]?.open ?? 6 * 60
-  const [start, setStart] = useState(toTimeInput(s?.startMin ?? initialOpen - 30))
-  const [end, setEnd] = useState(toTimeInput(s?.endMin ?? initialOpen + 7 * 60 + 30))
+  const [start, setStart] = useState(toTimeInput(s?.startMin ?? init.startMin ?? initialOpen - 30))
+  const [end, setEnd] = useState(toTimeInput(s?.endMin ?? init.endMin ?? initialOpen + 7 * 60 + 30))
   const [segs, setSegs] = useState<{ position: ShiftPosition; hours: string }[]>(
-    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: data.positions[0], hours: '' }],
+    s ? s.segments.map((x) => ({ position: x.position, hours: String(x.minutes / 60) })) : [{ position: init.position ?? data.positions[0], hours: '' }],
   )
   // Only the shop's positions, plus one an existing shift still uses (so it shows; saving asks for a new one).
   const options = (current: ShiftPosition) => (data.positions.includes(current) ? data.positions : [...data.positions, current])
   const nextPosition = () => data.positions.find((p) => !segs.some((x) => x.position === p)) ?? data.positions[0]
   const [note, setNote] = useState(s?.note ?? '')
+  const [locked, setLocked] = useState(s?.locked ?? false)
+  const [trainerId, setTrainerId] = useState<number>(s?.trainerId ?? 0)
   const startMin = fromTimeInput(start)
   const endMin = fromTimeInput(end)
   const total = endMin - startMin
@@ -343,22 +424,34 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
   }, [segs, total])
 
   const save = useAction(() => {
-    const payload = { storeId: data.store.id, userId, date, startMin, endMin, segments, note }
+    const payload = { storeId: data.store.id, userId, date, startMin, endMin, segments, note, locked, trainerId: isTrainee ? trainerId || null : null }
     return s ? api(`/schedule/shifts/${s.id}`, { method: 'PUT', body: payload }) : api('/schedule/shifts', { body: payload })
   })
   const remove = useAction(() => api(`/schedule/shifts/${s!.id}`, { method: 'DELETE' }))
-  const localError = data.dayHours[date]?.closed
+  const localError = !userId
+    ? 'Pick who works it.'
+    : data.dayHours[date]?.closed
     ? 'The store is closed that day.'
     : !(total > 0) ? 'End time must be after start time.' : total > data.maxShiftMinutes ? `Shifts can’t be longer than ${data.maxShiftMinutes / 60} hours.` : segments.some((x) => x.minutes <= 0) ? 'Each position needs some time.' : null
   const off = data.timeOff.find((t) => t.userId === userId && t.startDate <= date && date <= t.endDate)
   const person = data.people.find((p) => p.id === userId)
+  const isTrainee = person?.role === 'trainee'
+  const trainers = data.people.filter((p) => p.id !== userId && p.role !== 'trainee')
+  // Warning only: the trainer should be working the whole training shift.
+  const trainerCovers = !trainerId || data.shifts.some((x) => x.userId === trainerId && x.date === date && x.startMin <= startMin && x.endMin >= endMin)
   const avail = data.availability[userId] ?? null
   const prefs = data.preferences[userId] ?? null
   const day = data.dayHours[date]
   const hoursWarning = total > 0 && day ? storeHoursWarning(day, startMin, endMin, data.hoursLimits) : null
-  const warnings = [...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []), ...(hoursWarning ? [hoursWarning] : [])]
+  // The same person's other shifts that day at this store (not this one, if editing).
+  const sameDay = data.shifts.filter((x) => x.userId === userId && x.date === date && x.id !== s?.id)
+  const warnings = [
+    ...(total > 0 && person ? availabilityWarnings(avail, person.firstName, { date, startMin, endMin }) : []),
+    ...(hoursWarning ? [hoursWarning] : []),
+    ...(person ? shiftLengthWarnings(person.firstName, { startMin, endMin }, sameDay) : []),
+  ]
   const avoided = prefs ? segments.filter((x) => prefs.positions[POSITION_BASE[x.position]] === 'avoid').map((x) => POSITION_LABEL[x.position]) : []
-  // Availability is a soft rule: warn once, then save on the second press.
+  // Availability, store hours, short shifts and long days are soft rules: warn once, then save on the second press.
   const [warned, setWarned] = useState('')
   const warnKey = warnings.join('|')
   const needsConfirm = warnings.length > 0 && warned !== warnKey
@@ -386,6 +479,7 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
         <div className="grid grid-cols-2 gap-3">
           <Field label="Team member">
             <Select value={userId} onChange={(e) => setUserId(Number(e.target.value))}>
+              {!userId && <option value={0}>Pick someone…</option>}
               {data.people.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -409,6 +503,18 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
             <Input type="time" step={900} value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+        <Templates
+          data={data}
+          current={total > 0 && segments.length === 1 ? { startMin, endMin, position: segments[0].position } : null}
+          onPick={(t) => {
+            setStart(toTimeInput(t.startMin))
+            setEnd(toTimeInput(t.endMin))
+            setSegs([{ position: t.position, hours: '' }])
+          }}
+        />
+        {total > 0 && segments.length > 0 && (
+          <WhoCanWork data={data} date={date} startMin={startMin} endMin={endMin} position={segments[0].position} ignoreShiftId={s?.id} replacing={!!s} picked={userId} onPick={setUserId} />
+        )}
         {off && <Pill status={off.status === 'approved' ? 'warning' : 'pending'}>{off.status === 'approved' ? 'Has approved time off this day' : 'Has requested this day off'}</Pill>}
         {day && (
           <div className={cx('-mt-1 text-[12.5px]', day.closed ? 'font-medium text-accent' : 'text-muted')}>
@@ -461,11 +567,262 @@ function ShiftModal({ data, init, onClose }: { data: SchedulePayload; init: { sh
           {segments.length > 0 && <SegmentBar segments={segments} className="mt-1 h-2.5" />}
         </div>
 
+        {isTrainee && (
+          <Field label="Training shift" hint={trainerId ? (trainerCovers ? 'Shows as training on their schedule. Put what to study before it in the note.' : `${trainers.find((t) => t.id === trainerId)?.name ?? 'The trainer'} isn't scheduled for this whole shift.`) : 'For Phase I training shifts with a trainer watching.'}>
+            <Select value={trainerId} onChange={(e) => setTrainerId(Number(e.target.value))}>
+              <option value={0}>Not a training shift</option>
+              {trainers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  Training with {t.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
         <Field label="Note (optional)">
-          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Training on Hot Bar" />
+          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={isTrainee && trainerId ? 'e.g. Study the Hot Bar section before this shift' : 'e.g. Bring the new menu boards'} />
         </Field>
+        <Checkbox checked={locked} onChange={setLocked} label={<span>Lock this shift <span className="text-muted">· Generate and Clear week leave it alone</span></span>} />
         <ErrorNote error={save.error ?? remove.error ?? (localError && total !== 0 ? localError : null)} />
       </div>
     </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Who can work this? (shared/candidates.ts)
+// ---------------------------------------------------------------------------
+
+function WhoCanWork(props: { data: SchedulePayload; date: string; startMin: number; endMin: number; position: ShiftPosition; ignoreShiftId?: number; replacing: boolean; picked: number; onPick: (id: number) => void }) {
+  const { data } = props
+  const [all, setAll] = useState(false)
+  const list = useMemo(
+    () =>
+      rankCandidates({
+        people: data.people,
+        shifts: data.shifts,
+        timeOff: data.timeOff,
+        availability: data.availability,
+        preferences: data.preferences,
+        overtimeMinutes: data.overtimeMinutes,
+        date: props.date,
+        startMin: props.startMin,
+        endMin: props.endMin,
+        position: props.position,
+        ignoreShiftId: props.ignoreShiftId,
+      }),
+    [data, props.date, props.startMin, props.endMin, props.position, props.ignoreShiftId],
+  )
+  const others = list.filter((c) => !(props.replacing && c.id === props.picked))
+  const good = others.filter((c) => c.fit === 'good').length
+  const shown = all ? others : others.slice(0, Math.max(4, Math.min(good, 6)))
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[13.5px]">{props.replacing ? 'Replace with' : 'Who can work this?'}</span>
+        <span className="text-[12px] text-muted">
+          {good} good fit{good === 1 ? '' : 's'}
+        </span>
+      </div>
+      <div className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        {shown.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            disabled={c.fit === 'blocked'}
+            onClick={() => props.onPick(c.id)}
+            className={cx(
+              'flex w-full cursor-pointer flex-col gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+              c.id === props.picked ? 'border-accent bg-accent-wash' : 'border-line hover:bg-hover',
+            )}
+          >
+            <span className="flex items-center gap-2 text-[13px]">
+              <span className="font-medium">{c.name}</span>
+              <span className="text-[12px] text-muted">{c.role ? ROLE_LABEL[c.role] : ''}</span>
+              {c.fit === 'good' && <Pill status="success">Good fit</Pill>}
+              {c.fit === 'blocked' && <Pill status="inert">Can't</Pill>}
+            </span>
+            <span className="flex flex-wrap gap-x-2 text-[12px] leading-snug">
+              {c.notes.map((n, i) => (
+                <span key={i} className={n.tone === 'warn' ? 'text-accent' : n.tone === 'good' ? 'text-ink' : 'text-muted'}>
+                  {n.text}
+                </span>
+              ))}
+            </span>
+          </button>
+        ))}
+      </div>
+      {others.length > shown.length && (
+        <button type="button" onClick={() => setAll(true)} className="cursor-pointer self-start text-[12px] font-medium text-accent hover:underline">
+          Show everyone ({others.length})
+        </button>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Check before publishing (shared/scheduleCheck.ts)
+// ---------------------------------------------------------------------------
+
+function IssueList({ issues, onOpen }: { issues: Issue[]; onOpen: (x: Issue) => void }) {
+  if (!issues.length) return <p className="mt-3 text-[13px] text-muted">Nothing to look at: every shift fits availability, store hours and the hour limits, and every position is covered.</p>
+  const kinds = [...new Set(issues.map((x) => x.kind))] as IssueKind[]
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      <div className="text-[13.5px] font-medium">
+        {issues.length} thing{issues.length === 1 ? '' : 's'} to look at first
+        <span className="font-normal text-muted"> · {kinds.map((k) => `${ISSUE_LABEL[k]} ${issues.filter((x) => x.kind === k).length}`).join(' · ')}</span>
+      </div>
+      <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+        {issues.map((x, i) => (
+          <li key={i} className="flex items-center justify-between gap-2 rounded-lg border border-line px-2.5 py-1.5 text-[12.5px]">
+            <span className="min-w-0">
+              <span className="font-medium text-accent">{ISSUE_LABEL[x.kind]}</span> <span className="text-muted">{x.text}</span>
+            </span>
+            {(x.shiftId != null || x.kind === 'uncovered') && (
+              <Button size="sm" onClick={() => onOpen(x)}>
+                {x.kind === 'uncovered' ? 'Add' : 'Open'}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="text-[12.5px] text-muted">You can still publish: these are reminders, not blocks.</p>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Shift templates: the shop's usual shifts, one tap to fill the times and position
+// ---------------------------------------------------------------------------
+
+type Template = SchedulePayload['templates'][number]
+
+function Templates({ data, current, onPick }: { data: SchedulePayload; current: { startMin: number; endMin: number; position: ShiftPosition } | null; onPick: (t: Template) => void }) {
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState(false)
+  const add = useAction(() => api('/schedule/templates', { body: { storeId: data.store.id, name, ...current } }))
+  const remove = useAction((id: number) => api(`/schedule/templates/${id}`, { method: 'DELETE' }))
+  const matches = (t: Template) => !!current && t.startMin === current.startMin && t.endMin === current.endMin && t.position === current.position
+  const saved = data.templates.some(matches)
+  return (
+    <div className="-mt-1 flex flex-col gap-1.5">
+      {data.templates.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {data.templates.map((t) => (
+            <span key={t.id} className="inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => onPick(t)}
+                className={cx('inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[12px] transition-colors', matches(t) ? 'border-accent bg-accent-wash' : 'border-line hover:bg-hover')}
+                title={`${fmtMinutesOfDay(t.startMin, true)}–${fmtMinutesOfDay(t.endMin, true)} · ${POSITION_LABEL[t.position]}`}
+              >
+                <PositionSwatch position={t.position} className="h-2 w-2 rounded-[2px]" />
+                <span className="font-medium">{t.name}</span>
+                <span className="tabular-nums text-muted">
+                  {fmtMinutesOfDay(t.startMin, true)}–{fmtMinutesOfDay(t.endMin, true)}
+                </span>
+              </button>
+              {editing && <IconButton icon="x" label={`Remove ${t.name}`} onClick={() => remove.mutate(t.id, { onSuccess: () => toast(`Removed ${t.name}.`) })} />}
+            </span>
+          ))}
+        </div>
+      )}
+      {naming ? (
+        <div className="flex items-center gap-2">
+          <Input className="max-w-48" autoFocus maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Opener" />
+          <Button size="sm" variant="primary" disabled={!name.trim()} loading={add.isPending} onClick={() => add.mutate(undefined, { onSuccess: () => (setNaming(false), setName(''), toast('Template saved for this shop.')) })}>
+            Save
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setNaming(false)}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="flex gap-3 text-[12px]">
+          {current && !saved && (
+            <button type="button" onClick={() => setNaming(true)} className="cursor-pointer font-medium text-accent hover:underline">
+              Save these times as a template
+            </button>
+          )}
+          {data.templates.length > 0 && (
+            <button type="button" onClick={() => setEditing(!editing)} className="cursor-pointer text-muted hover:underline">
+              {editing ? 'Done' : 'Edit templates'}
+            </button>
+          )}
+        </div>
+      )}
+      <ErrorNote error={add.error ?? remove.error} />
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Copy a day to other days of the week
+// ---------------------------------------------------------------------------
+
+function CopyDayModal({ data, from, onClose }: { data: SchedulePayload; from: string; onClose: () => void }) {
+  const targets = data.days.filter((x) => x !== from && x >= data.today && !data.dayHours[x]?.closed)
+  const [to, setTo] = useState<string[]>([])
+  const copy = useAction(() => api<{ copied: number; skipped: string[] }>('/schedule/copy-day', { body: { storeId: data.store.id, from, to } }))
+  const n = data.shifts.filter((x) => x.date === from).length
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Copy ${dowLabel(from)} ${fmtDate(from)}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            icon="copy"
+            disabled={!to.length}
+            loading={copy.isPending}
+            onClick={() =>
+              copy.mutate(undefined, {
+                onSuccess: (r) => (onClose(), toast(r.skipped.length ? `Copied ${r.copied} shifts. Skipped ${r.skipped.length} that broke a rule (time off or overlaps).` : `Copied ${r.copied} shifts.`)),
+              })
+            }
+          >
+            Copy to {to.length || ''} day{to.length === 1 ? '' : 's'}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-[13.5px]">
+        <p className="text-muted">Adds the {n} shift{n === 1 ? '' : 's'} on this day to the days you pick, same people and times. Shifts already there stay; anyone off or already on at that time is skipped.</p>
+        <div className="flex flex-col gap-1.5">
+          {targets.map((x) => (
+            <label key={x} className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" className="accent-[var(--accent)]" checked={to.includes(x)} onChange={(e) => setTo(e.target.checked ? [...to, x] : to.filter((y) => y !== x))} />
+              <span>
+                {dowLabel(x)} {fmtDate(x)}
+                <span className="text-muted"> · {data.shifts.filter((s) => s.date === x).length} shifts now</span>
+              </span>
+            </label>
+          ))}
+          {!targets.length && <span className="text-muted">No other open days left this week.</span>}
+        </div>
+        <ErrorNote error={copy.error} />
+      </div>
+    </Modal>
+  )
+}
+
+/** Closes and Saturdays over the last 4 weeks; red when well above the team's average (shared/fairness.ts). */
+function FairLine({ counts, avg, from }: { counts?: FairCounts; avg: FairCounts; from: string }) {
+  const c = counts ?? { opens: 0, closes: 0, saturdays: 0 }
+  const high = c.closes - avg.closes >= 2 || c.saturdays - avg.saturdays >= 2
+  const r = (n: number) => (Math.round(n * 10) / 10).toString()
+  return (
+    <div
+      className={cx('text-[11px] tabular-nums', high ? 'font-medium text-accent' : 'text-faint')}
+      title={`Since ${fmtDate(from)} (4 weeks): ${c.opens} opens, ${c.closes} closes, ${c.saturdays} Saturdays. Team average: ${r(avg.opens)} opens, ${r(avg.closes)} closes, ${r(avg.saturdays)} Saturdays.`}
+    >
+      {c.closes} close{c.closes === 1 ? "" : "s"} · {c.saturdays} Sat
+    </div>
   )
 }

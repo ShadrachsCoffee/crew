@@ -56,6 +56,15 @@ export const users = sqliteTable(
     leftDate: text('left_date'),
     leftReason: text('left_reason', { enum: ['quit', 'let_go', 'no_show', 'moved', 'school', 'other'] }),
     leftNote: text('left_note'),
+    lastSignInAt: integer('last_sign_in_at'), // new-hire checklist (docs/team-records.md)
+    // Leadership bench (docs/team-records.md §7): ready for the next role, waiting for a spot. Only counts while role = benchRole.
+    benchRole: text('bench_role'),
+    benchSince: text('bench_since'),
+    benchNote: text('bench_note'),
+    // Birthday, month and day only ('MM-DD', no year): shown on the shop's schedules that day (shared/birthdays.ts).
+    birthday: text('birthday'),
+    // Hides the daily Bible verse on their own screens (shared/verses.ts).
+    hideVerse: integer('hide_verse', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
@@ -131,6 +140,10 @@ export const shifts = sqliteTable(
     note: text('note'),
     // 'auto' when the auto-scheduler made it (shared/autoSchedule.ts); editing it by hand makes it 'manual'.
     source: text('source', { enum: ['manual', 'auto'] }).notNull().default('manual'),
+    // Locked by the manager: Generate (fill or replace, week or day) never removes or moves it.
+    locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
+    // A Trainee's training shift (docs/training.md): who trains them. Null = a regular shift.
+    trainerId: integer('trainer_id'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('shifts_store_date_idx').on(t.storeId, t.date), index('shifts_user_date_idx').on(t.userId, t.date)],
@@ -141,9 +154,120 @@ export const autoScheduleSettings = sqliteTable('auto_schedule_settings', {
   storeId: integer('store_id').primaryKey().references(() => stores.id),
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
   rules: text('rules', { mode: 'json' }).$type<Record<string, unknown>>(),
+  // A draft of the next week due is generated before its deadline (only if that week is still empty).
+  autoDraft: integer('auto_draft', { mode: 'boolean' }).notNull().default(false),
   updatedBy: integer('updated_by').references(() => users.id),
   updatedAt: integer('updated_at'),
 })
+
+/** Written reviews (docs/team-records.md). Saving one sets users.last_review_date. Never deleted. */
+export const reviews = sqliteTable(
+  'reviews',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    date: text('date').notNull(),
+    ratings: text('ratings', { mode: 'json' }).$type<Record<string, number>>().notNull(), // area -> 1..4
+    strengths: text('strengths').notNull(),
+    workOn: text('work_on').notNull(),
+    goals: text('goals'),
+    note: text('note'),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [index('reviews_user_date').on(t.userId, t.date)],
+)
+
+/** Coaching talks and warnings (docs/team-records.md). Managers, regionals and admins only. Never deleted. */
+/** Got it on a team suggestion (docs/team-insights.md §4): hidden for that shop until `until`. */
+/** An Assistant Manager covering for the store manager (docs/covering.md). */
+export const covers = sqliteTable(
+  'covers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    userId: integer('user_id').notNull().references(() => users.id),
+    fromDate: text('from_date').notNull(),
+    toDate: text('to_date').notNull(),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    endedAt: integer('ended_at'),
+    endedBy: integer('ended_by').references(() => users.id),
+  },
+  (t) => [index('covers_user_idx').on(t.userId, t.toDate), index('covers_store_idx').on(t.storeId, t.toDate)],
+)
+
+export const suggestionDismissals = sqliteTable(
+  'suggestion_dismissals',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    key: text('key').notNull(),
+    until: text('until').notNull(),
+    by: integer('by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('suggestion_dismissals_store_idx').on(t.storeId, t.key)],
+)
+
+export const coachingNotes = sqliteTable(
+  'coaching_notes',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id').notNull().references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    kind: text('kind', { enum: ['coaching', 'verbal_warning', 'written_warning'] }).notNull(),
+    date: text('date').notNull(),
+    what: text('what').notNull(),
+    agreed: text('agreed').notNull(),
+    followUpId: integer('follow_up_id').references(() => followUps.id), // the "Check in on" follow-up, if any
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [index('coaching_notes_user_date').on(t.userId, t.date)],
+)
+
+/** Shift swaps (docs/shift-swaps.md): a shift given away or traded, waiting for a teammate and then the store manager. */
+export const shiftRequests = sqliteTable(
+  'shift_requests',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    kind: text('kind', { enum: ['give', 'trade'] }).notNull(),
+    shiftId: integer('shift_id').notNull(), // not a foreign key: the shift may be deleted later and the request stays (cancelled)
+    fromUserId: integer('from_user_id').notNull().references(() => users.id),
+    targetShiftId: integer('target_shift_id'), // trade: the teammate's shift
+    toUserId: integer('to_user_id').references(() => users.id), // give: who picked it up; trade: the teammate
+    status: text('status', { enum: ['offered', 'asked', 'waiting', 'approved', 'denied', 'declined', 'cancelled', 'expired'] }).notNull(),
+    note: text('note'),
+    startsAt: integer('starts_at').notNull(), // the earliest shift start: the request expires then
+    claimedAt: integer('claimed_at'),
+    decidedBy: integer('decided_by').references(() => users.id),
+    decidedAt: integer('decided_at'),
+    decisionNote: text('decision_note'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('shift_requests_store_status_idx').on(t.storeId, t.status), index('shift_requests_shift_idx').on(t.shiftId)],
+)
+
+/** A shop's usual shifts, one tap in the shift window (e.g. "Opener" 5:30a–1:30p Window). */
+export const shiftTemplates = sqliteTable(
+  'shift_templates',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    name: text('name').notNull(),
+    startMin: integer('start_min').notNull(),
+    endMin: integer('end_min').notNull(),
+    position: text('position').notNull(),
+    createdBy: integer('created_by').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('shift_templates_store_idx').on(t.storeId)],
+)
 
 /** Each Generate: what it removed and made, so it can be undone, and its Draft ready summary. */
 export const autoScheduleRuns = sqliteTable(
@@ -243,7 +367,7 @@ export const followUps = sqliteTable('follow_ups', {
   audience: text('audience', { enum: ['manager', 'regional'] }).notNull().default('manager'),
   // Raise checks: how it was closed. wait = look again later (a new raise check is created); recommended = a raise
   // request was sent; raised = a regional or admin changed the wage or role directly.
-  decision: text('decision', { enum: ['wait', 'recommended', 'raised'] }),
+  decision: text('decision', { enum: ['wait', 'recommended', 'raised', 'ready'] }),
   raiseRequestId: integer('raise_request_id').references(() => raiseRequests.id),
   note: text('note').notNull(),
   dueDate: text('due_date').notNull(),
@@ -890,3 +1014,37 @@ export const touchpointFeedState = sqliteTable('touchpoint_feed_state', {
   sourceSyncedAt: integer('source_synced_at'), // insights' sync_state.last_synced_ts, ms
   sourceFullDay: text('source_full_day'),
 })
+
+/** Verse of the day chosen by an admin (shared/verses.ts). Same for every shop; days without one use the starter list. */
+export const dailyVerses = sqliteTable('daily_verses', {
+  date: text('date').primaryKey(),
+  reference: text('reference').notNull(),
+  text: text('text').notNull(),
+  updatedBy: integer('updated_by')
+    .notNull()
+    .references(() => users.id),
+  updatedAt: integer('updated_at').notNull(),
+})
+
+/** Training tracker (docs/training.md, shared/training.ts): a Trainee's logged training shifts, test results and phase decisions. Never the content. */
+export const trainingEntries = sqliteTable(
+  'training_entries',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id),
+    storeId: integer('store_id').references(() => stores.id),
+    kind: text('kind', { enum: ['shift', 'test', 'phase1', 'phase2'] }).notNull(),
+    item: text('item').notNull(),
+    result: text('result', { enum: ['done', 'passed', 'retake', 'not_yet', 'ready', 'not_fit'] }).notNull(),
+    date: text('date').notNull(),
+    trainerId: integer('trainer_id').references(() => users.id),
+    note: text('note'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('training_entries_user').on(t.userId, t.date)],
+)

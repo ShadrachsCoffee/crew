@@ -40,6 +40,8 @@ export function Logo({ className = 'h-8 w-8' }: { className?: string }) {
 
 const ICONS: Record<string, string> = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+  book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21a2 2 0 0 1 2-2h13v2H6M9 7h6',
+  cake: 'M4 21h16M5 21v-6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6M5 17c1.4 1 2.8 1 4.2 0s2.8-1 4.2 0 2.8 1 4.2 0M12 13V9M12 6.5c.9-.9.9-1.9 0-3-.9 1.1-.9 2.1 0 3z',
   calendar: 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M8 2v4M16 2v4',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   plane: 'M3 13h7l3 8h2l-1-8h5a2 2 0 0 0 0-4h-5l1-8h-2l-3 8H3z',
@@ -57,6 +59,7 @@ const ICONS: Record<string, string> = {
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
   sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42',
   moon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
   copy: 'M20 9h-9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   trash: 'M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6',
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
@@ -159,13 +162,13 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
 /** Segmented control for small option sets (tabs, filters). */
 export function Segmented<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[] }) {
   return (
-    <div className="inline-flex rounded-[10px] border border-line bg-sunken p-0.5">
+    <div className="inline-flex max-w-full overflow-x-auto [scrollbar-width:none] rounded-[10px] border border-line bg-sunken p-0.5">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           onClick={() => onChange(o.value)}
-          className={cx('h-8 cursor-pointer rounded-lg px-3 text-[13px] font-medium transition-[background-color,color] duration-150', value === o.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
+          className={cx('h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-lg px-3 text-[13px] font-medium transition-[background-color,color] duration-150', value === o.value ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
         >
           {o.label}
         </button>
@@ -297,18 +300,19 @@ export function Stat({ label, value, sub, onClick, attention }: { label: string;
 export function Row({ stripe, title, meta, children, actions, attention, onClick }: { stripe?: string; title: ReactNode; meta?: ReactNode; children?: ReactNode; actions?: ReactNode; attention?: boolean; onClick?: () => void }) {
   return (
     <div
-      className="group relative flex items-stretch overflow-hidden rounded-xl border bg-surface transition-colors"
+      className="group relative flex flex-wrap items-stretch overflow-hidden rounded-xl border bg-surface transition-colors"
       style={attention ? { background: 'var(--accent-wash)', borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' } : undefined}
     >
-      {stripe && <span className="w-[3px] shrink-0" style={{ background: stripe }} />}
-      <div className={cx('flex min-w-0 flex-1 flex-col gap-0.5 px-3.5 py-3', onClick && 'cursor-pointer')} onClick={onClick}>
+      {stripe && <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: stripe }} />}
+      {/* On a phone, buttons that don't fit beside the text drop below it instead of squeezing it. */}
+      <div className={cx('flex min-w-[11rem] flex-1 basis-0 flex-col gap-0.5 px-3.5 py-3', stripe && 'pl-[17px]', onClick && 'cursor-pointer')} onClick={onClick}>
         <div className="flex min-w-0 items-center gap-2">
           <div className="truncate text-[14.5px] font-medium tracking-[-0.01em]">{title}</div>
         </div>
-        {meta && <div className="truncate text-[12.5px] text-muted">{meta}</div>}
+        {meta && <div className="line-clamp-2 text-[12.5px] text-muted sm:line-clamp-none sm:truncate">{meta}</div>}
         {children}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-1.5 pr-3">{actions}</div>}
+      {actions && <div className="ml-auto flex shrink-0 items-center gap-1.5 py-2 pl-3.5 pr-3 sm:py-0 sm:pl-0">{actions}</div>}
     </div>
   )
 }

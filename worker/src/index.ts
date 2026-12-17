@@ -20,6 +20,12 @@ import { workloadRoutes } from './routes/workload'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
 import { orderDeliveredJob, orderRoutes } from './routes/orders'
+import { autoDraftJob } from './routes/autoSchedule'
+import { swapRoutes } from './routes/swaps'
+import { peopleRoutes } from './routes/people'
+import { coverRoutes } from './routes/covers'
+import { verseRoutes } from './routes/verses'
+import { trainingRoutes } from './routes/training'
 import { touchpointFeedJob } from './lib/touchpointFeed'
 import { transferRoutes } from './routes/transfers'
 import { adminTimeRoutes } from './routes/adminTime'
@@ -76,6 +82,11 @@ app.route('/admin-time', adminTimeRoutes)
 app.route('/auto-schedule', autoScheduleRoutes)
 app.route('/orders', orderRoutes)
 app.route('/transfers', transferRoutes)
+app.route('/swaps', swapRoutes)
+app.route('/people', peopleRoutes)
+app.route('/covers', coverRoutes)
+app.route('/verses', verseRoutes)
+app.route('/training', trainingRoutes)
 app.route('/workload', workloadRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
@@ -89,6 +100,6 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = makeDb(env)
-    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db), orderDeliveredJob(db), touchpointFeedJob(env, db)]))
+    ctx.waitUntil(Promise.all([missedPunchJob(env, db), payPeriodJob(env, db), followUpJob(db), scheduleDeadlineJob(env, db), orderDeliveredJob(db), autoDraftJob(db), touchpointFeedJob(env, db)]))
   },
 } satisfies ExportedHandler<Env>

@@ -13,8 +13,12 @@ import { Link } from 'wouter'
 import type { DayHours } from '../../../shared/calendar'
 import { promosOn, type Promo } from '../../../shared/promos'
 import { PromoNote } from './Promos'
+import { BirthdayNote } from './Birthdays'
+import { VerseCard } from './Verses'
+import type { Birthday } from '../lib/api'
+import { MySwapPanels, ShiftSwapControls, type MySwaps } from './Swaps'
 
-type MyShift = Shift & { storeName: string; with: string[] }
+type MyShift = Shift & { storeName: string; with: string[]; trainer?: string | null }
 
 interface MySchedule {
   week: string
@@ -25,6 +29,7 @@ interface MySchedule {
   timeOff: TimeOffRequest[]
   dayHours: Record<string, DayHours>
   promos: Promo[]
+  birthdays: Birthday[]
 }
 
 function segmentText(s: Shift) {
@@ -37,6 +42,7 @@ export function MySchedulePage() {
   const [week, setWeek] = useWeekParam()
   const q = useApi<MySchedule>(`/me/schedule?week=${week}`)
   const avail = useApi<{ availability: unknown }>('/availability/me')
+  const swaps = useApi<MySwaps>(`/swaps/mine?week=${week}`)
   const d = q.data
   const total = d?.shifts.reduce((a, s) => a + s.segments.reduce((b, x) => b + x.minutes, 0), 0) ?? 0
   const today = localToday()
@@ -63,6 +69,7 @@ export function MySchedulePage() {
           </div>
         }
       />
+      <VerseCard week={week} />
       {avail.data && !avail.data.availability && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border border-line bg-surface p-3 text-[13px]" style={{ borderLeft: '3px solid var(--status-warning)' }}>
           <div>
@@ -74,6 +81,7 @@ export function MySchedulePage() {
           </Link>
         </div>
       )}
+      {swaps.data && <MySwapPanels data={swaps.data} />}
       {q.isLoading || !d ? (
         <Loading />
       ) : view === 'everyone' ? (
@@ -107,6 +115,7 @@ export function MySchedulePage() {
                       </div>
                     ) : null}
                   {!d.dayHours[day]?.closed && promosOn(day, d.promos).map((p) => <PromoNote key={p.id} p={p} />)}
+                  {d.birthdays.filter((b) => b.date === day).map((b) => <BirthdayNote key={b.userId} b={b} />)}
                   {shifts.length > 0 && (
                     <div className="mt-2 flex flex-col">
                       {shifts.map((s) => (
@@ -122,6 +131,11 @@ export function MySchedulePage() {
                             <SegmentBar segments={s.segments} className="h-1.5" />
                             <span className="text-[12px] text-muted">{segmentText(s)}</span>
                           </div>
+                          {s.mine && (
+                            <div className="col-span-2 sm:col-span-3">
+                              <ShiftSwapControls shift={s} requests={swaps.data?.requests ?? []} published={d.published} />
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -136,6 +150,17 @@ export function MySchedulePage() {
           <Empty title="Your schedule for this week isn't posted yet." icon="calendar">
             You'll get a text when your manager publishes it.
           </Empty>
+          {d.birthdays.length > 0 && (
+            <div className="mt-3 flex flex-col gap-1 rounded-xl border bg-surface p-3.5">
+              <div className="text-[12px] font-medium uppercase tracking-wide text-faint">Birthdays this week</div>
+              {d.birthdays.map((b) => (
+                <div key={`${b.userId}-${b.date}`}>
+                  <div className="mt-1 text-[12px] text-muted">{fmtDate(b.date, true)}</div>
+                  <BirthdayNote b={b} />
+                </div>
+              ))}
+            </div>
+          )}
           {d.promos.length > 0 && (
             <div className="mt-3 flex flex-col gap-1 rounded-xl border bg-surface p-3.5">
               <div className="text-[12px] font-medium uppercase tracking-wide text-faint">Promos this week</div>
@@ -178,6 +203,7 @@ export function MySchedulePage() {
                   </div>
                 ) : null}
                 {!d.dayHours[day]?.closed && promosOn(day, d.promos).map((p) => <PromoNote key={p.id} p={p} />)}
+                  {d.birthdays.filter((b) => b.date === day).map((b) => <BirthdayNote key={b.userId} b={b} />)}
                 {shifts.map((s) => (
                   <div key={s.id} className="mt-2.5 flex flex-col gap-1.5">
                     <div className="flex items-baseline justify-between gap-2">
@@ -189,8 +215,10 @@ export function MySchedulePage() {
                     <SegmentBar segments={s.segments} className="h-2" />
                     <div className="text-[13px] text-muted">{segmentText(s)}</div>
                     {s.storeId !== me.user.storeId && <div className="text-[12.5px] text-muted">At {s.storeName}</div>}
+                    {s.trainer && <div className="text-[12.5px] font-medium text-accent">Training with {s.trainer}</div>}
                     {s.with.length > 0 && <div className="text-[12.5px] text-muted">Working with: {s.with.join(', ')}</div>}
                     {s.note && <div className="text-[12.5px] text-muted">Note: {s.note}</div>}
+                    {s.storeId === me.user.storeId && <ShiftSwapControls shift={s} requests={swaps.data?.requests ?? []} published={d.published} />}
                   </div>
                 ))}
                 {wx && <WeatherLine day={wx} className="mt-2.5" />}

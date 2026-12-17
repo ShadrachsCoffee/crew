@@ -33,6 +33,36 @@ export interface ManagerStint {
 }
 
 export const EARLY_LEAVER_DAYS = 90
+/** Still in the role past this many days counts as stalled (requested by Dustin, Dec 16, 2026). */
+export const STALLED_DAYS: Record<string, number> = { trainee: 90, barista: 180 }
+const LEADER_ROLES = ['shift_leader', 'assistant_manager', 'manager']
+
+/** Training tracker entries (shared/training.ts), for training-phase times and retakes. */
+export interface StatTraining {
+  userId: number
+  kind: string
+  item: string
+  result: string
+  date: string
+}
+
+/** Days spent in `from` before moving to `to`: from the change into `from` (or the hire date), to the change out. */
+export function stepDays(people: StatPerson[], changes: StatRoleChange[], from: string, to: string): { personId: number; date: string; days: number }[] {
+  const hire = new Map(people.map((p) => [p.id, p.hireDate]))
+  const sorted = [...changes].sort((a, b) => a.date.localeCompare(b.date))
+  const out: { personId: number; date: string; days: number }[] = []
+  for (const c of sorted) {
+    if (c.fromRole !== from || c.toRole !== to || !hire.has(c.userId)) continue
+    const into = sorted.filter((x) => x.userId === c.userId && x.toRole === from && x.date <= c.date).pop()?.date ?? hire.get(c.userId)
+    if (into) out.push({ personId: c.userId, date: c.date, days: Math.max(0, daysBetween(into, c.date)) })
+  }
+  return out
+}
+
+/** When each person last moved into their current role (or their hire date). */
+function inRoleSince(p: StatPerson, changes: StatRoleChange[]): string | null {
+  return changes.filter((c) => c.userId === p.id && c.toRole === p.role).map((c) => c.date).sort().pop() ?? p.hireDate
+}
 
 export interface TraineeOutcome {
   personId: number
@@ -112,6 +142,23 @@ export interface ManagerRow {
     annualRate: number | null // the same, scaled to a year
     leavers: Leaver[]
   }
+  /** Growing people (Dec 16, 2026): Barista → Animal, leaders, early leavers among new hires, training, who's stalled. */
+  growth: {
+    toAnimal: number
+    toAnimalMedianDays: number | null
+    toAnimalDays: number[]
+    leaders: number // promotions to Shift Leader or above
+    hires: number
+    hiresCounted: number // hires at least 90 days ago (or already gone)
+    hiresLeftEarly: number // of those, left within 90 days
+    phase1MedianDays: number | null // first training shift → Phase I passed
+    phase2MedianDays: number | null // Phase I → Ready for Barista
+    testsTaken: number
+    retakes: number
+    notFit: number
+    stalledTrainees: number // current manager only: Trainees past 90 days
+    stalledBaristas: number // Baristas past 180 days
+  }
 }
 
 const median = (xs: number[]) => {
@@ -123,8 +170,9 @@ const median = (xs: number[]) => {
 const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null)
 
 /** One row per manager stint that overlaps [from, to]. */
-export function managerRows(stints: ManagerStint[], people: StatPerson[], changes: StatRoleChange[], from: string, to: string, today: string): ManagerRow[] {
+export function managerRows(stints: ManagerStint[], people: StatPerson[], changes: StatRoleChange[], from: string, to: string, today: string, training: StatTraining[] = []): ManagerRow[] {
   const trainees = traineeOutcomes(people, changes, today)
+  const toAnimal = stepDays(people, changes, 'barista', 'animal')
   const rows: ManagerRow[] = []
   for (const s of stints) {
     const a = s.startDate > from ? s.startDate : from
@@ -152,6 +200,15 @@ export function managerRows(stints: ManagerStint[], people: StatPerson[], change
     const days = daysBetween(a, b) + 1
     const rate = avgTeam > 0 ? leavers.length / avgTeam : null
 
+    const animals = toAnimal.filter((x) => atStore.has(x.personId) && inRange(x.date))
+    const hires = people.filter((p) => p.storeId === s.storeId && p.access !== 'manager' && inRange(p.hireDate))
+    const counted = hires.filter((p) => p.leftDate != null || daysBetween(p.hireDate!, today) >= EARLY_LEAVER_DAYS)
+    const tr = training.filter((x) => atStore.has(x.userId))
+    const firstShift = (id: number) => tr.filter((x) => x.userId === id && x.kind === 'shift').map((x) => x.date).sort()[0]
+    const phase1 = tr.filter((x) => x.kind === 'phase1' && x.result === 'passed' && inRange(x.date))
+    const ready = tr.filter((x) => x.kind === 'phase2' && x.result === 'ready' && inRange(x.date))
+    const tests = tr.filter((x) => x.kind === 'test' && inRange(x.date))
+    const stillIn = (role: string) => (current ? people.filter((p) => p.storeId === s.storeId && p.role === role && !p.leftDate && (() => { const since = inRoleSince(p, changes); return since != null && daysBetween(since, today) > STALLED_DAYS[role] })()).length : 0)
     rows.push({
       managerId: s.userId,
       manager: s.name,
@@ -178,6 +235,22 @@ export function managerRows(stints: ManagerStint[], people: StatPerson[], change
         annualRate: rate == null ? null : (rate * 365) / days,
         leavers,
       },
+      growth: {
+        toAnimal: animals.length,
+        toAnimalMedianDays: median(animals.map((x) => x.days)),
+        toAnimalDays: animals.map((x) => x.days),
+        leaders: changes.filter((c) => atStore.has(c.userId) && inRange(c.date) && c.toRole != null && LEADER_ROLES.includes(c.toRole) && !LEADER_ROLES.includes(c.fromRole ?? '')).length,
+        hires: hires.length,
+        hiresCounted: counted.length,
+        hiresLeftEarly: counted.filter((p) => p.leftDate && daysBetween(p.hireDate!, p.leftDate) <= EARLY_LEAVER_DAYS).length,
+        phase1MedianDays: median(phase1.map((x) => firstShift(x.userId)).flatMap((f, i) => (f ? [daysBetween(f, phase1[i].date)] : []))),
+        phase2MedianDays: median(ready.flatMap((x) => { const p1 = tr.find((y) => y.userId === x.userId && y.kind === 'phase1' && y.result === 'passed'); return p1 ? [daysBetween(p1.date, x.date)] : [] })),
+        testsTaken: tests.length,
+        retakes: tests.filter((x) => x.result === 'retake').length,
+        notFit: tr.filter((x) => x.kind === 'phase2' && x.result === 'not_fit' && inRange(x.date)).length,
+        stalledTrainees: stillIn('trainee'),
+        stalledBaristas: stillIn('barista'),
+      },
     })
   }
   return rows
@@ -197,5 +270,12 @@ export function averages(rows: ManagerRow[]) {
     early: rows.reduce((n, r) => n + r.turnover.early, 0),
     annualRate: weightedDays > 0 ? (left * 365) / weightedDays : null,
     avgTeam: team,
+    toAnimalMedianDays: median(rows.flatMap((r) => r.growth.toAnimalDays)),
+    toAnimal: rows.reduce((n, r) => n + r.growth.toAnimal, 0),
+    leaders: rows.reduce((n, r) => n + r.growth.leaders, 0),
+    hiresCounted: rows.reduce((n, r) => n + r.growth.hiresCounted, 0),
+    hiresLeftEarly: rows.reduce((n, r) => n + r.growth.hiresLeftEarly, 0),
+    testsTaken: rows.reduce((n, r) => n + r.growth.testsTaken, 0),
+    retakes: rows.reduce((n, r) => n + r.growth.retakes, 0),
   }
 }

@@ -4,7 +4,7 @@ import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import * as schema from '../db/schema'
 import { DEFAULT_SETTINGS, type Settings } from '../../../shared/constants'
-import { canManageStore, managedStoreIds, type Actor } from '../../../shared/rules'
+import { canManageStore, canWorkStore, managedStoreIds, type Actor } from '../../../shared/rules'
 
 export interface Env {
   DB: D1Database
@@ -124,6 +124,24 @@ export async function myManagedStoreIds(db: DB, user: CurrentUser): Promise<numb
 
 export function requireManager(user: CurrentUser, storeId: number) {
   if (!canManageStore(user, storeId)) fail(403, "You don't have access to that store.")
+}
+
+/** The store manager's day-to-day work, which a covering Assistant Manager may also do (docs/covering.md). */
+export function requireStoreWork(user: CurrentUser, storeId: number) {
+  if (!canWorkStore(user, storeId)) fail(403, "You don't have access to that store.")
+}
+
+/** People a covering Assistant Manager doesn't act on: themselves and the store's managers. Empty for managers and above. */
+export async function coveringOff(db: DB, user: CurrentUser, storeId: number): Promise<Set<number>> {
+  if (canManageStore(user, storeId) || user.coverStoreId !== storeId) return new Set()
+  const managers = await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.storeId, storeId), eq(schema.users.access, 'manager')))
+  return new Set([user.id, ...managers.map((m) => m.id)])
+}
+
+/** A covering Assistant Manager can't decide things about themselves or the store manager (docs/covering.md §4). */
+export async function requireNotCoveringFor(db: DB, user: CurrentUser, storeId: number, personIds: (number | null | undefined)[]) {
+  const off = await coveringOff(db, user, storeId)
+  if (personIds.some((id) => id != null && off.has(id))) fail(403, 'Your store manager or regional manager handles this one.')
 }
 
 export function requireAccess(user: CurrentUser, ...levels: CurrentUser['access'][]) {

@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { useRoleWages, wageForRole } from './Promote'
+import { PromoteNow } from './Promote'
+import { BirthdayField } from './Birthdays'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'wouter'
 import { ACCESS, ACCESS_LABEL, LEFT_REASON_LABEL, LEFT_REASONS, ROLE_LABEL, ROLES, type Access, type LeftReason, type Role } from '../../../shared/constants'
 import { fmtDate, fmtMoney, fmtPhone } from '../../../shared/dates'
 import { canRecommendRaise, percentChange } from '../../../shared/rules'
@@ -13,7 +17,7 @@ import { preferenceSummary, type Availability, type Preferences } from '../../..
 const dollarsToCents = (s: string) => (s.trim() === '' ? null : Math.round(Number(s) * 100))
 const centsToDollars = (c: number | null | undefined) => (c == null ? '' : (c / 100).toFixed(2))
 
-function DuePill({ label, state, date }: { label: string; state?: 'overdue' | 'due' | null; date?: string | null }) {
+export function DuePill({ label, state, date }: { label: string; state?: 'overdue' | 'due' | null; date?: string | null }) {
   if (!state || !date) return null
   return <Pill status={state === 'overdue' ? 'warning' : 'pending'}>{`${label} ${state === 'overdue' ? 'overdue' : 'due'} ${fmtDate(date)}`}</Pill>
 }
@@ -27,6 +31,7 @@ const RAISE_STATUS: Record<RaiseRequest['status'], [Status, string]> = {
 
 export function TeamPage() {
   const { store, me } = useApp()
+  const [, navigate] = useLocation()
   const isAdmin = me.user.access === 'admin'
   const openFollowUp = Number(new URLSearchParams(window.location.search).get('followup')) || null
   const [tab, setTab] = useState<'team' | 'follow' | 'raises'>(openFollowUp ? 'follow' : 'team')
@@ -90,7 +95,7 @@ export function TeamPage() {
             {people.map((p) => (
               <Row
                 key={p.id}
-                onClick={() => setSelected(p)}
+                onClick={() => (p.storeId != null && p.id !== me.user.id ? navigate(`/team/${p.id}`) : setSelected(p))}
                 actions={
                   scope === 'store' && p.active ? (
                     <Button size="sm" variant="ghost" onClick={() => setPrefsFor(p)}>
@@ -172,7 +177,7 @@ export function changeSummary(r: Pick<RaiseRequest, 'fromRole' | 'toRole' | 'fro
 
 // ---------------------------------------------------------------------------
 
-function PersonModal({ person: p, onClose }: { person: Person; onClose: () => void }) {
+export function PersonModal({ person: p, onClose }: { person: Person; onClose: () => void }) {
   const { me } = useApp()
   const canEditPay = me.user.access === 'admin' || me.user.access === 'regional'
   const isAdmin = me.user.access === 'admin'
@@ -181,6 +186,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const [lastName, setLast] = useState(p.lastName)
   const [phone, setPhone] = useState(fmtPhone(p.phone))
   const [hireDate, setHire] = useState(p.hireDate ?? '')
+  const [birthday, setBirthday] = useState(p.birthday ?? '')
   const [role, setRole] = useState<Role | ''>(p.role ?? '')
   const [wage, setWage] = useState(centsToDollars(p.wageCents))
   const [reason, setReason] = useState('')
@@ -193,6 +199,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const save = useAction(() => {
     const b: Record<string, unknown> = { firstName, lastName, phone }
     if (hireDate) b.hireDate = hireDate
+    if (birthday !== (p.birthday ?? '')) b.birthday = birthday || null
     if (canEditPay) {
       const newRole = role || null
       const newWage = dollarsToCents(wage)
@@ -205,7 +212,6 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
     if (isAdmin && access === 'regional') b.regionalStoreIds = regional
     return api<{ awaitingAdmin?: boolean }>(`/team/${p.id}`, { method: 'PATCH', body: b })
   })
-  const review = useAction(() => api(`/team/${p.id}/review`, { body: {} }))
   const pin = useAction(() => api<{ pin: string }>(`/team/${p.id}/pin`, { body: pinInput ? { pin: pinInput } : {} }))
   const setActive = useAction((active: boolean) => api(`/team/${p.id}`, { method: 'PATCH', body: { active } }))
   const [leaving, setLeaving] = useState(false)
@@ -215,6 +221,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
   const [recRole, setRecRole] = useState<Role | ''>(p.role ?? '')
   const [recWage, setRecWage] = useState(centsToDollars(p.wageCents))
   const [recNote, setRecNote] = useState('')
+  const roleWagesRec = useRoleWages()
   const recommend = useAction(() => api('/raises', { body: { userId: p.id, toRole: recRole || null, toWageCents: dollarsToCents(recWage), note: recNote } }))
   const recPct = percentChange(p.wageCents, dollarsToCents(recWage))
   const editPct = percentChange(p.wageCents, dollarsToCents(wage))
@@ -272,6 +279,9 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
           </Field>
           <Field label="Hire date">
             <Input type="date" value={hireDate} onChange={(e) => setHire(e.target.value)} />
+          </Field>
+          <Field label="Birthday" hint="Month and day only. The shop sees it on the schedule that day.">
+            <BirthdayField value={birthday} onChange={setBirthday} />
           </Field>
         </section>
 
@@ -336,10 +346,11 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
               <p className="text-[13px] text-muted">{recommendBlock}</p>
             ) : (
               <>
+                <PromoteNow personId={p.id} firstName={p.firstName} onDone={onClose} />
                 <p className="text-[12.5px] text-muted">Your regional manager reviews this with the employee’s report card before anything changes.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="New role">
-                    <Select value={recRole} onChange={(e) => setRecRole(e.target.value as Role | '')}>
+                    <Select value={recRole} onChange={(e) => (setRecRole(e.target.value as Role | ''), setRecWage(centsToDollars(wageForRole(e.target.value as Role | '', p.wageCents, roleWagesRec))))}>
                       {managerRoles.map((r) => (
                         <option key={r} value={r}>
                           {ROLE_LABEL[r]}
@@ -373,11 +384,8 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
         )}
 
         <section className="flex flex-col gap-3 border-t border-line pt-4">
-          <Eyebrow>Review & clock-in PIN</Eyebrow>
+          <Eyebrow>Clock-in PIN</Eyebrow>
           <div className="flex flex-wrap items-end gap-2">
-            <Button icon="check" loading={review.isPending} onClick={() => review.mutate(undefined, { onSuccess: () => toast('Review marked done today.') })}>
-              Mark review done
-            </Button>
             {p.storeId != null && (
               <>
                 <Input className="w-32" inputMode="numeric" placeholder="New PIN (optional)" value={pinInput} onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))} />
@@ -393,7 +401,7 @@ function PersonModal({ person: p, onClose }: { person: Person; onClose: () => vo
               <div className="text-[12px] text-muted">It won’t be shown again.</div>
             </div>
           )}
-          <ErrorNote error={pin.error ?? review.error} />
+          <ErrorNote error={pin.error} />
         </section>
 
         <ErrorNote error={save.error ?? setActive.error} />
@@ -415,6 +423,12 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
   const [access, setAccess] = useState<Access>('crew')
   const [storeId, setStoreId] = useState<number>(store?.id ?? me.managedStores[0]?.id)
   const [wage, setWage] = useState('')
+  const [wageTyped, setWageTyped] = useState(false)
+  const roleWages = useRoleWages()
+  // New hires start at the role's wage (Settings → Rules) until the manager types their own.
+  useEffect(() => {
+    if (!wageTyped) setWage(centsToDollars(roleWages[role] ?? null))
+  }, [role, roleWages[role], wageTyped])
   const [hireDate, setHire] = useState(localToday())
   const noStore = access === 'admin' || access === 'regional'
   const add = useAction(() =>
@@ -499,7 +513,7 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
               </Field>
             )}
             <Field label="Starting wage ($/hr)">
-              <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => setWage(e.target.value)} />
+              <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => (setWage(e.target.value), setWageTyped(true))} />
             </Field>
           </>
         )}

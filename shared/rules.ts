@@ -1,5 +1,6 @@
 // Pure business rules shared by the API (enforcement) and the UI (previews). Tested in test/.
 import type { DayHours } from './calendar'
+import { timingFor } from './followups'
 import { POSITION_LABEL, SHIFT_POSITIONS, type ShiftPosition, type Access, type PunchType, type Role, type Settings } from './constants'
 import { addDays, daysBetween, isSunday, isValidDate, mondayOf } from './dates'
 
@@ -12,6 +13,7 @@ export interface Actor {
   access: Access
   storeId: number | null // home store (managers, crew)
   regionalStoreIds: number[]
+  coverStoreId?: number | null // an Assistant Manager covering for the store manager today (docs/covering.md)
 }
 
 /** Stores this person oversees (manager-level or higher). */
@@ -33,6 +35,14 @@ export function canManageStore(actor: Actor, storeId: number): boolean {
   if (actor.access === 'regional') return actor.regionalStoreIds.includes(storeId)
   if (actor.access === 'manager') return actor.storeId === storeId
   return false
+}
+
+/**
+ * The store manager's day-to-day work (docs/covering.md §2): approvals, schedule, attendance, timesheets. Managers and
+ * above, plus an Assistant Manager covering that store today. Everything else needs canManageStore.
+ */
+export function canWorkStore(actor: Actor, storeId: number): boolean {
+  return canManageStore(actor, storeId) || (actor.coverStoreId != null && actor.coverStoreId === storeId)
 }
 
 /** Wages: store managers (their store), regionals (their stores), admins. */
@@ -113,6 +123,29 @@ export interface TimeOffRange {
 /** Last day that may be scheduled: the Saturday of week N (current week = week 1). */
 export function lastSchedulableDate(today: string, weeksAhead: number): string {
   return addDays(mondayOf(today), weeksAhead * 7 - 2)
+}
+
+/**
+ * No shift under 3 hours, and nobody works more than 8 hours in a day (decided by Dustin, Dec 16, 2026). Two shifts in
+ * one day are fine within the 8 hours. Auto-schedule never breaks these; for hand-built shifts they're warnings the
+ * manager can schedule past.
+ */
+export const MIN_SHIFT_MINUTES = 3 * 60
+export const DAY_MAX_MINUTES = 8 * 60
+
+/** Warnings (not errors) for a hand-built shift: under 3 hours, or the person's day going over 8 hours. */
+export function shiftLengthWarnings(firstName: string, shift: { startMin: number; endMin: number }, otherShiftsThatDay: { startMin: number; endMin: number }[]): string[] {
+  const len = shift.endMin - shift.startMin
+  if (!(len > 0)) return []
+  const out: string[] = []
+  if (len < MIN_SHIFT_MINUTES) out.push(`This shift is under ${MIN_SHIFT_MINUTES / 60} hours.`)
+  const day = otherShiftsThatDay.reduce((a, s) => a + s.endMin - s.startMin, 0) + len
+  if (day > DAY_MAX_MINUTES) {
+    const h = Math.floor(day / 60)
+    const m = day % 60
+    out.push(`${firstName} would work ${h}${m ? `h ${m}m` : ' hours'} that day, over ${DAY_MAX_MINUTES / 60}.`)
+  }
+  return out
 }
 
 export function validateShift(args: {
@@ -366,7 +399,9 @@ export function growthSchedule(p: GrowthDates, settings: Settings, today: string
   // counted from when they started at their current role and wage.
   const raiseBase = [p.gradeSince, p.lastRaiseDate, p.hireDate].filter((d): d is string => !!d).sort().pop() ?? null
   const nextReview = reviewBase ? addDays(reviewBase, trainee ? r.traineeReviewDays : r.reviewDays) : null
-  const nextRaise = raiseBase ? addDays(raiseBase, trainee ? r.traineeRaiseDays : r.raiseDays) : null
+  // The open raise check's date replaces this where there is one (it knows about Waits and later checks).
+  const t = timingFor(settings.followUps, p.role)
+  const nextRaise = raiseBase && t ? addDays(raiseBase, t.raiseDays) : null
   return {
     nextReview,
     nextRaise,

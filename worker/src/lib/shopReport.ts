@@ -7,7 +7,7 @@ import { buildSessions, growthSchedule, shiftMinutes, weeklyMinutes } from '../.
 import { outsideAvailability, type Availability } from '../../../shared/availability'
 import { dayHours, defaultRegular, outsideStoreHours, type RegularDay, type StoreException } from '../../../shared/calendar'
 import { deadlineStatus, publishDeadline, publishedOnTime } from '../../../shared/deadlines'
-import { gradeSinceOf, waitStreak } from '../../../shared/followups'
+import { gradeSinceOf, timingFor, waitStreak } from '../../../shared/followups'
 import { avg, storeChecks, type StoreFacts, type WeekRow } from '../../../shared/shopReport'
 import { POSITION_BASE } from '../../../shared/constants'
 import { layoutPositions, shopLayout } from '../../../shared/shopLayout'
@@ -89,7 +89,9 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
     // Raise checks for the store manager (their own goes to the regional and isn't counted here).
     const myChecks = raiseChecks.filter((f) => f.storeId === store.id && f.audience === 'manager')
     const raiseChecksOverdue = myChecks.filter((f) => f.doneAt == null && f.dueDate < today).length
+    // Only for Trainees and Baristas: most people stay at Animal, and that's normal (Dec 16, 2026).
     const repeatedWaits = staff.filter((p) => {
+      if (!timingFor(settings.followUps, p.role)?.flagWaits) return false
       const since = gradeSinceOf([p.gradeSince, p.hireDate, p.lastRaiseDate])
       return waitStreak(myChecks.filter((f) => f.userId === p.id), since ? zonedToUtc(since, 0, store.timezone) : 0) >= t.raiseWaitsInARow
     }).length
