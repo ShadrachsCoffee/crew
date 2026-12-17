@@ -2,8 +2,10 @@
 
 Shadrach's Coffee's internal app for scheduling, the time clock, time off, and team growth. See `CLAUDE.md` for the product spec.
 
-**Live (demo data):** https://crew.robby-184.workers.dev
-**Store tablet:** https://crew.robby-184.workers.dev/kiosk
+**Live (demo data):** https://crew.shadrachscoffee.com
+**Store tablet:** https://crew.shadrachscoffee.com/kiosk
+
+The old address, https://crew.robby-184.workers.dev, still works.
 
 ## What's built
 
