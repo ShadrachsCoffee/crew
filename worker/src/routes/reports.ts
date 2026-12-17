@@ -144,6 +144,17 @@ reportRoutes.get('/owner', async (c) => {
   })
 })
 
+/** Printing a report tab (Shops, Managers, Payroll, Orders) is audit-logged, like the other printouts. */
+reportRoutes.post('/printed', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
+  const b = (await c.req.json().catch(() => ({}))) as { report?: string }
+  const report = ['shops', 'managers', 'payroll', 'orders'].includes(b.report ?? '') ? b.report! : 'unknown'
+  await audit(db, user, { action: 'print', entity: 'report', after: { report } })
+  return c.json({ ok: true })
+})
+
 /** Printing or downloading an owner report is audit-logged with the shops it covered. */
 reportRoutes.post('/owner/printed', async (c) => {
   const db = c.get('db')

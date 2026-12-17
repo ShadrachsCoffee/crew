@@ -3,7 +3,10 @@
 // overseers here. Corey (the HQ accountant) keeps his own Payroll report link.
 import { Link, Redirect } from 'wouter'
 import { useApp } from '../App'
-import { CountBadge, cx } from '../ui/kit'
+import { Button, CountBadge, cx } from '../ui/kit'
+import { api } from '../lib/api'
+import { fmtDateLong } from '../../../shared/dates'
+import { localToday } from '../lib/util'
 import { ManagerReportPage } from './ManagerReport'
 import { OrderReportPage } from './Orders'
 import { OwnerReportPage } from './OwnerReport'
@@ -47,10 +50,38 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
   const tab = REPORT_TABS.find((t) => t.key === params.tab)
   if (!tab) return <Redirect to="/reports/shops" replace />
   const Page = tab.page
+  // The Owner report has its own printable page; every other tab prints the page as it is on screen.
+  const printable = tab.key !== 'owner'
+  const print = () => {
+    api('/reports/printed', { method: 'POST', body: { report: tab.key } }).catch(() => undefined)
+    window.print()
+  }
   return (
-    <>
-      <TabLinks label="Reports" current={`/reports/${tab.key}`} tabs={REPORT_TABS.map((t) => ({ href: `/reports/${t.key}`, label: t.label, count: t.key === 'orders' ? me.transferIssues : 0 }))} />
+    <div className={printable ? 'print-report' : undefined}>
+      <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
+        <TabLinks label="Reports" current={`/reports/${tab.key}`} tabs={REPORT_TABS.map((t) => ({ href: `/reports/${t.key}`, label: t.label, count: t.key === 'orders' ? me.transferIssues : 0 }))} />
+        {printable && (
+          <Button icon="print" onClick={print}>
+            Print
+          </Button>
+        )}
+      </div>
+      {printable && (
+        <header className="mb-4 hidden items-center gap-3 border-b-2 border-black pb-2 print:flex">
+          <img src="/CircleS-LightMode.svg" alt="" className="h-8 w-8" />
+          <div className="flex-1 text-[13px] font-semibold">Shadrach's Coffee</div>
+          <div className="text-[11px]">{fmtDateLong(localToday())}</div>
+        </header>
+      )}
       <Page />
-    </>
+      {printable && (
+        <footer className="mt-4 hidden justify-between border-t border-neutral-300 pt-2 text-[10px] print:flex">
+          <span>
+            Printed by {me.user.firstName} {me.user.lastName} on {fmtDateLong(localToday())}
+          </span>
+          <span className="font-semibold">Confidential · Shadrach's Coffee</span>
+        </footer>
+      )}
+    </div>
   )
 }

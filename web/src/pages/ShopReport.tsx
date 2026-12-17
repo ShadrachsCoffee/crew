@@ -200,7 +200,7 @@ export function ShopReportPage() {
           )}
         </Panel>
 
-        <Panel title="Summary to paste" actions={<Button size="sm" icon="copy" onClick={copy}>Copy</Button>}>
+        <Panel className="print:hidden" title="Summary to paste" actions={<Button size="sm" icon="copy" onClick={copy}>Copy</Button>}>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-[12.5px] text-muted">{d.summary}</pre>
         </Panel>
 

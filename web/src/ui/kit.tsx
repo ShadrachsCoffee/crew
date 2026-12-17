@@ -90,7 +90,7 @@ export function Icon({ name, className = 'h-4 w-4' }: { name: keyof typeof ICONS
 // ---------------------------------------------------------------------------
 
 type BtnVariant = 'primary' | 'secondary' | 'ghost'
-const BTN_BASE = 'inline-flex shrink-0 items-center justify-center font-semibold transition-[background-color,border-color,color,opacity] duration-150 disabled:pointer-events-none disabled:opacity-45 cursor-pointer'
+const BTN_BASE = 'print:hidden inline-flex shrink-0 items-center justify-center font-semibold transition-[background-color,border-color,color,opacity] duration-150 disabled:pointer-events-none disabled:opacity-45 cursor-pointer'
 const BTN_VARIANT: Record<BtnVariant, string> = {
   primary: 'bg-accent text-accent-fg hover:bg-accent-hover active:bg-accent-active shadow-sm border border-transparent',
   secondary: 'bg-surface text-ink border border-line hover:bg-hover active:bg-active shadow-sm',
@@ -109,7 +109,7 @@ export function Button({ variant = 'secondary', size = 'md', icon, loading, chil
 
 export function IconButton({ icon, label, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { icon: string; label: string }) {
   return (
-    <button type="button" aria-label={label} title={label} {...rest} className={cx('inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition-[background-color,color] duration-150 hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45', className)}>
+    <button type="button" aria-label={label} title={label} {...rest} className={cx('print:hidden inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted transition-[background-color,color] duration-150 hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45', className)}>
       <Icon name={icon} />
     </button>
   )

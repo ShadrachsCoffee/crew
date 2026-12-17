@@ -480,7 +480,7 @@ export function TransferReport({ weeks }: { weeks: number }) {
               </option>
             ))}
           </Select>
-          <a href={`/api/transfers/report.csv?${query}`} className="inline-flex h-9 items-center rounded-[10px] border border-line px-3 text-[13px] font-medium hover:bg-hover">
+          <a href={`/api/transfers/report.csv?${query}`} className="inline-flex h-9 items-center rounded-[10px] print:hidden border border-line px-3 text-[13px] font-medium hover:bg-hover">
             Download CSV
           </a>
         </div>

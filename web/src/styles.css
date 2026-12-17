@@ -223,4 +223,51 @@
   body {
     background: white !important;
   }
+  /* Printouts are always the light theme, even from a dark screen or when the browser skips the print events. */
+  :root,
+  [data-theme='dark'] {
+    --bg: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-sunken: #f1f1f1;
+    --ink: var(--color-black);
+    --ink-muted: #555555;
+    --ink-faint: #808080;
+    --line: rgb(23 23 23 / 0.16);
+    --line-strong: rgb(23 23 23 / 0.28);
+    --hover: transparent;
+    --active: transparent;
+    --accent: var(--color-red);
+    --accent-wash: rgb(178 41 46 / 0.08);
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-lg: none;
+    --status-tint: 0.11;
+    --status-neutral: #8e8e8e;
+    --status-info: #2563eb;
+    --status-warning: #c2410c;
+    --status-pending: #b45309;
+    --status-success: #15803d;
+    --status-success-alt: #047857;
+    --status-inert: #5b6b7c;
+    --pos-window: #b2292e;
+    --pos-hot-bar: #171717;
+    --pos-middle: #787878;
+    --pos-line-buster: #dba2a4;
+    --pos-floater: #b9b9b9;
+    color-scheme: light;
+  }
+  /* Reports print in full (Dec 17, 2026): nothing scrolls sideways, wide tables shrink to the page. */
+  .overflow-x-auto,
+  .overflow-auto {
+    overflow: visible !important;
+  }
+  table {
+    min-width: 0 !important;
+  }
+  .print-report {
+    zoom: 0.82;
+  }
+  .print-report section {
+    break-inside: avoid;
+  }
 }
