@@ -18,6 +18,7 @@ interface Data {
   custom: boolean
   workload: Workload | null
   pace: MeasuredPace | null
+  feedMix: { days: number; from: string; to: string; hourly: boolean } | null
   pulls: { id: number; from: string; to: string; hourFrom: number | null; hourTo: number | null; hotBar: number; middle: number; both: number; total: number }[]
   salesFrom: string | null
   salesTo: string | null
@@ -69,7 +70,11 @@ export function WorkloadPage() {
                 </ul>
                 <p className="mt-3 text-[12.5px] text-muted">
                   Average of {range(d.workload.from, d.workload.to)} Touchpoint sales, turned into drinks at {fmtMoney(d.workload.salesPerDrinkCents)} per drink (from the drink mix over the same dates). Each cell is the minutes of drink work that hour ÷ {d.workload.capacity} minutes per person, rounded up to a whole person: any drink work needs someone there, and anything over one person's hour needs another. Hover a cell (or press and hold on a phone) to see how busy that is. Window isn't counted.
-                  {d.workload.hourWindowPulls > 0 ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.` : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
+                  {d.feedMix?.hourly
+                    ? ' Each hour uses its own drink mix from the Touchpoint feed.'
+                    : d.workload.hourWindowPulls > 0
+                      ? ` ${d.workload.hourWindowPulls} hour-specific All Options pulls use their own mix for the hours they cover.`
+                      : ' Tip: an extra All Options pull for 5–10 AM lets the morning hours use their own mix.'}
                 </p>
               </Panel>
             </>
@@ -156,8 +161,14 @@ export function WorkloadPage() {
           </Panel>
 
           <Panel title="Drink mix on file">
+            {d.feedMix && (
+              <p className="mb-2 text-sm">
+                From the Touchpoint feed: {d.feedMix.days} days, {range(d.feedMix.from, d.feedMix.to)}
+                {d.feedMix.hourly ? ', by hour' : ''}.
+              </p>
+            )}
             {!d.pulls.length ? (
-              <p className="text-sm text-muted">No All Options pulls imported yet.</p>
+              <p className="text-sm text-muted">{d.feedMix ? 'No All Options files uploaded (none needed while the feed runs).' : 'No All Options pulls imported yet.'}</p>
             ) : (
               <ul className="flex flex-col gap-1.5 text-sm">
                 {d.pulls.slice(0, 12).map((m) => (

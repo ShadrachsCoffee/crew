@@ -166,7 +166,7 @@ export interface Workload {
   hours: number[]
   cells: WorkloadCell[]
   busiest: { weekday: number; hour: number; station: 'Hot Bar' | 'Middle'; minutes: number; people: number; busy: number }[]
-  hourWindowPulls: number
+  hourWindowPulls: number // hour-window rows (uploaded pulls and the feed's hourly mix)
 }
 
 /**

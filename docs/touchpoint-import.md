@@ -109,6 +109,7 @@ Touchpoint data now comes in by itself. The shadrachs-insights sync is the **onl
 - **People** match by the remembered Touchpoint employee ID (`users.touchpoint_employee_id`), else by name when exactly one person has it (then remembered). The rest are listed for matching by hand (audited); matching re-reads every day.
 - **Sales by hour** = insights' `orders.net_sales_cents` (paid orders, after discounts, no gift or VIP cards), which matches Touchpoint Peak's Net Sales exactly. Gross Revenue uploads were before discounts, so feed days read a little lower.
 - **Drink mix** per day from `order_line_options` (sale lines, comps included), counted with the same groups as All Options.
+- **Drink mix per hour** *(Dec 17, 2026)*: the same count for each hour (the order's hour), current-menu "NM -" drink groups only, saved as one-hour rows next to the day's row. Station workload uses each hour's own mix, so the morning's hot-heavy mix and the afternoon's iced and blended mix are counted separately (across all shops in early December: about 40% hot drinks before 9 AM, about 30% from 11 AM). Hourly rows older than 12 weeks aren't read. Uploaded All Options files are kept and still used where the feed has nothing. No All Options uploads are needed while the feed runs.
 - Off while Crew uses demo sign-in (`TOUCHPOINT_FEED_ALLOW_DEMO=yes` in `.dev.vars` for local testing with made-up data).
 
 ## Open questions

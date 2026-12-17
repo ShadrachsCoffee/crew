@@ -44,7 +44,11 @@ workloadRoutes.get('/', async (c) => {
   if (store.kind !== 'store') fail(422, 'Pick a store.')
   const { timing, capacity, custom } = await timingFor(db, storeId)
 
-  const mixRows = await db.select().from(schema.touchpointDrinkMix).where(eq(schema.touchpointDrinkMix.storeId, storeId)).orderBy(asc(schema.touchpointDrinkMix.fromDate))
+  const allMix = await db.select().from(schema.touchpointDrinkMix).where(eq(schema.touchpointDrinkMix.storeId, storeId)).orderBy(asc(schema.touchpointDrinkMix.fromDate))
+  // The feed saves a whole-day mix and one per hour for every day; hourly rows older than the pace window aren't needed.
+  const fromFeed = (m: (typeof allMix)[number]) => (m.detail as { source?: string }).source === 'feed'
+  const [newest] = allMix.length ? [allMix.reduce((a, m) => (m.toDate > a ? m.toDate : a), allMix[0].toDate)] : []
+  const mixRows = allMix.filter((m) => !(fromFeed(m) && m.hourFrom != null && newest && m.toDate < addDays(newest, -PACE_DAYS)))
   const pulls: MixPull[] = mixRows.map((m) => ({ id: m.id, from: m.fromDate, to: m.toDate, hourFrom: m.hourFrom, hourTo: m.hourTo, counts: { ...emptyCounts(), ...((m.detail as { counts?: DrinkCounts }).counts ?? {}) }, total: m.total }))
 
   const S = schema.touchpointHourlySales
@@ -94,7 +98,11 @@ workloadRoutes.get('/', async (c) => {
     custom,
     workload: workload(sales, pulls, timing, capacity, importedDates),
     pace: measuredPace(sales, pulls, timing, shifts, importedDates),
-    pulls: mixRows.map((m) => ({ id: m.id, from: m.fromDate, to: m.toDate, hourFrom: m.hourFrom, hourTo: m.hourTo, hotBar: m.hotBar, middle: m.middle, both: m.both, total: m.total })).reverse(),
+    feedMix: (() => {
+      const days = mixRows.filter((m) => fromFeed(m) && m.hourFrom == null)
+      return days.length ? { days: days.length, from: days[0].fromDate, to: days[days.length - 1].toDate, hourly: mixRows.some((m) => fromFeed(m) && m.hourFrom != null) } : null
+    })(),
+    pulls: mixRows.filter((m) => !fromFeed(m)).map((m) => ({ id: m.id, from: m.fromDate, to: m.toDate, hourFrom: m.hourFrom, hourTo: m.hourTo, hotBar: m.hotBar, middle: m.middle, both: m.both, total: m.total })).reverse(),
     salesFrom: sales.length ? sales.reduce((a, s) => (s.date < a ? s.date : a), sales[0].date) : null,
     salesTo: latest?.d ?? null,
   })
