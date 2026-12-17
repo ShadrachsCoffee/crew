@@ -1,6 +1,7 @@
 // Touchpoint import for one store (docs/touchpoint-import.md). Regional managers and admins.
 // Choose one file or many (Timecard Audit Logs, Gross Revenue, All Options): Crew works out each file's report
 // type and dates, the preview lists every file, and nothing is saved until Import.
+import { Redirect } from 'wouter'
 import { useRef, useState } from 'react'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { fmtDate, fmtMinutesOfDay, fmtMoney } from '../../../shared/dates'
@@ -98,16 +99,8 @@ export function TouchpointPage() {
   if (preview.data) last.current = preview.data
   if (preview.isIdle && !preview.data) last.current = null
   if (!store) return <Empty title="No store assigned" />
-  // Store managers see only the feed; uploads, history and menu groups stay with regionals and admins.
-  if (!isOverseer)
-    return (
-      <div className="animate-fade-in">
-        <PageHeader title="Touchpoint data" subtitle={`${store.name} · timecards, sales by hour and drink mix come in from Touchpoint automatically`} />
-        <div className="max-w-3xl">
-          <FeedPanel storeId={store.id} storeName={store.name} />
-        </div>
-      </div>
-    )
+  // Store managers see the feed on Store data; uploads, history and menu groups stay with regionals and admins.
+  if (!isOverseer) return <Redirect to="/store-data" />
   const p = preview.data ?? (preview.isPending ? last.current : null)
   const sending = files.length ? files : paste.trim() ? [{ name: 'Pasted rows', csv: paste }] : []
 
@@ -551,7 +544,7 @@ function ago(ms: number | null | undefined) {
   return `${Math.round(h / 24)} days ago`
 }
 
-function FeedPanel({ storeId, storeName }: { storeId: number; storeName: string }) {
+export function FeedPanel({ storeId, storeName, canUpload = true }: { storeId: number; storeName: string; canUpload?: boolean }) {
   const q = useApi<Feed>(`/touchpoint/feed?storeId=${storeId}`)
   const sync = useAction(() => api<{ changed: string[]; unmatched: number }>('/touchpoint/feed/sync', { body: { storeId } }))
   const setService = useAction((serviceId: string | null) => api('/touchpoint/feed/service', { method: 'PUT', body: { storeId, serviceId } }))
@@ -582,7 +575,7 @@ function FeedPanel({ storeId, storeName }: { storeId: number; storeName: string 
       ) : q.error ? (
         <ErrorNote error={q.error} />
       ) : !f ? null : f.problem ? (
-        <p className="text-sm text-muted">{f.problem} Until then, upload files below.</p>
+        <p className="text-sm text-muted">{f.problem} {canUpload ? 'Until then, upload files below.' : 'Until then, your regional manager can upload Touchpoint files.'}</p>
       ) : (
         <div className="flex flex-col gap-4">
           {f.sourceError && <ErrorNote error={new Error(f.sourceError)} />}

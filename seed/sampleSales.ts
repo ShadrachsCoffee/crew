@@ -46,8 +46,72 @@ export function sampleSalesSql(stores: StoreHours[], today: string, createdAt: n
   return out
 }
 
+/** Each store's sample sales per day (`storeId|date` → cents), the same numbers sampleSalesSql writes. */
+export function sampleDailySales(stores: StoreHours[], today: string): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const s of stores)
+    for (let i = SAMPLE_SALES_DAYS; i >= 1; i--) {
+      const date = addDays(today, -i)
+      const wd = weekdayIndex(date)
+      if (wd === 6) continue
+      const sat = wd === 5
+      const hours: DayHours = { date, closed: false, open: sat ? s.saturdayOpen : s.weekdayOpen, close: sat ? s.saturdayClose : s.weekdayClose, kind: 'regular', name: null, note: null }
+      out.set(`${s.id}|${date}`, sampleSalesDay(s.id, date, hours, sampleScale(s.id)).reduce((a, h) => a + h.cents, 0))
+    }
+  return out
+}
+
 /** Removes earlier sample sales (only rows from sample imports). */
 export const clearSampleSalesSql = () => [
   `DELETE FROM touchpoint_hourly_sales WHERE import_id IN (SELECT id FROM touchpoint_imports WHERE file_name = '${SAMPLE_FILE_NAME}');`,
   `DELETE FROM touchpoint_imports WHERE file_name = '${SAMPLE_FILE_NAME}';`,
 ]
+
+// ---- Sample register data (docs/store-data.md): who rang the orders, made up from the sample sales ----
+
+const unit = (a: number, b: number) => {
+  let h = (a * 2654435761) ^ (b * 40503)
+  h = Math.imul(h ^ (h >>> 15), 2246822507)
+  h = Math.imul(h ^ (h >>> 13), 3266489909)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+export interface SampleWindowShift {
+  storeId: number
+  userId: number
+  date: string
+  windowMinutes: number
+}
+
+/**
+ * Sample cashier days: each day's sales are split among the people scheduled on Window (by their minutes there),
+ * each with a steady made-up average ticket, add-on rate, food rate and ring time. Rows for days without sales are skipped.
+ */
+export function sampleCashierSql(dailySales: Map<string, number>, windowShifts: SampleWindowShift[]): string[] {
+  const byDay = new Map<string, SampleWindowShift[]>()
+  for (const s of windowShifts) if (s.windowMinutes > 0) byDay.set(`${s.storeId}|${s.date}`, [...(byDay.get(`${s.storeId}|${s.date}`) ?? []), s])
+  const rows: string[] = []
+  for (const [key, list] of byDay) {
+    const cents = dailySales.get(key)
+    if (!cents) continue
+    const [storeId, date] = key.split('|')
+    const minutes = list.reduce((a, s) => a + s.windowMinutes, 0)
+    const per = new Map<number, number>()
+    for (const s of list) per.set(s.userId, (per.get(s.userId) ?? 0) + s.windowMinutes)
+    for (const [userId, m] of per) {
+      const day = Number(date.replaceAll('-', ''))
+      const sales = Math.round((cents * m) / minutes)
+      const ticket = 900 * (0.85 + unit(userId, 1) * 0.3) * (0.95 + unit(userId, day) * 0.1)
+      const orders = Math.max(1, Math.round(sales / ticket))
+      const drinks = Math.round(orders * (1.2 + unit(userId, 2) * 0.25))
+      const addon = Math.round(drinks * (0.22 + unit(userId, 3) * 0.23))
+      const food = Math.round(orders * (0.03 + unit(userId, 4) * 0.07))
+      const ring = Math.round(45 + unit(userId, 5) * 50)
+      rows.push(`(${storeId}, '${date}', 'demo-${userId}', ${userId}, ${orders}, ${sales}, ${drinks + food}, ${drinks}, ${addon}, ${food}, ${orders}, ${orders * ring})`)
+    }
+  }
+  const out: string[] = []
+  for (let i = 0; i < rows.length; i += 100)
+    out.push(`INSERT OR REPLACE INTO touchpoint_cashier_days (store_id, date, employee_id, user_id, orders, sales_cents, items, drinks, addon_drinks, food_orders, ring_orders, ring_secs) VALUES ${rows.slice(i, i + 100).join(', ')};`)
+  return out
+}

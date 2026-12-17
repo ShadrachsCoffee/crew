@@ -132,6 +132,7 @@ export function hashOf(v: unknown): string {
 export interface FeedDayState {
   date: string
   salesComplete: boolean
+  cashiers?: boolean // false: cashier totals not read yet (docs/store-data.md)
 }
 
 export const FEED_BACKFILL_DAYS = 56 // eight weeks: enough for the workload model and measured pace
@@ -152,7 +153,7 @@ export function feedDates(today: string, lastFullDay: string | null, done: FeedD
     const s = state.get(d)
     const recent = i <= FEED_RECENT_DAYS
     const salesNowComplete = lastFullDay != null && d <= lastFullDay && !!s && !s.salesComplete
-    if (recent || !s || salesNowComplete) out.push(d)
+    if (recent || !s || salesNowComplete || s.cashiers === false) out.push(d)
   }
   return out
 }
