@@ -1,10 +1,12 @@
 import { trainingStatus } from '../../../shared/training'
+import { storeWorkload } from '../lib/workload'
+import { busierStation } from '../../../shared/workload'
 import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { canSeeWages } from '../../../shared/rules'
 import { audit, body, displayName, fail, intParam, loadSettings, requireManager, requireStoreWork, storeById, type AppEnv, type DB } from '../lib/core'
-import { addDays, mondayOf, todayIn, weekDays, zonedToUtc } from '../../../shared/dates'
+import { addDays, mondayOf, todayIn, weekDays, zonedToUtc, weekdayIndex } from '../../../shared/dates'
 import { deadlineStatus } from '../../../shared/deadlines'
 import { lastSchedulableDate } from '../../../shared/rules'
 import { layoutPositions, shopLayout } from '../../../shared/shopLayout'
@@ -143,6 +145,13 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
     db.query.weeks.findFirst({ where: and(eq(schema.weeks.storeId, storeId), eq(schema.weeks.weekStart, week)) }),
     projectedWeek(db, storeId, days),
   ])
+  // Which station has more drink work during each day's midday shift (Station workload; null without drink data).
+  const work = await storeWorkload(db, storeId)
+  const middayStation = (date: string) => {
+    const h = hours[date]
+    if (!work || h.closed || h.open == null) return null
+    return busierStation(work, weekdayIndex(date), Math.floor((h.open + 4 * 60) / 60), Math.ceil((h.open + 10 * 60) / 60))
+  }
   const salesOn = new Map(sales.days.map((d) => [d.date, d]))
   // Replace only touches today on (or the one day); earlier days stay as they are, and so do locked shifts.
   const removed = mode === 'replace' ? weekShifts.filter((s) => s.date >= today && !s.locked && (day == null || s.date === day)) : []
@@ -152,7 +161,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
   const out = (s: typeof schema.shifts.$inferSelect) => shiftOut(s, store.timezone)
 
   const result = generateWeek({
-    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos), sales: sales.weekCents != null ? { cents: salesOn.get(date)!.cents, level: salesOn.get(date)!.level } : null })),
+    days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos), sales: sales.weekCents != null ? { cents: salesOn.get(date)!.cents, level: salesOn.get(date)!.level } : null, middayStation: middayStation(date) })),
     today,
     people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, wageCents: p.wageCents, availability: avail.availability[p.id] ?? null, preferences: avail.preferences[p.id] ?? null })),
     positions: layoutPositions(shopLayout(store.layout)),

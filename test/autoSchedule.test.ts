@@ -347,3 +347,25 @@ describe('generating a week', () => {
     expect(r.summary.leaders.map((l) => l.userId).sort()).toEqual([1, 2])
   })
 })
+
+describe('midday station from Station workload', () => {
+  const midday = (r: ReturnType<typeof generateWeek>, date: string) => r.shifts.filter((s) => s.date === date && s.note?.startsWith('Midday'))
+  it('puts the midday shift at Middle when Middle has more drink work then', () => {
+    const r = generateWeek(input({ days: days.map((date, i) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: i === 0 ? 'middle' : 'hot_bar' })) }))
+    const mon = midday(r, days[0])
+    expect(mon.length).toBe(1)
+    expect(mon[0].segments[0].position).toBe('middle')
+    expect(mon[0].note).toBe('Midday (Middle is busier then)')
+    expect(midday(r, days[1])[0].segments[0].position).toBe('hot_bar')
+    expect(midday(r, days[1])[0].note).toBe('Midday (Hot Bar is busier then)')
+  })
+  it('stays at Hot Bar without drink data, or when the shop has no Middle', () => {
+    const plain = generateWeek(input())
+    expect(midday(plain, days[0])[0]).toMatchObject({ note: 'Midday' })
+    expect(midday(plain, days[0])[0].segments[0].position).toBe('hot_bar')
+    const noMiddle = layoutPositions(DEFAULT_SHOP_LAYOUT).filter((p) => p !== 'middle')
+    const r = generateWeek(input({ positions: noMiddle, days: days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: 'middle' })) }))
+    expect(midday(r, days[0])[0]).toMatchObject({ note: 'Midday' })
+    expect(midday(r, days[0])[0].segments[0].position).toBe('hot_bar')
+  })
+})

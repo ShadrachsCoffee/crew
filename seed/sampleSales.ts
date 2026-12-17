@@ -30,21 +30,44 @@ export function sampleSalesSql(stores: StoreHours[], today: string, createdAt: n
     )
     const imp = `(SELECT max(id) FROM touchpoint_imports WHERE store_id = ${s.id} AND file_name = '${SAMPLE_FILE_NAME}')`
     const rows: string[] = []
+    const byHour = new Map<number, number>()
     for (let i = SAMPLE_SALES_DAYS; i >= 1; i--) {
       const date = addDays(today, -i)
       const wd = weekdayIndex(date)
       if (wd === 6) continue
       const sat = wd === 5
       const hours: DayHours = { date, closed: false, open: sat ? s.saturdayOpen : s.weekdayOpen, close: sat ? s.saturdayClose : s.weekdayClose, kind: 'regular', name: null, note: null }
-      for (const h of sampleSalesDay(s.id, date, hours, sampleScale(s.id))) rows.push(`(${s.id}, '${date}', ${h.hour}, ${h.cents}, ${imp})`)
+      for (const h of sampleSalesDay(s.id, date, hours, sampleScale(s.id))) {
+        rows.push(`(${s.id}, '${date}', ${h.hour}, ${h.cents}, ${imp})`)
+        byHour.set(h.hour, (byHour.get(h.hour) ?? 0) + h.cents)
+      }
     }
     // A store's real sales (import or feed) for these dates win: sample rows only fill days without any.
     for (let i = 0; i < rows.length; i += 100)
       out.push(`INSERT OR IGNORE INTO touchpoint_hourly_sales (store_id, business_date, hour, sales_cents, import_id) VALUES ${rows.slice(i, i + 100).join(', ')};`)
     out.push(`UPDATE touchpoint_imports SET rows = (SELECT count(*) FROM touchpoint_hourly_sales WHERE import_id = ${imp}) WHERE id = ${imp};`)
+    // A made-up drink mix for each hour over the same weeks, so Station workload and the auto-schedule's midday
+    // station work in the demo. Shaped like the real shops (Dec 2026): hot-heavy mornings, more iced, energy and
+    // blended drinks from late morning, when Middle has more work than Hot Bar at most shops.
+    const mixRows: string[] = []
+    for (const [hour, cents] of [...byHour].sort((a, b) => a[0] - b[0])) {
+      const drinks = Math.round(cents / SAMPLE_CENTS_PER_DRINK)
+      if (!drinks) continue
+      const share = hour < 10 ? SAMPLE_MIX_MORNING : SAMPLE_MIX_LATER
+      const counts = Object.fromEntries(Object.entries(share).map(([k, v]) => [k, Math.round(drinks * v)]))
+      const total = Object.values(counts).reduce((a, b) => a + b, 0)
+      const hotBar = counts.hot
+      const both = counts.icedEspresso
+      mixRows.push(`(${s.id}, ${imp}, '${from}', '${to}', ${hour}, ${hour + 1}, ${hotBar}, ${total - hotBar - both}, ${both}, ${total}, '${JSON.stringify({ counts, source: 'sample' })}', ${createdAt})`)
+    }
+    if (mixRows.length) out.push(`INSERT INTO touchpoint_drink_mix (store_id, import_id, from_date, to_date, hour_from, hour_to, hot_bar, middle, both, total, detail, created_at) VALUES ${mixRows.join(', ')};`)
   }
   return out
 }
+
+const SAMPLE_CENTS_PER_DRINK = 700
+const SAMPLE_MIX_MORNING = { hot: 0.4, icedEspresso: 0.38, energy: 0.1, blended: 0.06, coffee: 0.06 }
+const SAMPLE_MIX_LATER = { hot: 0.25, icedEspresso: 0.33, energy: 0.2, blended: 0.12, coffee: 0.1 }
 
 /** Each store's sample sales per day (`storeId|date` → cents), the same numbers sampleSalesSql writes. */
 export function sampleDailySales(stores: StoreHours[], today: string): Map<string, number> {
@@ -63,6 +86,7 @@ export function sampleDailySales(stores: StoreHours[], today: string): Map<strin
 
 /** Removes earlier sample sales (only rows from sample imports). */
 export const clearSampleSalesSql = () => [
+  `DELETE FROM touchpoint_drink_mix WHERE import_id IN (SELECT id FROM touchpoint_imports WHERE file_name = '${SAMPLE_FILE_NAME}');`,
   `DELETE FROM touchpoint_hourly_sales WHERE import_id IN (SELECT id FROM touchpoint_imports WHERE file_name = '${SAMPLE_FILE_NAME}');`,
   `DELETE FROM touchpoint_imports WHERE file_name = '${SAMPLE_FILE_NAME}';`,
 ]

@@ -3,7 +3,7 @@
  * Pure: the API loads everything from the database and passes it in; nothing here touches storage.
  *
  * Projected sales (shared/sales.ts) drive the labor % target, busy-day Floaters and the slow-day closing Middle.
- * Not built yet: report-card skill scores (everyone gets the fallback), the busier midday station (Hot Bar is used),
+ * Not built yet: report-card skill scores (everyone gets the fallback),
  * manager float shifts on the busiest days, and leader rotation swaps.
  */
 import { addDays, weekdayIndex } from './dates'
@@ -208,6 +208,8 @@ export interface GenDay {
   promos: Promo[]
   /** Projected sales and busy/slow level; null without Touchpoint sales. */
   sales?: { cents: number; level: DayLevel } | null
+  /** The station with more drink work during the midday shift's hours (Station workload); null = no drink data. */
+  middayStation?: 'hot_bar' | 'middle' | null
 }
 
 export interface GenInput {
@@ -403,8 +405,13 @@ export function generateWeek(input: GenInput): GenResult {
       if (has('line_buster')) singles.push({ date: day.date, start: open + 30, end: Math.min(open + 30 + 6 * 60, dayEnd), position: 'line_buster', kind: 'rush', note: SLOT_NOTE.rush, optional: true })
       if (has('floater')) singles.push({ date: day.date, start: open + 60, end: Math.min(open + 60 + 6 * 60, dayEnd), position: 'floater', kind: 'rush', note: SLOT_NOTE.rush, optional: true })
     }
-    // Midday: 6 hours from 4 hours after opening at the busier station (Hot Bar until Touchpoint drink mix exists)
-    if (!short && open + 4 * 60 + 6 * 60 <= dayEnd) singles.push({ date: day.date, start: open + 4 * 60, end: open + 10 * 60, position: firstHot, kind: 'midday', note: SLOT_NOTE.midday, optional: true })
+    // Midday: 6 hours from 4 hours after opening at the station with more drink work then (Station workload, from
+    // Touchpoint's hourly drink mix); Hot Bar without drink data, or when the shop has no Middle.
+    if (!short && open + 4 * 60 + 6 * 60 <= dayEnd) {
+      const atMiddle = day.middayStation === 'middle' && has('middle')
+      const note = atMiddle ? `${SLOT_NOTE.midday} (Middle is busier then)` : day.middayStation === 'hot_bar' ? `${SLOT_NOTE.midday} (Hot Bar is busier then)` : SLOT_NOTE.midday
+      singles.push({ date: day.date, start: open + 4 * 60, end: open + 10 * 60, position: atMiddle ? 'middle' : firstHot, kind: 'midday', note, optional: true })
+    }
     // Busy days (8%+ above the week's average): a Floater 10a–3p (Line Buster if the shop has no Floater).
     const busyPos = has('floater') ? 'floater' : has('line_buster') ? 'line_buster' : null
     if (level === 'busy' && busyPos) {
