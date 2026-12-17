@@ -9,7 +9,8 @@ import { useApp } from '../App'
 import { WorkloadSection } from './Workload'
 import { useApi } from '../lib/api'
 import { Button, Empty, ErrorNote, Eyebrow, Loading, PageHeader, Panel, PositionSwatch, Segmented, Stat } from '../ui/kit'
-import { FeedPanel } from './Touchpoint'
+import { FeedPanel } from './TouchpointFeed'
+import { WorkloadSetup } from './Workload'
 
 interface Totals {
   salesCents: number
@@ -136,7 +137,7 @@ export function StoreDataPage() {
           {!d.has.sales ? (
             <Panel>
               <Empty title="No Touchpoint sales for these weeks yet" icon="chart">
-                {isOverseer ? 'Connect the shop to the Touchpoint feed, or upload Gross Revenue files on Touchpoint data.' : 'Sales come in from Touchpoint by themselves once the shop is connected. Ask your regional manager.'}
+                {isOverseer ? 'Pick the shop\'s Touchpoint store in Automatic feed below; sales come in by themselves after that.' : 'Sales come in from Touchpoint by themselves once the shop is connected. Ask your regional manager.'}
               </Empty>
             </Panel>
           ) : (
@@ -151,10 +152,14 @@ export function StoreDataPage() {
             </>
           )}
           <Team d={d} />
-          {!isOverseer && (
-            <div className="max-w-3xl">
-              <FeedPanel storeId={store.id} storeName={store.name} canUpload={false} />
-            </div>
+          <div className="max-w-3xl">
+            <FeedPanel storeId={store.id} storeName={store.name} />
+          </div>
+          {isOverseer && (
+            <>
+              <h2 className="mt-2 text-[13px] font-semibold uppercase tracking-wide text-muted">Station workload setup</h2>
+              <WorkloadSetup storeId={store.id} storeName={store.name} />
+            </>
           )}
         </div>
       )}

@@ -16,17 +16,15 @@ import { TeamPage } from './pages/Team'
 import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
 import { OwnerReportPage } from './pages/OwnerReport'
+import { ReportsPage } from './pages/Reports'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
-import { ManagerReportPage } from './pages/ManagerReport'
-import { ShopReportPage } from './pages/ShopReport'
-import { OrderReportPage, PlaceOrderPage, ProductsPage, WarehousePage } from './pages/Orders'
+import { PlaceOrderPage, ProductsPage, WarehousePage } from './pages/Orders'
 import { TransferPricingPage, TransfersPage } from './pages/Transfers'
 import { AttendancePage } from './pages/Attendance'
 import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
-import { TouchpointPage } from './pages/Touchpoint'
 import { StoreDataPage } from './pages/StoreData'
 import { StoreCalendarPage } from './pages/Calendar'
 
@@ -111,7 +109,7 @@ function Authed() {
         <Switch>
           <Route path="/print/person/:id" component={PersonPrintPage} />
           {ctx.isManager || ctx.isOverseer ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
-          {ctx.isOverseer ? <Route path="/print/owner-report" component={OwnerReportPage} /> : null}
+          {ctx.isOverseer ? <Route path="/print/owner-report">{() => <OwnerReportPage />}</Route> : null}
           <Route>
             <Redirect to="/" />
           </Route>
@@ -127,10 +125,13 @@ function Authed() {
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
-          {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
-          {ctx.isOverseer && <Route path="/manager-report" component={ManagerReportPage} />}
-          {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
-          {ctx.isOverseer && <Route path="/orders/report" component={OrderReportPage} />}
+          {/* Reports (one menu item with tabs) for regionals and admins; the old links land on the right tab. */}
+          {ctx.isOverseer && <Route path="/reports/:tab?" component={ReportsPage} />}
+          {ctx.isOverseer && <Route path="/payroll-report">{() => <Redirect to="/reports/payroll" replace />}</Route>}
+          {ctx.isOverseer && <Route path="/manager-report">{() => <Redirect to="/reports/managers" replace />}</Route>}
+          {ctx.isOverseer && <Route path="/shop-report">{() => <Redirect to="/reports/shops" replace />}</Route>}
+          {ctx.isOverseer && <Route path="/orders/report">{() => <Redirect to="/reports/orders" replace />}</Route>}
+          {ctx.me.hq.approver && <Route path="/payroll-report" component={PayrollReportPage} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/products" component={ProductsPage} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/warehouse" component={WarehousePage} />}
           {ctx.me.user.access === 'admin' && <Route path="/transfers/pricing" component={TransferPricingPage} />}
@@ -152,7 +153,7 @@ function Authed() {
           {ctx.isManager && (
             <>
               <Route path="/calendar" component={StoreCalendarPage} />
-              <Route path="/touchpoint" component={TouchpointPage} />
+              <Route path="/touchpoint">{() => <Redirect to="/store-data" replace />}</Route>
               <Route path="/store-data" component={StoreDataPage} />
               <Route path="/workload">{() => <Redirect to="/store-data" />}</Route>
               <Route path="/team" component={TeamPage} />
@@ -202,11 +203,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
       items: [
         { href: '/regional', label: 'Overview', icon: 'chart', mobile: true, count: adminTime.data?.toApprove },
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
-        { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
-        { href: '/shop-report', label: 'Shop report', icon: 'check' },
-        { href: '/print/owner-report', label: 'Owner report', icon: 'print' },
-        { href: '/orders/report', label: 'Order report', icon: 'package', count: me.transferIssues },
-        { href: '/manager-report', label: 'Manager report', icon: 'users' },
+        { href: '/reports', label: 'Reports', icon: 'file', count: me.transferIssues },
       ],
     })
   }
@@ -222,8 +219,6 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
         { href: '/store-data', label: 'Store data', icon: 'trending' },
-        // Uploads and the feed connection stay with regionals and admins; store managers see the feed on Store data.
-        ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint data', icon: 'upload' }] : []),
       ],
     })
   }
@@ -437,10 +432,10 @@ function Shell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <div className={cx('min-h-dvh', collapsed ? 'md:pl-16' : 'md:pl-[17rem]')}>
-      <aside className={cx('fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface md:block', collapsed ? 'w-16' : 'w-[17rem]')}>{collapsed ? rail : sidebar}</aside>
+    <div className={cx('min-h-dvh print:!pl-0', collapsed ? 'md:pl-16' : 'md:pl-[17rem]')}>
+      <aside className={cx('fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface md:block print:hidden', collapsed ? 'w-16' : 'w-[17rem]')}>{collapsed ? rail : sidebar}</aside>
       {/* Mobile header */}
-      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur md:hidden">
+      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur md:hidden print:hidden">
         <Logo className="h-6 w-6" />
         <span className="text-[15px] font-semibold tracking-[-0.02em]">Crew</span>
         {(isManager || covering) && store && <span className="truncate text-[12.5px] text-muted">· {store.name}</span>}
@@ -453,9 +448,9 @@ function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
-      <main className={cx('mx-auto px-4 pb-24 pt-5 md:pb-10', wide ? 'md:px-5 md:pt-5' : 'max-w-[1400px] md:px-8 md:pt-8')}>{children}</main>
+      <main className={cx('mx-auto px-4 pb-24 pt-5 md:pb-10 print:!max-w-none print:!p-0', wide ? 'md:px-5 md:pt-5' : 'max-w-[1400px] md:px-8 md:pt-8')}>{children}</main>
       {/* Mobile tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden">
         {mobileItems.map((it) => (
           <Link key={it.href} href={it.href} className={cx('relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]', active(it.href) ? 'font-medium text-accent' : 'text-muted')}>
             <Icon name={it.icon} className="h-[18px] w-[18px]" />

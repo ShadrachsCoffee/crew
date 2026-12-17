@@ -37,7 +37,7 @@ const range = (r: { from: string; to: string }) => `${fmtDate(r.from)} – ${fmt
 const mv = (s: ShopGrade, key: string) => s.areas.flatMap((a) => a.measures).find((m) => m.key === key)?.value ?? null
 const signedPct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`)
 
-export function OwnerReportPage() {
+export function OwnerReportPage({ embedded = false }: { embedded?: boolean }) {
   const initial = new URLSearchParams(window.location.search).get('stores')
   const [picked, setPicked] = useState<number[]>(initial ? initial.split(',').map(Number).filter(Boolean) : [])
   const [choosing, setChoosing] = useState(false)
@@ -58,7 +58,8 @@ export function OwnerReportPage() {
     <Sheet
       title={!d ? 'Shop report' : d.shops.length === 1 ? `Shop report: ${d.shops[0].store}` : picked.length ? `Shop comparison: ${d.shops.length} shops` : 'Shop report: all shops'}
       sub={d ? `Last 13 weeks, ${range(d.range)} · compared with ${range(d.prevRange)}` : ''}
-      back="/regional"
+      back="/reports/owner"
+      embedded={embedded}
       onPrint={print}
       controls={
         <>

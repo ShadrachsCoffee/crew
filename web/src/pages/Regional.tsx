@@ -46,7 +46,7 @@ export function RegionalPage() {
         title="Regional overview"
         subtitle={isAdmin ? `All stores · ${q.data?.length ?? '…'}` : `${me.user.firstName} ${me.user.lastName} · ${q.data?.length ?? '…'} stores`}
         actions={
-          <Button icon="print" onClick={() => navigate('/print/owner-report')}>
+          <Button icon="print" onClick={() => navigate('/reports/owner')}>
             Owner report
           </Button>
         }

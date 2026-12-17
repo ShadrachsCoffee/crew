@@ -1,7 +1,7 @@
 // Station workload (docs/touchpoint-import.md §3), in two parts since Dec 17, 2026:
 // - WorkloadSection, on Store data: people needed at Hot Bar and Middle by weekday and hour, the busiest
 //   station-hours, and which station the auto-schedule's midday shift goes to. Store managers and above.
-// - WorkloadSetup, on Touchpoint data: measured pace, station timing and capacity, and the drink mix on file.
+// - WorkloadSetup, at the bottom of Store data for regionals and admins: measured pace, station timing and capacity, and the drink mix on file.
 //   Regionals and admins (the server checks who can change timing).
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -110,7 +110,7 @@ export function WorkloadSection({ storeId, isOverseer }: { storeId: number; isOv
                   {w.caps ? `A station never needs more people than can work it at once: ${w.caps.hotBar} at Hot Bar, ${w.caps.middle} at Middle (set by admins). ` : ''}A cell marked + has more drink work than that: more people won't help there, so expect slower service, or look at what slows that station down.
                 </p>
                 <p>
-                  Seconds of work per drink{d.custom ? ' (set for this shop)' : ' (defaults)'}: {TIMING_STEPS.map((k) => `${TIMING_LABEL[k].label} ${d.timing[k]}`).join(' · ')}. {isOverseer ? 'Change them on Touchpoint data.' : 'Your regional manager sets them.'}
+                  Seconds of work per drink{d.custom ? ' (set for this shop)' : ' (defaults)'}: {TIMING_STEPS.map((k) => `${TIMING_LABEL[k].label} ${d.timing[k]}`).join(' · ')}. {isOverseer ? 'Change them under Station workload setup below.' : 'Your regional manager sets them.'}
                 </p>
               </div>
             )}

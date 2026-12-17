@@ -14,21 +14,24 @@ import { localToday } from '../lib/util'
 import { Button, Checkbox, ErrorNote, Loading, Segmented } from '../ui/kit'
 import type { StoreData } from './StoreData'
 
-export function Sheet({ title, sub, back, controls, onPrint, children }: { title: string; sub: string; back: string; controls?: ReactNode; onPrint: () => void; children: ReactNode }) {
+/** The printable page. `embedded` shows it inside the app (the Reports tabs): no Back link, no full-screen frame. */
+export function Sheet({ title, sub, back, controls, onPrint, children, embedded }: { title: string; sub: string; back: string; controls?: ReactNode; onPrint: () => void; children: ReactNode; embedded?: boolean }) {
   const { me } = useApp()
   return (
-    <div className="min-h-screen bg-sunken print:bg-white">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3 print:hidden">
-        <Link href={back} className="text-[13px] text-muted hover:text-ink">
-          ← Back
-        </Link>
+    <div className={embedded ? 'print:bg-white' : 'min-h-screen bg-sunken print:bg-white'}>
+      <div className={embedded ? 'flex flex-wrap items-center gap-3 print:hidden' : 'sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3 print:hidden'}>
+        {!embedded && (
+          <Link href={back} className="text-[13px] text-muted hover:text-ink">
+            ← Back
+          </Link>
+        )}
         <div className="flex-1" />
         {controls}
         <Button variant="primary" icon="print" onClick={onPrint}>
           Print
         </Button>
       </div>
-      <div className="print-sheet mx-auto my-6 w-full max-w-[8.5in] bg-white px-[0.6in] py-[0.5in] text-[11.5px] leading-snug text-black shadow print:my-0 print:max-w-none print:p-0 print:shadow-none">
+      <div className={`print-sheet mx-auto ${embedded ? 'mb-6 mt-4 rounded-sm border border-line' : 'my-6'} w-full max-w-[8.5in] bg-white px-[0.6in] py-[0.5in] text-[11.5px] leading-snug text-black shadow print:my-0 print:max-w-none print:p-0 print:shadow-none`}>
         <header className="mb-3 flex items-center gap-3 border-b-2 border-black pb-3">
           <img src="/CircleS-LightMode.svg" alt="" className="h-9 w-9" />
           <div className="flex-1">
