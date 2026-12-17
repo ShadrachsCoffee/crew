@@ -23,9 +23,23 @@ export interface Week {
   onTimePct: number | null
 }
 
+export interface PeriodTotals {
+  salesCents: number
+  orders: number | null
+  avgTicketCents: number | null
+  laborPct: number | null
+  splhCents: number | null
+  laborCostCents: number
+  onTimePct: number | null
+  compCents: number | null
+  days: number
+}
+
 export interface Extras {
   weeks: Week[]
-  now: { salesCents: number; orders: number | null; avgTicketCents: number | null; laborPct: number | null; splhCents: number | null; laborCostCents: number; onTimePct: number | null; compCents: number | null; days: number }
+  now: PeriodTotals
+  /** The compare period's totals (Dec 17, 2026); missing when it has no sales on record. */
+  before?: PeriodTotals | null
   laborTargetPct: number
   laborOverCents: number | null
   worstPart: { weekday: number; part: DayPart; splhCents: number } | null
@@ -66,7 +80,31 @@ export function trendOf(weeks: Week[], key: TrendKey): Trend {
   return { key, first: Math.round(first * 10) / 10, last: Math.round(last * 10) / 10, change, dir, good: dir === 'steady' ? null : dir === k.good }
 }
 
-export const trendsOf = (weeks: Week[]) => (Object.keys(TREND_LABEL) as TrendKey[]).map((k) => trendOf(weeks, k))
+/** Sales a week (6 open days), so periods of different lengths compare fairly. */
+export const salesPerWeek = (p: PeriodTotals) => (p.days > 0 ? Math.round((p.salesCents / p.days) * 6) : null)
+
+/** The period against the compare period: steady within 3% (amounts) or 1 point (percentages). */
+export function periodTrend(now: PeriodTotals, before: PeriodTotals, key: TrendKey): Trend {
+  const val = (p: PeriodTotals) => (key === 'salesCents' ? salesPerWeek(p) : p[key])
+  const first = val(before)
+  const last = val(now)
+  const k = TREND_KIND[key]
+  if (first == null || last == null) return { key, first, last, change: null, dir: null, good: null }
+  const change = k.points ? Math.round((last - first) * 10) / 10 : first > 0 ? Math.round((last / first - 1) * 1000) / 10 : null
+  if (change == null) return { key, first, last, change, dir: null, good: null }
+  const dir = Math.abs(change) < (k.points ? 1 : 3) ? 'steady' : change > 0 ? 'up' : 'down'
+  return { key, first, last, change, dir, good: dir === 'steady' ? null : dir === k.good }
+}
+
+/** Trends compare the period with the compare period; without one on record, the first 4 weeks with the last 4. */
+export const trendsOf = (e: Extras) => (Object.keys(TREND_LABEL) as TrendKey[]).map((k) => (e.before ? periodTrend(e.now, e.before, k) : trendOf(e.weeks, k)))
+
+/** What the report calls its two periods in recommendations ("Q3 2026", "Q2 2026"). */
+export interface PeriodNames {
+  now: string
+  before: string
+}
+export const USUAL_NAMES: PeriodNames = { now: 'the last 13 weeks', before: 'the 13 weeks before' }
 
 // ---- Recommendations ----
 
@@ -108,7 +146,7 @@ export function measureAverages(grades: ShopGrade[]): Record<string, number> {
   return Object.fromEntries([...sums].map(([k, x]) => [k, Math.round((x.s / x.n) * 10) / 10]))
 }
 
-type Template = (v: number, a: number | undefined, x: { t: ShopGradeSettings; e: Extras | undefined }) => string
+type Template = (v: number, a: number | undefined, x: { t: ShopGradeSettings; e: Extras | undefined; period: string }) => string
 const vs = (a: number | undefined, unit = '%') => (a == null ? '' : ` (other shops ${a}${unit})`)
 
 const TEMPLATES: Record<string, Template> = {
@@ -123,10 +161,10 @@ const TEMPLATES: Record<string, Template> = {
   avgTicketCents: (v, a) => `Average ticket is ${cents(v)}${a == null ? '' : ` (other shops ${cents(a)})`}. Coach suggestive selling at the window; Store data shows who sells the most add-ons.`,
   addonPct: (v, a) => `${v}% of drinks have a paid add-on${vs(a)}. Have the strongest seller on Store data's register list coach the others.`,
   ringSecs: (v, a) => `Ring time is ${v} seconds an order${a == null ? '' : ` (other shops ${a})`}. Check who's slowest on Store data and practice the most common orders.`,
-  laborOverPts: (_v, _a, { e }) =>
-    `Labor is ${e?.now.laborPct}% of sales against a ${e?.laborTargetPct}% target, about ${money(e?.laborOverCents)} over in 13 weeks. Turn on auto-schedule's labor target${e?.worstPart ? ` and start with ${partText(e.worstPart)}` : ''}.`,
+  laborOverPts: (_v, _a, { e, period }) =>
+    `Labor is ${e?.now.laborPct}% of sales against a ${e?.laborTargetPct}% target, about ${money(e?.laborOverCents)} over in ${period}. Turn on auto-schedule's labor target${e?.worstPart ? ` and start with ${partText(e.worstPart)}` : ''}.`,
   splhCents: (v, a, { e }) => `Sales per labor hour is ${money(v)}${a == null ? '' : ` (other shops ${money(a)})`}.${e?.worstPart ? ` Its weakest stretch is ${partText(e.worstPart)}: trim or move a shift there.` : ''}`,
-  compPct: (v, a, { e }) => `Comps (unpaid orders) are ${v}% of sales${vs(a)}, about ${money(e?.now.compCents)} in 13 weeks. Go over the comp policy and who rings unpaid orders with the manager.`,
+  compPct: (v, a, { e, period }) => `Comps (unpaid orders) are ${v}% of sales${vs(a)}, about ${money(e?.now.compCents)} in ${period}. Go over the comp policy and who rings unpaid orders with the manager.`,
   onTimePct: (v, _a, { t }) => `${v}% of shifts clocked in on time (target ${t.onTimePct[0]}%). Log late clock-ins on the Attendance page and talk with the repeat names.`,
   noClockInPct: (v) => `${v}% of scheduled shifts had no clock-in. Check whether people are missing shifts or forgetting to clock in, and log them.`,
   missedClockOutPct: (v) => `${v}% of shifts in the last 30 days missed a clock-out. Remind the team to clock out on Touchpoint; payroll fixes take the manager's time.`,
@@ -141,7 +179,7 @@ const TEMPLATES: Record<string, Template> = {
 }
 
 /** Up to 3 recommendations for a shop, most important first, plus any from trends going the wrong way. */
-export function shopRecs(g: ShopGrade & { store: string }, e: Extras | undefined, averages: Record<string, number>, t: ShopGradeSettings): Rec[] {
+export function shopRecs(g: ShopGrade & { store: string }, e: Extras | undefined, averages: Record<string, number>, t: ShopGradeSettings, names: PeriodNames = USUAL_NAMES): Rec[] {
   const out: Rec[] = []
   const weight = (a: Area) => t.weights[a] ?? 0
   for (const a of g.areas)
@@ -153,18 +191,20 @@ export function shopRecs(g: ShopGrade & { store: string }, e: Extras | undefined
       const chain = MEASURES.find((x) => x.key === m.key)?.chain
       const av = averages[m.key]
       if (chain && av != null && Math.abs(m.value - av) < Math.max(Math.abs(av) * MIN_GAP, m.unit === 'pct' ? 1 : 0)) continue
-      out.push({ storeId: g.storeId, store: g.store, area: a.area, key: m.key, priority: weight(a.area) * ((REC_SCORE_BELOW - m.score) / REC_SCORE_BELOW), text: tpl(m.value, averages[m.key], { t, e }) })
+      out.push({ storeId: g.storeId, store: g.store, area: a.area, key: m.key, priority: weight(a.area) * ((REC_SCORE_BELOW - m.score) / REC_SCORE_BELOW), text: tpl(m.value, averages[m.key], { t, e, period: names.now }) })
     }
   // Trends going the wrong way, when the number itself didn't already get one.
   if (e) {
-    const tr = Object.fromEntries(trendsOf(e.weeks).map((x) => [x.key, x])) as Record<TrendKey, Trend>
+    const tr = Object.fromEntries(trendsOf(e).map((x) => [x.key, x])) as Record<TrendKey, Trend>
+    // Said as "from the 13 weeks before to the last 13 weeks", or, with no compare period, within the period.
+    const span = e.before ? `from ${names.before} to ${names.now}` : 'from the first 4 weeks to the last 4'
     const has = (k: string) => out.some((r) => r.key === k)
     if (tr.salesCents.good === false && (tr.salesCents.change ?? 0) <= -WATCH_SALES_DROP && !has('salesGrowthPct'))
-      out.push({ storeId: g.storeId, store: g.store, area: 'sales', key: 'trend:sales', priority: 8, text: `Weekly sales fell ${Math.abs(tr.salesCents.change!)}% from the first 4 weeks to the last 4 (${money(tr.salesCents.first)} to ${money(tr.salesCents.last)} a week). Find out what changed: hours, staffing, a competitor, road work.` })
+      out.push({ storeId: g.storeId, store: g.store, area: 'sales', key: 'trend:sales', priority: 8, text: `Weekly sales fell ${Math.abs(tr.salesCents.change!)}% ${span} (${money(tr.salesCents.first)} to ${money(tr.salesCents.last)} a week). Find out what changed: hours, staffing, a competitor, road work.` })
     if (tr.laborPct.good === false && (tr.laborPct.change ?? 0) >= 2 && !has('laborOverPts'))
-      out.push({ storeId: g.storeId, store: g.store, area: 'cost', key: 'trend:labor', priority: 6, text: `Labor rose from ${tr.laborPct.first}% to ${tr.laborPct.last}% of sales over the 13 weeks. Check scheduled hours kept pace with sales.` })
+      out.push({ storeId: g.storeId, store: g.store, area: 'cost', key: 'trend:labor', priority: 6, text: `Labor rose from ${tr.laborPct.first}% to ${tr.laborPct.last}% of sales${e.before ? `, ${names.before} to ${names.now}` : ' over the period'}. Check scheduled hours kept pace with sales.` })
     if (tr.onTimePct.good === false && (tr.onTimePct.change ?? 0) <= -3 && !has('onTimePct'))
-      out.push({ storeId: g.storeId, store: g.store, area: 'reliability', key: 'trend:onTime', priority: 5, text: `On time slipped from ${tr.onTimePct.first}% to ${tr.onTimePct.last}% over the 13 weeks. Talk about it at the next shift meeting before it becomes a habit.` })
+      out.push({ storeId: g.storeId, store: g.store, area: 'reliability', key: 'trend:onTime', priority: 5, text: `On time slipped from ${tr.onTimePct.first}% to ${tr.onTimePct.last}%${e.before ? `, ${names.before} to ${names.now}` : ' over the period'}. Talk about it at the next shift meeting before it becomes a habit.` })
     if (e.overCapacity.length >= 3)
       out.push({ storeId: g.storeId, store: g.store, area: 'sales', key: 'capacity', priority: 4, text: `${e.overCapacity.length} rush hours a week have more drink work at ${[...new Set(e.overCapacity.map((o) => o.station))].join(' and ')} than the station can take, e.g. ${e.overCapacity.slice(0, 2).map((o) => `${WEEKDAYS[o.weekday]} ${hourText(o.hour)}`).join(', ')}. More people won't help; look at the layout, equipment or drink prep.` })
   }
@@ -195,14 +235,14 @@ export interface Management {
   weakestPart: { storeId: number; store: string; text: string }[]
 }
 
-export function management(grades: (ShopGrade & { store: string })[], extras: Map<number, Extras>): Management {
+export function management(grades: (ShopGrade & { store: string })[], extras: Map<number, Extras>, names: PeriodNames = USUAL_NAMES): Management {
   const money = grades.map((g) => ({ storeId: g.storeId, store: g.store, laborOverCents: extras.get(g.storeId)?.laborOverCents ?? null, compCents: extras.get(g.storeId)?.now.compCents ?? null }))
   const watch: Management['watch'] = []
   for (const g of grades) {
     const e = extras.get(g.storeId)
     if (g.trend === 'down') watch.push({ storeId: g.storeId, store: g.store, why: `Grade fell to ${g.letter ?? '—'} (${g.prevScore} → ${g.score})` })
-    const s = e ? trendOf(e.weeks, 'salesCents') : null
-    if (s?.change != null && s.change <= -WATCH_SALES_DROP) watch.push({ storeId: g.storeId, store: g.store, why: `Weekly sales down ${Math.abs(s.change)}% (first 4 weeks vs last 4)` })
+    const s = e ? trendsOf(e).find((x) => x.key === 'salesCents') : null
+    if (s?.change != null && s.change <= -WATCH_SALES_DROP) watch.push({ storeId: g.storeId, store: g.store, why: `Weekly sales down ${Math.abs(s.change)}% (${e?.before ? `vs ${names.before.includes('–') ? 'the earlier period' : names.before}` : 'first 4 weeks vs last 4'})` })
   }
   const areas = [...new Set(grades.flatMap((g) => g.areas.map((a) => a.area)))]
   const learnFrom = areas

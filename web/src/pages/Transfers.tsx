@@ -455,11 +455,11 @@ interface TransferReportRow {
 // The word joiner keeps the sign on the same line as the amount.
 const signedMoney = (c: number) => (c > 0 ? `+\u2060${fmtMoney(c)}` : c < 0 ? `−\u2060${fmtMoney(-c)}` : fmtMoney(0))
 
-export function TransferReport({ weeks, storeIds = [] }: { weeks: number; storeIds?: number[] }) {
+export function TransferReport({ weeks, storeIds = [], dates, period }: { weeks: number; storeIds?: number[]; dates?: string; period?: string }) {
   const [shop, setShop] = useState<number | 'all'>('all')
   // A shop picked here must be one of the shops chosen for the report; otherwise go back to all of them.
   const shopId = shop !== 'all' && (!storeIds.length || storeIds.includes(shop)) ? shop : 'all'
-  const query = `weeks=${weeks}&storeId=${shopId}${storeIds.length ? `&storeIds=${storeIds.join(',')}` : ''}`
+  const query = `weeks=${weeks}&storeId=${shopId}${storeIds.length ? `&storeIds=${storeIds.join(',')}` : ''}${dates ? `&${dates}` : ''}`
   const q = useApi<{ stores: { id: number; name: string }[]; totals: { transfers: number; units: number; valueCents: number; unpriced: number; waiting: number; open: number }; rows: TransferReportRow[]; attention: Transfer[]; transfers: Transfer[] }>(`/transfers/report?${query}`)
   const [resolving, setResolving] = useState<Transfer | null>(null)
   if (!q.data) return <Loading />
@@ -471,7 +471,7 @@ export function TransferReport({ weeks, storeIds = [] }: { weeks: number; storeI
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-[17px] font-semibold">Transfers between shops</h2>
-          <div className="text-[12.5px] text-muted">Product shops gave each other, last {weeks} weeks. Values are price × what arrived; an admin prices anything without a product price.</div>
+          <div className="text-[12.5px] text-muted">Product shops gave each other, {period ?? `last ${weeks} weeks`}. Values are price × what arrived; an admin prices anything without a product price.</div>
         </div>
         <div className="flex items-center gap-2">
           <Select aria-label="Shop" className="w-48" value={shopId} onChange={(e) => setShop(e.target.value === 'all' ? 'all' : Number(e.target.value))}>

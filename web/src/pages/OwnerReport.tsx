@@ -10,6 +10,7 @@ import { TREND_LABEL, type Extras, type Management, type Rec, type Trend, type T
 import { api, useApi } from '../lib/api'
 import { Button, Checkbox, ErrorNote, Loading } from '../ui/kit'
 import { Sheet } from './Print'
+import { DatesButton, DatesPanel, resolveDates, useReportDates, type DatesChoice } from './ReportDates'
 
 interface Shop extends ShopGrade {
   store: string
@@ -21,6 +22,10 @@ interface Shop extends ShopGrade {
 interface Report {
   range: { from: string; to: string }
   prevRange: { from: string; to: string }
+  /** What the two periods are called ("Q3 2026", "Q2 2026"). */
+  names: { now: string; before: string }
+  /** The period ends within the last two weeks, so today's items (overdue, stalled) count. */
+  live: boolean
   allShops: { id: number; name: string }[]
   picked: number[]
   averages: Record<string, number>
@@ -37,14 +42,19 @@ const range = (r: { from: string; to: string }) => `${fmtDate(r.from)} – ${fmt
 const mv = (s: ShopGrade, key: string) => s.areas.flatMap((a) => a.measures).find((m) => m.key === key)?.value ?? null
 const signedPct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`)
 
-export function OwnerReportPage({ embedded = false, storeIds, setStoreIds }: { embedded?: boolean; storeIds?: number[]; setStoreIds?: (f: (p: number[]) => number[]) => void }) {
+export function OwnerReportPage({ embedded = false, storeIds, setStoreIds, datesChoice, setDatesChoice }: { embedded?: boolean; storeIds?: number[]; setStoreIds?: (f: (p: number[]) => number[]) => void; datesChoice?: DatesChoice; setDatesChoice?: (c: DatesChoice) => void }) {
+  // Inside Reports the dates are shared with the other tabs; the standalone print page keeps its own.
+  const ownDates = useReportDates()
+  const choice = datesChoice ?? ownDates.choice
+  const setChoice = setDatesChoice ?? ownDates.setChoice
+  const [datesOpen, setDatesOpen] = useState(false)
   const initial = new URLSearchParams(window.location.search).get('stores')
   const [own, setOwn] = useState<number[]>(initial ? initial.split(',').map(Number).filter(Boolean) : [])
   // Inside Reports the shop selection is shared with the other tabs.
   const picked = storeIds ?? own
   const setPicked = (v: number[] | ((p: number[]) => number[])) => (setStoreIds ?? setOwn)(typeof v === 'function' ? v : () => v)
   const [choosing, setChoosing] = useState(false)
-  const q = useApi<Report>(`/reports/owner${picked.length ? `?storeIds=${picked.join(',')}` : ''}`)
+  const q = useApi<Report>(`/reports/owner?${picked.length ? `storeIds=${picked.join(',')}&` : ''}${resolveDates(choice).query}`)
   const d = q.data
   const log = (kind: 'print' | 'csv') => api('/reports/owner/printed', { method: 'POST', body: { storeIds: d?.picked ?? [], kind } }).catch(() => undefined)
   const print = () => {
@@ -60,13 +70,14 @@ export function OwnerReportPage({ embedded = false, storeIds, setStoreIds }: { e
   return (
     <Sheet
       title={!d ? 'Shop report' : d.shops.length === 1 ? `Shop report: ${d.shops[0].store}` : picked.length ? `Shop comparison: ${d.shops.length} shops` : 'Shop report: all shops'}
-      sub={d ? `Last 13 weeks, ${range(d.range)} · compared with ${range(d.prevRange)}` : ''}
+      sub={d ? `${d.names.now}${d.names.now.includes('–') ? '' : ` (${range(d.range)})`} · compared with ${d.names.before}${d.names.before.includes('–') ? '' : ` (${range(d.prevRange)})`}` : ''}
       back="/reports/owner"
       embedded={embedded}
       onPrint={print}
       controls={
         <>
-          <Button onClick={() => setChoosing(!choosing)}>{label} ▾</Button>
+          <DatesButton choice={choice} open={datesOpen} onToggle={() => (setDatesOpen(!datesOpen), setChoosing(false))} />
+          <Button onClick={() => (setChoosing(!choosing), setDatesOpen(false))}>{label} ▾</Button>
           {d && (
             <Button icon="download" onClick={() => (log('csv'), downloadCsv(d))}>
               Download CSV
@@ -75,6 +86,7 @@ export function OwnerReportPage({ embedded = false, storeIds, setStoreIds }: { e
         </>
       }
     >
+      {datesOpen && <DatesPanel paper choice={choice} onChange={setChoice} />}
       {choosing && (
         <div className="mb-4 rounded-md border border-neutral-300 p-3 print:hidden">
           <div className="mb-2 flex flex-wrap items-center gap-3 text-[12px]">
@@ -105,6 +117,13 @@ function Body({ d }: { d: Report }) {
     return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null
   }
   const sales = sum((e) => e.now.salesCents)
+  const hasBefore = shops.some((s) => s.extras?.before)
+  const salesBefore = hasBefore ? shops.reduce((a, s) => a + (s.extras?.before?.salesCents ?? 0), 0) : null
+  // Days with sales in each period, so a shorter record (the feed started partway) is said, not hidden.
+  const daysNow = shops.reduce((a, s) => a + (s.extras?.now.days ?? 0), 0)
+  const daysBefore = shops.reduce((a, s) => a + (s.extras?.before?.days ?? 0), 0)
+  const short = hasBefore && daysBefore < daysNow * 0.9 ? ` (sales on ${Math.round((daysBefore / Math.max(1, daysNow)) * 100)}% as many days)` : ''
+  const was = (f: (e: Extras) => number | null | undefined, fmt: (v: number | null) => string) => (hasBefore ? `was ${fmt(mean(shops.map((s) => (s.extras ? (f(s.extras) ?? null) : null))))}` : '')
   const growth = mean(shops.map((s) => mv(s, 'salesGrowthPct')))
   const spread = (['A', 'B', 'C', 'D', 'F'] as Letter[]).map((l) => [l, graded.filter((s) => s.letter === l).length] as const).filter(([, n]) => n)
   const m = d.management
@@ -113,9 +132,9 @@ function Body({ d }: { d: Report }) {
     <div className="flex flex-col gap-4">
       <Section title="Headline">
         <div className="grid grid-cols-4 gap-2">
-          <Tile label="Sales" value={money(sales)} sub={growth == null ? 'No earlier sales to compare yet' : `${signedPct(growth)} growth (average)`} />
-          <Tile label="Labor (average)" value={pct(mean(shops.map((s) => s.extras?.now.laborPct ?? null)))} sub={`${money(mean(shops.map((s) => s.extras?.now.splhCents ?? null)))} sales per labor hour`} />
-          <Tile label="Average ticket" value={cents(mean(shops.map((s) => s.extras?.now.avgTicketCents ?? null)))} sub={`On time ${pct(mean(shops.map((s) => s.extras?.now.onTimePct ?? null)))}`} />
+          <Tile label="Sales" value={money(sales)} sub={`${salesBefore != null ? `was ${money(salesBefore)}${short} · ` : ''}${growth == null ? 'no year-ago sales yet' : `${signedPct(growth)} growth (average)`}`} />
+          <Tile label="Labor (average)" value={pct(mean(shops.map((s) => s.extras?.now.laborPct ?? null)))} sub={`${was((e) => e.before?.laborPct, pct)}${hasBefore ? ' · ' : ''}${money(mean(shops.map((s) => s.extras?.now.splhCents ?? null)))} sales per labor hour`} />
+          <Tile label="Average ticket" value={cents(mean(shops.map((s) => s.extras?.now.avgTicketCents ?? null)))} sub={`${was((e) => e.before?.avgTicketCents, cents)}${hasBefore ? ' · ' : ''}On time ${pct(mean(shops.map((s) => s.extras?.now.onTimePct ?? null)))}`} />
           <Tile label="Money at stake" value={money(m.moneyTotal.laborOverCents + m.moneyTotal.compCents)} sub={`Labor over target ${money(m.moneyTotal.laborOverCents)} · comps ${money(m.moneyTotal.compCents)}`} />
         </div>
         {spread.length > 0 && (
@@ -139,18 +158,18 @@ function Body({ d }: { d: Report }) {
         )}
       </Section>
 
-      <Section title="Shops at a glance">
+      <Section title="Shops at a glance" note={hasBefore ? `Small numbers underneath: ${d.names.before}. Growth is against the same weeks last year when there's a year of sales.` : undefined}>
         <Table
           head={['Shop', 'Grade', 'Sales', 'Growth', 'Labor %', 'Sales / labor hr', 'Ticket', 'On time', 'Turnover', 'Comps']}
           rows={shops.map((s) => [
             s.store,
             <Grade s={s} />,
-            money(s.extras?.now.salesCents),
+            <Two v={money(s.extras?.now.salesCents)} was={s.extras?.before ? `${money(s.extras.before.salesCents)}${s.extras.before.days < s.extras.now.days * 0.9 ? ` (${s.extras.before.days} days)` : ''}` : null} />,
             signedPct(mv(s, 'salesGrowthPct')),
-            pct(s.extras?.now.laborPct),
-            money(s.extras?.now.splhCents),
-            cents(s.extras?.now.avgTicketCents),
-            pct(s.extras?.now.onTimePct),
+            <Two v={pct(s.extras?.now.laborPct)} was={s.extras?.before ? pct(s.extras.before.laborPct) : null} />,
+            <Two v={money(s.extras?.now.splhCents)} was={s.extras?.before ? money(s.extras.before.splhCents) : null} />,
+            <Two v={cents(s.extras?.now.avgTicketCents)} was={s.extras?.before ? cents(s.extras.before.avgTicketCents) : null} />,
+            <Two v={pct(s.extras?.now.onTimePct)} was={s.extras?.before ? pct(s.extras.before.onTimePct) : null} />,
             pct(mv(s, 'turnoverPct')),
             pct(mv(s, 'compPct')),
           ])}
@@ -170,7 +189,7 @@ function Body({ d }: { d: Report }) {
         </Section>
       )}
 
-      <Section title="Trends, 13 weeks" note="First 4 weeks against the last 4. Steady = within 3% (or 1 point for percentages).">
+      <Section title={hasBefore ? `Trends: ${d.names.now} against ${d.names.before}` : `Trends, ${d.names.now}`} note={`${hasBefore ? 'Sales as an average week, so periods of different lengths compare.' : 'First 4 weeks against the last 4.'} Steady = within 3% (or 1 point for percentages). The line is week by week.`}>
         <Table
           head={['Shop', ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => TREND_LABEL[k])]}
           rows={shops.map((s) => [s.store, ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => <TrendCell t={s.trends.find((t) => t.key === k)} weeks={s.extras?.weeks ?? []} k={k} />)])}
@@ -201,7 +220,7 @@ function Body({ d }: { d: Report }) {
 
       <Section title="For upper management">
         <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-          <List title="Money at stake (13 weeks)" empty="No labor over target or comps on record.">
+          <List title={`Money at stake (${d.names.now})`} empty="No labor over target or comps on record.">
             {m.money
               .filter((x) => (x.laborOverCents ?? 0) + (x.compCents ?? 0) > 0)
               .sort((a, b) => (b.laborOverCents ?? 0) + (b.compCents ?? 0) - ((a.laborOverCents ?? 0) + (a.compCents ?? 0)))
@@ -213,7 +232,7 @@ function Body({ d }: { d: Report }) {
           <List title="Learn from (best in each area)" empty="Pick two or more shops to compare.">
             {m.learnFrom.map((x) => `${AREA_LABEL[x.area]}: ${x.store} (${x.letter ?? '—'}, ${Math.round(x.score)})`)}
           </List>
-          <List title="Leadership bench (ready for the next role)" empty="Nobody marked ready yet.">
+          <List title="Leadership bench (as of today)" empty="Nobody marked ready yet.">
             {[...m.bench.map((b) => `${b.store}: ${b.people.map((p) => `${p.name} (${ROLE_LABEL[p.role as Role] ?? p.role})`).join(', ')}`), ...(m.noBench.length ? [`No one ready at ${m.noBench.length} shop${m.noBench.length === 1 ? '' : 's'}: ${m.noBench.join(', ')}`] : [])]}
           </List>
           <List title="Over capacity (weekly rush hours with more drink work than the station can take)" empty="No station over capacity, or no drink data yet.">
@@ -224,7 +243,7 @@ function Body({ d }: { d: Report }) {
           </List>
         </div>
       </Section>
-      <p className="text-[9.5px] text-neutral-600">Recommendations are written by Crew from the numbers, not by AI, and are meant to start a conversation. Grades and "other shops" averages count all of the viewer's shops. Numbers without enough data are left out.</p>
+      <p className="text-[9.5px] text-neutral-600">Recommendations are written by Crew from the numbers, not by AI, and are meant to start a conversation. Grades and "other shops" averages count all of the viewer's shops. Numbers without enough data are left out.{d.live ? '' : ' This period ended more than two weeks ago, so things only known today (overdue items, people stalled, answer times) aren\'t graded; the leadership bench is as of today.'}</p>
     </div>
   )
 }
@@ -256,9 +275,18 @@ function Grade({ s }: { s: ShopGrade }) {
   )
 }
 
+function Two({ v, was }: { v: string; was: string | null }) {
+  return (
+    <span className="whitespace-nowrap">
+      {v}
+      {was != null && <span className="block text-[9.5px] text-neutral-500">{was}</span>}
+    </span>
+  )
+}
+
 function TrendCell({ t, weeks, k }: { t: Trend | undefined; weeks: Week[]; k: TrendKey }) {
   const vals = weeks.map((w) => (k === 'salesCents' ? (w.salesCents > 0 ? w.salesCents : null) : w[k]))
-  if (!t || t.dir == null) return <span className="text-neutral-500">Not enough weeks</span>
+  if (!t || t.dir == null) return <span className="text-neutral-500">No data to compare</span>
   const unit = k === 'laborPct' || k === 'onTimePct' ? ' pts' : '%'
   return (
     <span className="flex items-center gap-1.5 whitespace-nowrap">
@@ -380,7 +408,7 @@ function downloadCsv(d: Report) {
   const csv = [head, ...rows].map((r) => r.map((c) => esc(String(c))).join(',')).join('\n')
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-  a.download = `shop-report-${d.range.to}.csv`
+  a.download = `shop-report-${d.range.from}-to-${d.range.to}.csv`
   a.click()
   URL.revokeObjectURL(a.href)
 }

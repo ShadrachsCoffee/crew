@@ -13,12 +13,13 @@ import { OrderReportPage } from './Orders'
 import { OwnerReportPage } from './OwnerReport'
 import { PayrollReportPage } from './Payroll'
 import { ShopReportPage } from './ShopReport'
+import { DatesButton, DatesPanel, useReportDates, type DatesChoice, type ReportDatesValue } from './ReportDates'
 
-type Pick = { storeIds: number[]; setStoreIds: (f: (p: number[]) => number[]) => void }
+type Pick = { storeIds: number[]; setStoreIds: (f: (p: number[]) => number[]) => void; dates: ReportDatesValue; datesChoice: DatesChoice; setDatesChoice: (c: DatesChoice) => void }
 
 export const REPORT_TABS = [
   { key: 'shops', label: 'Shops', page: ShopReportPage },
-  { key: 'owner', label: 'Owner report', page: (p: Pick) => <OwnerReportPage embedded storeIds={p.storeIds} setStoreIds={p.setStoreIds} /> },
+  { key: 'owner', label: 'Owner report', page: (p: Pick) => <OwnerReportPage embedded storeIds={p.storeIds} setStoreIds={p.setStoreIds} datesChoice={p.datesChoice} setDatesChoice={p.setDatesChoice} /> },
   { key: 'managers', label: 'Managers', page: ManagerReportPage },
   { key: 'payroll', label: 'Payroll', page: PayrollReportPage },
   { key: 'orders', label: 'Orders', page: OrderReportPage },
@@ -62,15 +63,18 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
   const { me } = useApp()
   const shops = me.managedStores
   const [picked, setPicked] = useState<number[]>(() => savedPick().filter((id) => shops.some((s) => s.id === id)))
-  const [choosing, setChoosing] = useState(false)
+  const [choosing, setChoosing] = useState<'shops' | 'dates' | null>(null)
   useEffect(() => sessionStorage.setItem(PICK_KEY, JSON.stringify(picked)), [picked])
+  // The dates every tab runs on (Dec 17, 2026); Payroll stays by pay period.
+  const dates = useReportDates()
   const tab = REPORT_TABS.find((t) => t.key === params.tab)
   if (!tab) return <Redirect to="/reports/shops" replace />
   const Page = tab.page as (p: Pick) => React.ReactNode
   // The Owner report has its own printable page and shop picker; every other tab prints the page as it is on screen.
   const printable = tab.key !== 'owner'
+  const dated = tab.key !== 'payroll'
   const print = () => {
-    api('/reports/printed', { method: 'POST', body: { report: tab.key, storeIds: picked } }).catch(() => undefined)
+    api('/reports/printed', { method: 'POST', body: { report: tab.key, storeIds: picked, ...(dated ? { range: dates.value.range, compare: dates.value.compare } : {}) } }).catch(() => undefined)
     window.print()
   }
   const setStoreIds = (f: (p: number[]) => number[]) => setPicked(f)
@@ -83,8 +87,9 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
         <TabLinks label="Reports" current={`/reports/${tab.key}`} tabs={REPORT_TABS.map((t) => ({ href: `/reports/${t.key}`, label: t.label, count: t.key === 'orders' ? me.transferIssues : 0 }))} />
         {printable && (
           <div className="flex flex-wrap gap-2">
+            {dated && <DatesButton choice={dates.choice} open={choosing === 'dates'} onToggle={() => setChoosing(choosing === 'dates' ? null : 'dates')} />}
             {shops.length > 1 && (
-              <Button icon="store" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+              <Button icon="store" aria-expanded={choosing === 'shops'} onClick={() => setChoosing(choosing === 'shops' ? null : 'shops')}>
                 {label} ▾
               </Button>
             )}
@@ -94,7 +99,8 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
           </div>
         )}
       </div>
-      {printable && choosing && (
+      {printable && dated && choosing === 'dates' && <DatesPanel choice={dates.choice} onChange={dates.setChoice} note={tab.key === 'shops' ? 'The Shops checklist is always as of today; Shop grades below follow these dates.' : undefined} />}
+      {printable && choosing === 'shops' && (
         <div className="mb-5 rounded-xl border border-line bg-surface p-3 print:hidden">
           <div className="mb-2 flex flex-wrap items-center gap-3 text-[12.5px]">
             <b>Shops in this report</b>
@@ -115,12 +121,15 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
           <img src="/CircleS-LightMode.svg" alt="" className="h-8 w-8" />
           <div className="flex-1">
             <div className="text-[13px] font-semibold">Shadrach's Coffee</div>
-            <div className="text-[11px]">{picked.length ? names.join(', ') : 'All shops'}</div>
+            <div className="text-[11px]">
+              {picked.length ? names.join(', ') : 'All shops'}
+              {dated ? ` · ${dates.value.names.now} compared with ${dates.value.names.before}` : ''}
+            </div>
           </div>
           <div className="text-[11px]">{fmtDateLong(localToday())}</div>
         </header>
       )}
-      <Page storeIds={picked} setStoreIds={setStoreIds} />
+      <Page storeIds={picked} setStoreIds={setStoreIds} dates={dates.value} datesChoice={dates.choice} setDatesChoice={dates.setChoice} />
       {printable && (
         <footer className="mt-4 hidden justify-between border-t border-neutral-300 pt-2 text-[10px] print:flex">
           <span>

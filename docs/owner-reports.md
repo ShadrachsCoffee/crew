@@ -13,7 +13,9 @@ Regional managers and admins pull a printable report to take to the owner. It br
 
 ## 2. Period
 
-The last **13 whole Mon–Sat weeks**, the same as shop grades, compared with the 13 weeks before and (for sales and orders) the same weeks last year when there's a year of data. Week-by-week trends cover the same 13 weeks.
+Usually the last **13 whole Mon–Sat weeks**, the same as shop grades, compared with the 13 weeks before and (for sales and orders) the same weeks last year when there's a year of data.
+
+**Any period** *(requested by Dustin, Dec 17, 2026)*: the Dates control (shared with the other Reports tabs) picks Last week, Last 4 weeks, Last 13 weeks, Last quarter, This quarter so far, Year to date, Last year or custom dates (a year or less), and compares it with the period before (same number of weeks; the quarter or year before), the same time last year (52 weeks back; calendar dates for quarters and years) or custom dates. Grades, numbers and recommendations are worked out for the chosen period; trends compare it with the compare period (sales as an average week), and the period's numbers show the compare period's underneath. A compare period with fewer days of sales says so. Things only known today (overdue items, people stalled, answer times, open transfers) are graded only when the period ends within the last two weeks; the leadership bench is always as of today. Short periods need fewer days before a number counts (about three quarters of the open days, at most 12). Rules in `shared/reportRange.ts`.
 
 ## 3. What's in it
 

@@ -86,8 +86,8 @@ function AreaDetail({ a }: { a: AreaResult }) {
   )
 }
 
-export function GradesPanel({ className, storeIds = [] }: { className?: string; storeIds?: number[] }) {
-  const q = useApi<GradesReport>('/reports/grades')
+export function GradesPanel({ className, storeIds = [], query }: { className?: string; storeIds?: number[]; query?: string }) {
+  const q = useApi<GradesReport>(`/reports/grades${query ? `?${query}` : ''}`)
   const [open, setOpen] = useState<{ storeId: number; area: Area | null } | null>(null)
   if (q.isLoading) return <Panel className={className} title="Shop grades"><Loading /></Panel>
   if (!q.data?.shops.length) return null

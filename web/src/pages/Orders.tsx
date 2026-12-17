@@ -3,6 +3,7 @@ import { fmtDate, fmtMoney, fmtTimeIn, utcToZoned } from '../../../shared/dates'
 import { describeChange, fmtDeadline, fmtLateBy, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption } from '../../../shared/orders'
 import { useApp } from '../App'
 import { TransferReport } from './Transfers'
+import { RecsPanel, Was, type ReportDatesValue } from './ReportDates'
 import { api, useAction, useApi } from '../lib/api'
 import { Button, Checkbox, cx, Empty, ErrorNote, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Stat, Textarea, toast } from '../ui/kit'
 
@@ -579,26 +580,30 @@ interface ReportRow {
   lastSentAt: number | null
   orders: number
   changedByShop: number
+  before?: { onTime: number; late: number; none: number; onTimeRate: number | null; avgMinutesLate: number | null } | null
   recent: { id: number; deliveryDate: string; status: string; sentAt: number; sentBy: string; deadlineAt: number; late: boolean; items: number; changedAt: number | null }[]
 }
 
-export function OrderReportPage({ storeIds = [] }: { storeIds?: number[] }) {
+export function OrderReportPage({ storeIds = [], dates }: { storeIds?: number[]; dates?: ReportDatesValue }) {
   const [weeks, setWeeks] = useState(8)
   const picked = storeIds.length ? `&storeIds=${storeIds.join(',')}` : ''
-  const q = useApi<{ weeks: number; from: string; rows: ReportRow[] }>(`/orders/report?weeks=${weeks}${picked}`)
+  // Reports dates (Dec 17, 2026) replace the 4/8/13-week choice and add the compare period.
+  const q = useApi<{ weeks: number; from: string; rows: ReportRow[]; recs: { store: string; text: string }[]; compare: { from: string; to: string } | null }>(`/orders/report?weeks=${weeks}${picked}${dates ? `&${dates.query}` : ''}`)
   const [open, setOpen] = useState<number | null>(null)
   const rows = q.data?.rows ?? []
   const total = rows.reduce((a, r) => ({ onTime: a.onTime + r.onTime, late: a.late + r.late, none: a.none + r.none }), { onTime: 0, late: 0, none: 0 })
   const worst = rows.filter((r) => r.late > 0).slice(0, 3)
   const lateRows = rows.filter((r) => r.avgMinutesLate != null)
   const avgLate = lateRows.length ? lateRows.reduce((a, r) => a + r.avgMinutesLate! * r.late, 0) / lateRows.reduce((a, r) => a + r.late, 0) : null
+  const cmp = dates && q.data?.compare ? rows.reduce((a, r) => ({ onTime: a.onTime + (r.before?.onTime ?? 0), late: a.late + (r.before?.late ?? 0), none: a.none + (r.before?.none ?? 0) }), { onTime: 0, late: 0, none: 0 }) : null
+  const rate = (t: { onTime: number; late: number }) => (t.onTime + t.late ? `${Math.round((t.onTime / (t.onTime + t.late)) * 100)}%` : '–')
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="Order report"
-        subtitle="Warehouse orders (due Monday 12 PM for Tuesday, Thursday 12 PM for Friday) and transfers between shops"
+        subtitle={`Warehouse orders (due Monday 12 PM for Tuesday, Thursday 12 PM for Friday) and transfers between shops${dates ? ` · ${dates.names.now}, compared with ${dates.names.before}` : ''}`}
         actions={
-          <Select aria-label="Period" className="w-36" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+          dates ? undefined : <Select aria-label="Period" className="w-36" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
             {[4, 8, 13].map((w) => (
               <option key={w} value={w}>
                 Last {w} weeks
@@ -614,11 +619,12 @@ export function OrderReportPage({ storeIds = [] }: { storeIds?: number[] }) {
       ) : (
         <>
           <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="On time" value={total.onTime + total.late ? `${Math.round((total.onTime / (total.onTime + total.late)) * 100)}%` : '–'} />
-            <Stat label="Late orders" value={String(total.late)} />
-            <Stat label="Deliveries with no order" value={String(total.none)} />
+            <Stat label="On time" value={rate(total)} sub={cmp ? `was ${rate(cmp)}` : undefined} />
+            <Stat label="Late orders" value={String(total.late)} sub={cmp ? `was ${cmp.late}` : undefined} />
+            <Stat label="Deliveries with no order" value={String(total.none)} sub={cmp ? `was ${cmp.none}` : undefined} />
             <Stat label="Late by, on average" value={avgLate != null ? fmtLateBy(avgLate) : '–'} sub={worst.length ? `Most late: ${worst.map((r) => r.store).join(', ')}` : undefined} />
           </div>
+          {q.data.recs && <RecsPanel recs={q.data.recs} period={dates?.names.now ?? `the last ${weeks} weeks`} />}
           <Panel pad={false}>
             <div className="overflow-x-auto">
               <table className="w-full text-[13px]">
@@ -650,6 +656,7 @@ export function OrderReportPage({ storeIds = [] }: { storeIds?: number[] }) {
                         <td className="px-2 py-2.5 text-right tabular-nums text-muted">{r.none}</td>
                         <td className="px-2 py-2.5 text-right">
                           {r.onTimeRate == null ? <span className="text-faint">No orders</span> : <Pill status={r.onTimeRate >= 0.9 ? 'success' : r.onTimeRate >= 0.75 ? 'pending' : 'accent'}>{Math.round(r.onTimeRate * 100)}%</Pill>}
+                          {cmp && r.before?.onTimeRate != null && <Was v={`${Math.round(r.before.onTimeRate * 100)}%`} />}
                         </td>
                         <td className="hidden px-2 py-2.5 text-right tabular-nums text-muted xl:table-cell">{r.changedByShop}</td>
                         <td className="hidden whitespace-nowrap px-3 py-2.5 text-muted xl:table-cell">{r.lastSentAt ? when(r.lastSentAt, r.timezone) : '–'}</td>
@@ -682,7 +689,7 @@ export function OrderReportPage({ storeIds = [] }: { storeIds?: number[] }) {
         </>
       )}
       <p className="mt-2 text-[12px] text-faint">Each delivery counts once, by the first order sent for it. "No order" means nothing was sent for that delivery; shops don't always need one. Late orders are still delivered. Click a store for its recent orders.</p>
-      {q.data && <TransferReport weeks={weeks} storeIds={storeIds} />}
+      {q.data && <TransferReport weeks={weeks} storeIds={storeIds} dates={dates?.query} period={dates?.names.now} />}
     </div>
   )
 }

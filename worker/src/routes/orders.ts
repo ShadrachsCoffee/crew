@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { and, asc, desc, eq, gt, gte, inArray, lt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { allStores, audit, body, displayName, fail, intParam, myManagedStoreIds, pickStores, requireAccess, usersByIds, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
+import { reportPeriods } from '../lib/reportPeriods'
+import { orderRecs } from '../../../shared/reportRecs'
 import { sendEmail } from '../lib/email'
 import { pickListPdf, toBase64, type PickList } from '../lib/pickListPdf'
 import { calendarDays, sendAlerts } from './calendar'
@@ -370,15 +372,25 @@ orderRoutes.get('/report', async (c) => {
   const user = c.get('user')
   requireAccess(user, 'admin', 'regional')
   const weeks = [4, 8, 13].includes(Number(c.req.query('weeks'))) ? Number(c.req.query('weeks')) : 8
+  const p = reportPeriods((k) => c.req.query(k))
   const s = await loadOrderSettings(db)
   const stores = pickStores((await allStores(db)).filter((x) => x.kind === 'store' && canOverseeStore(user, x.id) && !s.storeIdsOff.includes(x.id)), c.req.query('storeIds'))
   const now = Date.now()
-  const from = addDays(todayIn(TZ), -weeks * 7)
+  // A chosen period (Reports dates), else the last 4, 8 or 13 weeks; the compare period loads with it.
+  const from = p.range?.from ?? addDays(todayIn(TZ), -weeks * 7)
+  const to = p.range?.to ?? todayIn(TZ)
+  const lo = p.compare && p.compare.from < from ? p.compare.from : from
   const sent = stores.length
-    ? await db.select().from(schema.orders).where(and(inArray(schema.orders.storeId, stores.map((x) => x.id)), inArray(schema.orders.status, ['sent', 'delivered']), gte(schema.orders.deliveryDate, from)))
+    ? await db.select().from(schema.orders).where(and(inArray(schema.orders.storeId, stores.map((x) => x.id)), inArray(schema.orders.status, ['sent', 'delivered']), gte(schema.orders.deliveryDate, lo)))
     : []
   const adj = await loadAdjust(db)
-  const closed = await Promise.all(stores.map((st) => closedDeliveryDays(db, st.id, from, todayIn(st.timezone), s, adj)))
+  const closed = await Promise.all(stores.map((st) => closedDeliveryDays(db, st.id, lo, todayIn(st.timezone), s, adj)))
+  // Deliveries before a shop's first order in Crew aren't counted: it wasn't ordering through Crew yet.
+  const firsts = stores.length
+    ? new Map(
+        (await db.select({ storeId: schema.orders.storeId, first: sql<string>`min(${schema.orders.deliveryDate})` }).from(schema.orders).where(and(inArray(schema.orders.storeId, stores.map((x) => x.id)), inArray(schema.orders.status, ['sent', 'delivered']))).groupBy(schema.orders.storeId)).map((r) => [r.storeId, r.first]),
+      )
+    : new Map<number, string>()
   const people = new Map((await usersByIds(db, [...new Set(sent.map((o) => o.sentBy!).filter(Boolean))])).map((u) => [u.id, displayName(u)]))
   const itemCount = new Map<number, number>()
   for (let i = 0; i < sent.length; i += 90) {
@@ -387,16 +399,24 @@ orderRoutes.get('/report', async (c) => {
   }
   const rows = stores
     .map((st, i) => {
-      const mine = sent.filter((o) => o.storeId === st.id)
-      const stats = orderStats(pastDeliveries(from, now, st.timezone, s, closed[i], adj), mine.map((o) => ({ deliveryDate: o.deliveryDate, sentAt: o.sentAt!, late: !!o.late, deadlineAt: o.deadlineAt })))
+      const all = sent.filter((o) => o.storeId === st.id)
+      const mine = all.filter((o) => o.deliveryDate >= from && o.deliveryDate <= to)
+      const statsFor = (a: string, b: string) =>
+        orderStats(
+          pastDeliveries(a, now, st.timezone, s, closed[i], adj).filter((d) => d <= b && firsts.has(st.id) && d >= firsts.get(st.id)!),
+          all.filter((o) => o.deliveryDate >= a && o.deliveryDate <= b).map((o) => ({ deliveryDate: o.deliveryDate, sentAt: o.sentAt!, late: !!o.late, deadlineAt: o.deadlineAt })),
+        )
+      const stats = statsFor(from, to)
+      const b = p.compare ? statsFor(p.compare.from, p.compare.to) : null
+      const before = b ? { onTime: b.onTime, late: b.late, none: b.none, onTimeRate: b.onTimeRate, avgMinutesLate: b.avgMinutesLate } : null
       const recent = [...mine]
         .sort((a, b) => b.deliveryDate.localeCompare(a.deliveryDate) || b.sentAt! - a.sentAt!)
         .slice(0, 10)
         .map((o) => ({ id: o.id, deliveryDate: o.deliveryDate, status: o.status, sentAt: o.sentAt!, sentBy: people.get(o.sentBy!) ?? '?', deadlineAt: o.deadlineAt!, late: !!o.late, items: itemCount.get(o.id) ?? 0, changedAt: o.changedAt }))
-      return { storeId: st.id, store: st.name, timezone: st.timezone, ...stats, orders: mine.length, changedByShop: mine.filter((o) => o.changedAt).length, recent }
+      return { storeId: st.id, store: st.name, timezone: st.timezone, ...stats, before, orders: mine.length, changedByShop: mine.filter((o) => o.changedAt).length, recent }
     })
     .sort((a, b) => (a.onTimeRate ?? 2) - (b.onTimeRate ?? 2) || a.store.localeCompare(b.store))
-  return c.json({ weeks, from, rows, settings: { deliveryWeekdays: s.deliveryWeekdays, deadlineDaysBefore: s.deadlineDaysBefore, deadlineMinutes: s.deadlineMinutes } })
+  return c.json({ weeks, from, to, compare: p.compare ?? null, names: p.names, recs: orderRecs(rows, p.compare ? p.names : undefined), rows, settings: { deliveryWeekdays: s.deliveryWeekdays, deadlineDaysBefore: s.deadlineDaysBefore, deadlineMinutes: s.deadlineMinutes } })
 })
 
 // ---- Warehouse (Admins, view only): every shop's order for a delivery and the combined pick list ----
