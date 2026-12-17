@@ -1,11 +1,12 @@
 // Store data (docs/store-data.md): one shop's dashboard from Touchpoint and Crew. Store managers (their shop),
 // regionals (their shops) and admins; not covering Assistant Managers (it shows labor cost). Math in shared/storeData.ts.
 import { Hono } from 'hono'
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne } from 'drizzle-orm'
+import { desc, inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { displayName, fail, intParam, requireManager, storeById, type AppEnv } from '../lib/core'
 import { shopFacts } from '../lib/insights'
-import { addDays, mondayOf, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
+import { loadShopData } from '../lib/storeData'
+import { addDays, mondayOf, todayIn } from '../../../shared/dates'
 import { POSITIONS, ROLE_LABEL } from '../../../shared/constants'
 import {
   PERIODS,
@@ -18,13 +19,11 @@ import {
   register,
   totals,
   weekStarts,
-  type CashierRow,
-  type ClockSpan,
   type Period,
-  type SaleHour,
-  type ScheduledShift,
 } from '../../../shared/storeData'
 import { averageRating } from '../../../shared/teamRecords'
+import { SCORECARD_WEEKS, scorecard } from '../../../shared/scorecard'
+import { personFor } from './people'
 
 export const storeDataRoutes = new Hono<AppEnv>()
 
@@ -49,68 +48,11 @@ storeDataRoutes.get('/', async (c) => {
   const trend = weekStarts(lastWeek, TREND_WEEKS)
   const loadFrom = [prevFrom, trend[0]].sort()[0]
 
-  const P = schema.punches
-  const [salesRows, cashierRows, punches, shifts, people, flags, matchedIds] = await Promise.all([
-    db
-      .select({ date: schema.touchpointHourlySales.businessDate, hour: schema.touchpointHourlySales.hour, cents: schema.touchpointHourlySales.salesCents })
-      .from(schema.touchpointHourlySales)
-      .where(and(eq(schema.touchpointHourlySales.storeId, storeId), gte(schema.touchpointHourlySales.businessDate, loadFrom), lte(schema.touchpointHourlySales.businessDate, to))),
-    db
-      .select()
-      .from(schema.touchpointCashierDays)
-      .where(and(eq(schema.touchpointCashierDays.storeId, storeId), gte(schema.touchpointCashierDays.date, loadFrom), lte(schema.touchpointCashierDays.date, to))),
-    db
-      .select({ userId: P.userId, ext: P.externalId, type: P.type, at: P.at })
-      .from(P)
-      .where(and(eq(P.storeId, storeId), eq(P.source, 'touchpoint'), isNotNull(P.externalId), gte(P.at, zonedToUtc(loadFrom, 0, tz)), lt(P.at, zonedToUtc(addDays(to, 1), 0, tz)), isNull(P.deletedAt))),
-    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, storeId), gte(schema.shifts.date, loadFrom), lte(schema.shifts.date, to))),
-    db.select().from(schema.users).where(eq(schema.users.storeId, storeId)),
-    db
-      .select({ userId: schema.attendanceFlags.userId, date: schema.attendanceFlags.date, kind: schema.attendanceFlags.kind })
-      .from(schema.attendanceFlags)
-      .where(and(eq(schema.attendanceFlags.storeId, storeId), gte(schema.attendanceFlags.date, prevFrom), lte(schema.attendanceFlags.date, to), ne(schema.attendanceFlags.status, 'disregarded'))),
-    db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.storeId, storeId), isNotNull(schema.users.touchpointEmployeeId))),
-  ])
-
-  // Touchpoint shifts → clock spans in store time, split around breaks.
-  const byShift = new Map<string, { userId: number; in?: number; out?: number; breaks: [number, number | null][] }>()
-  for (const p of punches) {
-    const k = `${p.userId}|${p.ext}`
-    const s = byShift.get(k) ?? { userId: p.userId, breaks: [] }
-    if (p.type === 'clock_in') s.in = p.at
-    if (p.type === 'clock_out') s.out = p.at
-    if (p.type === 'break_start') s.breaks.push([p.at, null])
-    if (p.type === 'break_end' && s.breaks.length) s.breaks[s.breaks.length - 1][1] = p.at
-    byShift.set(k, s)
-  }
-  const clock: ClockSpan[] = []
-  for (const s of byShift.values()) {
-    if (s.in == null || s.out == null || s.out <= s.in) continue
-    const start = utcToZoned(s.in, tz)
-    const min = (ms: number) => start.minutes + Math.round((ms - s.in!) / 60_000)
-    let at = s.in
-    for (const [b, e] of s.breaks.sort((x, y) => x[0] - y[0])) {
-      if (b <= at || b >= s.out) continue
-      clock.push({ userId: s.userId, date: start.date, inMin: min(at), outMin: min(b) })
-      at = e != null && e < s.out ? e : s.out
-    }
-    if (at < s.out) clock.push({ userId: s.userId, date: start.date, inMin: min(at), outMin: min(s.out) })
-  }
-
-  const sales: SaleHour[] = salesRows
-  const cashiers: CashierRow[] = cashierRows
-  const wages = new Map(people.filter((p) => p.wageCents != null).map((p) => [p.id, p.wageCents!]))
-  const scheduled: ScheduledShift[] = shifts.map((s) => ({ userId: s.userId, date: s.date, startMin: utcToZoned(s.startsAt, tz).minutes, segments: s.segments }))
+  const data = await loadShopData(db, store, [loadFrom, prevFrom].sort()[0], to)
+  const { sales, cashiers, clock, shifts, people, wages, scheduled, onTime } = data
+  const matchedIds = people.filter((p) => p.touchpointEmployeeId != null)
   const nameOf = new Map(people.map((p) => [p.id, displayName(p)]))
   const name = (id: number | null) => (id != null ? (nameOf.get(id) ?? 'Someone who left') : null)
-
-  // On time: past shifts on days with timecards, less late clock-ins and no clock-ins (not disregarded).
-  const clockDays = new Set(clock.map((k) => k.date))
-  const onTime = (a: string, b: string) => {
-    const checked = shifts.filter((s) => s.date >= a && s.date <= b && clockDays.has(s.date)).length
-    const flagged = flags.filter((f) => f.date >= a && f.date <= b).length
-    return checked ? Math.round(((checked - Math.min(flagged, checked)) / checked) * 1000) / 10 : null
-  }
 
   const now = totals(sales, cashiers, clock, wages, from, to)
   const prev = totals(sales, cashiers, clock, wages, prevFrom, prevTo)
@@ -195,4 +137,28 @@ storeDataRoutes.get('/', async (c) => {
     positions,
     team,
   })
+})
+
+// Employee scorecard (docs/shop-grades.md §2): one person against their shop, last 13 whole weeks.
+// Same people as their record: the store manager (their shop), the regional and admins; never their own.
+storeDataRoutes.get('/person/:id', async (c) => {
+  const db = c.get('db')
+  const u = await personFor(db, c.get('user'), intParam(c.req.param('id')))
+  if (u.storeId == null) return c.json({ range: null, lines: [], summary: null })
+  const store = await storeById(db, u.storeId)
+  const today = todayIn(store.timezone)
+  const to = addDays(mondayOf(today), -2)
+  const from = addDays(mondayOf(today), -7 * SCORECARD_WEEKS)
+  const data = await loadShopData(db, store, from, to)
+  const reg = register(data.cashiers, from, to, 0)
+  const clockDays = new Set(data.clock.map((k) => k.date))
+  const sc = scorecard({
+    userId: u.id,
+    register: { them: reg.people.find((p) => p.userId === u.id) ?? null, shop: reg.shop },
+    positions: positionPeople(data.sales, data.clock, data.scheduled, from, to),
+    onTime: { them: data.onTime(from, to, u.id), shop: data.onTime(from, to), shiftsChecked: data.shifts.filter((s) => s.userId === u.id && clockDays.has(s.date)).length },
+    late: data.flags.filter((f) => f.userId === u.id && f.kind === 'late').length,
+    noClockIn: data.flags.filter((f) => f.userId === u.id && f.kind === 'no_show').length,
+  })
+  return c.json({ range: { from, to }, store: store.name, ...sc })
 })

@@ -21,7 +21,7 @@ export const peopleRoutes = new Hono<AppEnv>()
 
 type UserRow = typeof schema.users.$inferSelect
 
-async function personFor(db: DB, viewer: CurrentUser, id: number): Promise<UserRow> {
+export async function personFor(db: DB, viewer: CurrentUser, id: number): Promise<UserRow> {
   const u = await db.query.users.findFirst({ where: eq(schema.users.id, id) })
   if (!u) fail(404, 'Person not found.')
   if (u.id === viewer.id) fail(403, viewer.access === 'admin' ? 'Another admin keeps your record.' : 'Your regional manager keeps your record.')

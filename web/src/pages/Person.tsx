@@ -1,4 +1,5 @@
 import { TrainingPanel } from './Training'
+import { ScorecardPanel } from './Scorecard'
 // The person page (docs/team-records.md §4): everything about one team member, plus reviews and coaching notes.
 import { birthdayText } from '../../../shared/birthdays'
 import { useEffect, useState } from 'react'
@@ -393,6 +394,8 @@ export function PersonPage() {
               </div>
             </Panel>
           )}
+
+          <ScorecardPanel userId={p.id} />
 
           {ins.data && <TrendsPanel t={ins.data.trends} positions={ins.data.shopPositions} />}
 

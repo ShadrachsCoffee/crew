@@ -1,4 +1,5 @@
 import { PromoteNow, useRoleWages, wageForRole } from './Promote'
+import { ScorecardCompact } from './Scorecard'
 import { directPromotionTo } from '../../../shared/promotions'
 // Team → Follow-ups: automatic follow-ups (check-ins, late clock-ins, raise checks) plus the
 // manager's own, each with a summary of the employee for the conversation.
@@ -324,6 +325,7 @@ function RaiseFacts({ s }: { s: Summary }) {
           </div>
         </div>
       )}
+      <ScorecardCompact userId={s.person.id} />
     </section>
   )
 }
