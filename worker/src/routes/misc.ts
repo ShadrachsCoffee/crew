@@ -392,7 +392,7 @@ adminRoutes.put('/settings', async (c) => {
         const out: Record<string, number | null> = {}
         for (const [kk, vv] of Object.entries(v as Record<string, unknown>)) {
           if (!(kk in d)) fail(422, `Unknown setting: ${key}.${k}.${kk}`)
-          if (vv !== null && (typeof vv !== 'number' || !Number.isInteger(vv) || vv < 0 || vv > 10_000)) fail(422, `${k}.${kk} must be an amount in cents.`)
+          if (vv !== null && (typeof vv !== 'number' || !Number.isInteger(vv) || vv < 0 || vv > 10_000)) fail(422, `${k}.${kk} must be ${k.endsWith('Cents') ? 'an amount in cents' : 'a whole number, 0 or more'}.`)
           out[kk] = vv as number | null
         }
         clean[k] = { ...d, ...out }

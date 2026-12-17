@@ -1,4 +1,5 @@
 import { VerseCard } from './Verses'
+import { GradesPanel } from './ShopGrades'
 import { useState } from 'react'
 import { ReviewBody } from './Person'
 import { useLocation } from 'wouter'
@@ -137,9 +138,7 @@ export function RegionalPage() {
       )}
       {!!q.data?.length && <AdminTimePanel />}
       {!!q.data?.length && <BenchPanel />}
-      <Panel className="mt-5" title="Sales & performance">
-        <p className="text-[13px] text-muted">Sales, sales per labor hour, labor cost %, average ticket, service time, and top performers across your stores appear here once Touchpoint data is imported (Phase 4).</p>
-      </Panel>
+      {!!q.data?.length && <GradesPanel className="mt-5" />}
     </div>
   )
 }

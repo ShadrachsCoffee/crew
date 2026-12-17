@@ -8,6 +8,7 @@ import { downloadUrl, localToday } from '../lib/util'
 import { ShopLayoutPanel } from './ShopLayout'
 import { CoveringPanel } from './Covering'
 import { WeeklyVersesPanel } from './Verses'
+import { AREA_LABEL, AREAS, MEASURES, type BandKey, type ShopGradeSettings } from '../../../shared/shopGrades'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
 type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'verse' | 'audit' | 'texts'
@@ -344,6 +345,73 @@ function NumField({ label, value, onChange, disabled, hint, unit, nullable, tbd 
   )
 }
 
+/** Shop grades (docs/shop-grades.md): area weights and each target's full-marks and failing points. Admins only. */
+function ShopGradeRules({ g, set, ro }: { g: ShopGradeSettings; set: (patch: Partial<ShopGradeSettings>) => void; ro: boolean }) {
+  const total = AREAS.reduce((a, x) => a + (g.weights[x] ?? 0), 0)
+  const banded = MEASURES.filter((m) => m.band)
+  const unit = (u: string) => (u === 'pct' ? '%' : u === 'pts' ? 'points' : u === 'days' ? 'days' : '')
+  return (
+    <Panel title="Shop grades">
+      <p className="max-w-2xl text-[12.5px] text-muted">
+        Weights for each area of a shop's grade (decided by Dustin, Dec 17, 2026), and the targets each number is scored against: full marks at or better than the first number, failing at or worse than the second. Targets are placeholders to tune from real data. Numbers without a target (ticket, add-ons, ring time, sales per labor hour, growth, leaders) are scored against the other shops.
+      </p>
+      <div className="mt-3 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        {AREAS.map((a) => (
+          <NumField key={a} label={AREA_LABEL[a]} unit="%" value={g.weights[a]} onChange={(v) => set({ weights: { ...g.weights, [a]: Math.max(0, Math.round(v ?? 0)) } })} disabled={ro} />
+        ))}
+      </div>
+      <p className={cx('mt-1 text-[12px]', total === 100 ? 'text-faint' : 'text-accent')}>Total {total}%{total === 100 ? '' : '. Weights are shared out in proportion, but 100 is easier to read.'}</p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[520px] text-[13px]">
+          <thead>
+            <tr className="text-left text-muted">
+              <th className="py-1.5 pr-3 font-medium">Number</th>
+              <th className="py-1.5 pr-3 font-medium">Full marks</th>
+              <th className="py-1.5 pr-3 font-medium">Failing</th>
+            </tr>
+          </thead>
+          <tbody>
+            {banded.map((m) => {
+              const k = m.band as BandKey
+              const b = g[k]
+              const put = (i: 0 | 1, v: string) => {
+                const n = Math.max(0, Number(v) || 0)
+                set({ [k]: (i === 0 ? [n, b[1]] : [b[0], n]) as [number, number] } as Partial<ShopGradeSettings>)
+              }
+              return (
+                <tr key={m.key} className="border-t border-line">
+                  <td className="py-1.5 pr-3">
+                    {m.label} <span className="text-faint">· {AREA_LABEL[m.area]}</span>
+                  </td>
+                  {([0, 1] as const).map((i) => (
+                    <td key={i} className="py-1.5 pr-3">
+                      <div className="flex items-center gap-1.5">
+                        <Input type="number" min={0} step="any" className="w-24" disabled={ro} value={b[i]} onChange={(e) => put(i, e.target.value)} />
+                        <span className="text-[12px] text-muted">{unit(m.unit)}</span>
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+            <tr className="border-t border-line">
+              <td className="py-1.5 pr-3">
+                Labor target when a shop has none set <span className="text-faint">· Cost control</span>
+              </td>
+              <td className="py-1.5 pr-3" colSpan={2}>
+                <div className="flex items-center gap-1.5">
+                  <Input type="number" min={0} step="any" className="w-24" disabled={ro} value={g.laborTargetPct} onChange={(e) => set({ laborTargetPct: Math.max(0, Number(e.target.value) || 0) })} />
+                  <span className="text-[12px] text-muted">% of sales</span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  )
+}
+
 function Rules({ editable }: { editable: boolean }) {
   const q = useApi<{ settings: Settings }>('/admin/settings')
   const [s, setS] = useState<Settings | null>(null)
@@ -499,6 +567,7 @@ function Rules({ editable }: { editable: boolean }) {
           <Checkbox checked={s.permissions.crewSeeReportCards} onChange={(v) => !ro && set('permissions', { crewSeeReportCards: v })} label="Crew can see their own report cards" />
         </div>
       </Panel>
+      <ShopGradeRules g={s.shopGrades} set={(patch) => set('shopGrades', patch)} ro={ro} />
       {editable && (
         <div className="flex items-center gap-3">
           <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => toast('Rules saved.') })}>

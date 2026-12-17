@@ -1,6 +1,6 @@
 # Shop grades and employee scorecards
 
-*Requested by Dustin, Dec 17, 2026. Weights decided by Dustin; targets are placeholders. Confirm with Robby (letter grades are new in the design system) and the owner.*
+*Requested by Dustin, Dec 17, 2026. Weights decided by Dustin; targets are placeholders. Built Dec 17, 2026 (scorecards and grades; the shop check-in is still to come). Confirm with Robby (letter grades are new in the design system) and the owner (questions in the owner guide: weights, whether store managers see their grade, targets, check-in contents).*
 
 Two views of the same Touchpoint and Crew data:
 
@@ -64,4 +64,13 @@ On each person's page (Team → name) and in raise checks, for the store manager
 - A monthly trend.
 - **No letter grade for people:** their data is uneven by position, partly estimated, and depends on when they work. A letter would look more certain than it is.
 
-Rules will live in `shared/shopGrades.ts` and `shared/storeData.ts`.
+## 3. As built (Dec 17, 2026)
+
+- **Where:** a Shop grades panel on the Regional overview (every letter opens its numbers, with the target or "against the other shops" and why anything is left out) and a Grade column on the Shop report. API `GET /reports/grades`; regionals (their shops) and admins only, never store managers.
+- **Settings → Rules → Shop grades:** area weights and every target band, plus the labor target used when a shop has none in its auto-schedule rules (25%). Saved with the other rules (audit-logged).
+- **Data:** People from the Manager report's By store numbers (12 months to the period's end; turnover only with an average team of 3+, new hires lost after 3 counted hires, retakes after 5 tests). Sales growth against the same weeks last year (364 days back) when that year has 90% of the days, else the 13 weeks before. Register numbers, labor and sales per labor hour need 12 days of data; on time and no clock-ins need 20 shifts on days with timecards. Follow-through counts late schedules, late payroll and late orders in the period; answer times, overdue items, attendance flags waiting and transfers not sorted out are today's numbers. Shops that don't order from the warehouse aren't scored on orders.
+- **Trend:** the arrow compares only the numbers both periods have, so a number that's new this period can't look like a drop. It needs a 3-point move (`trendPoints`).
+- **Not in yet:** comps and unpaid orders (the feed doesn't bring `is_unpaid` into Crew yet) and short-handed rush hours (Station workload). Both are left out of the grade until they are.
+- **Scorecards:** `GET /store-data/person/:id`, the same people who can open the person's record (never their own). Last 13 whole weeks. Register numbers after 50 orders, rush pace after 10 rush hours at a position (and 4 hours there), on time after 8 shifts with timecards. Within 5% of the shop (3 points for percentages, 5% for pace) is On par. The person page's Trends panel already shows the monthly view.
+
+Rules in `shared/shopGrades.ts` and `shared/scorecard.ts`; data gathering in `worker/src/lib/shopGrades.ts` and `worker/src/lib/storeData.ts`.

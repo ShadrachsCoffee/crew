@@ -1,0 +1,168 @@
+// Shop grades (docs/shop-grades.md): A–F per shop and area for regionals and admins. Every letter opens the numbers
+// behind it. Letter grades are a new pattern in the design system: Robby to OK. Math in shared/shopGrades.ts.
+import { Fragment, useState } from 'react'
+import { AREA_LABEL, AREA_SHORT, AREAS, type Area, type AreaResult, type Letter, type MeasureResult, type ShopGrade } from '../../../shared/shopGrades'
+import { fmtDate, fmtMoney } from '../../../shared/dates'
+import { useApi } from '../lib/api'
+import { cx, Loading, Panel, type Status } from '../ui/kit'
+
+export interface GradesReport {
+  range: { from: string; to: string }
+  prevRange: { from: string; to: string }
+  shops: (ShopGrade & { store: string })[]
+}
+
+const TONE: Record<Letter, Status | 'accent'> = { A: 'success', B: 'success', C: 'warning', D: 'accent', F: 'accent' }
+
+export function LetterBadge({ letter, size = 'sm' }: { letter: Letter | null; size?: 'sm' | 'md' }) {
+  if (!letter) return <span className="text-[12px] text-faint">—</span>
+  const color = TONE[letter] === 'accent' ? 'var(--accent)' : `var(--status-${TONE[letter]})`
+  return (
+    <span
+      className={cx('inline-flex items-center justify-center rounded-md font-semibold tabular-nums', size === 'md' ? 'h-7 w-8 text-[15px]' : 'h-6 w-7 text-[13px]')}
+      style={{ color, background: `color-mix(in srgb, ${color} calc(var(--status-tint) * 100%), transparent)`, fontWeight: letter === 'F' ? 700 : 600 }}
+    >
+      {letter}
+    </span>
+  )
+}
+
+export function Trend({ t }: { t: ShopGrade['trend'] }) {
+  if (!t) return null
+  return (
+    <span className={cx('text-[12px]', t === 'up' ? 'text-[var(--status-success)]' : 'text-accent')} title={t === 'up' ? 'Better than the 13 weeks before' : 'Worse than the 13 weeks before'}>
+      {t === 'up' ? '▲' : '▼'}
+    </span>
+  )
+}
+
+function value(m: MeasureResult): string {
+  if (m.value == null) return '—'
+  switch (m.unit) {
+    case 'pct':
+      return `${m.value}%`
+    case 'pts':
+      return `${m.value} pts`
+    case 'days':
+      return `${m.value} days`
+    case 'cents':
+      return fmtMoney(m.value)
+    case 'secs':
+      return `${m.value} s`
+    default:
+      return String(m.value)
+  }
+}
+
+function AreaDetail({ a }: { a: AreaResult }) {
+  return (
+    <div className="rounded-lg border border-line p-3">
+      <div className="mb-2 flex items-center gap-2">
+        <LetterBadge letter={a.letter} />
+        <span className="font-medium">{AREA_LABEL[a.area]}</span>
+        <span className="text-[12px] text-muted">
+          {a.weight}% of the grade{a.score != null ? ` · ${Math.round(a.score)} of 100` : ' · not enough data yet'}
+        </span>
+      </div>
+      <table className="w-full text-left text-[12.5px]">
+        <tbody>
+          {a.measures.map((m) => (
+            <tr key={m.key} className="border-t border-line align-top">
+              <td className="py-1.5 pr-2">
+                {m.label}
+                <div className="text-[11.5px] text-faint">
+                  {m.basis}
+                  {m.note ? ` · ${m.note}` : ''}
+                </div>
+              </td>
+              <td className="py-1.5 pr-2 text-right tabular-nums">{value(m)}</td>
+              <td className="w-[72px] py-1.5 text-right tabular-nums text-muted">{m.score == null ? <span className="text-faint">left out</span> : `${Math.round(m.score)}/100`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+export function GradesPanel({ className }: { className?: string }) {
+  const q = useApi<GradesReport>('/reports/grades')
+  const [open, setOpen] = useState<{ storeId: number; area: Area | null } | null>(null)
+  if (q.isLoading) return <Panel className={className} title="Shop grades"><Loading /></Panel>
+  if (!q.data?.shops.length) return null
+  const d = q.data
+  const toggle = (storeId: number, area: Area | null) => setOpen(open?.storeId === storeId && open.area === area ? null : { storeId, area })
+  return (
+    <Panel className={className} title="Shop grades" pad={false} actions={<span className="text-[12px] text-muted">{fmtDate(d.range.from)} – {fmtDate(d.range.to)}</span>}>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
+              <th className="px-3 py-2.5">Shop</th>
+              <th className="px-3 py-2.5 text-center">Overall</th>
+              {AREAS.map((a) => (
+                <th key={a} className="px-2 py-2.5 text-center" title={AREA_LABEL[a]}>
+                  {AREA_SHORT[a]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {d.shops.map((s) => {
+              const sel = open?.storeId === s.storeId
+              return (
+                <Fragment key={s.storeId}>
+                  <tr className={cx('border-b border-line', sel && 'bg-sunken/60')}>
+                    <td className="px-3 py-2 text-[14px] font-medium">{s.store}</td>
+                    {s.isNew ? (
+                      <td colSpan={AREAS.length + 1} className="px-3 py-2 text-center text-[12.5px] text-muted">
+                        New: grades after 4 weeks on Crew
+                      </td>
+                    ) : (
+                      <>
+                        <td className="px-3 py-2 text-center">
+                          <button className="inline-flex items-center gap-1.5" onClick={() => toggle(s.storeId, null)} title={s.score != null ? `${Math.round(s.score)} of 100. Show everything` : undefined}>
+                            <LetterBadge letter={s.letter} size="md" />
+                            <Trend t={s.trend} />
+                          </button>
+                        </td>
+                        {s.areas.map((a) => (
+                          <td key={a.area} className="px-2 py-2 text-center">
+                            <button onClick={() => toggle(s.storeId, a.area)} title={`${AREA_LABEL[a.area]}: show the numbers`} className={cx('rounded-md p-0.5', sel && open?.area === a.area && 'ring-1 ring-line-strong')}>
+                              <LetterBadge letter={a.letter} />
+                            </button>
+                          </td>
+                        ))}
+                      </>
+                    )}
+                  </tr>
+                  {sel && !s.isNew && (
+                    <tr className="border-b border-line bg-sunken/30">
+                      <td colSpan={AREAS.length + 2} className="p-3">
+                        <div className="grid gap-3 lg:grid-cols-2">
+                          {s.areas
+                            .filter((a) => open!.area == null || a.area === open!.area)
+                            .map((a) => (
+                              <AreaDetail key={a.area} a={a} />
+                            ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="border-t border-line px-3 py-2.5 text-[11.5px] text-faint">
+        Last 13 weeks (turnover: 12 months). A 90+, B 80+, C 70+, D 60+. Sales count as growth against the shop's own history; other numbers against a target or the other shops. Numbers without enough data are left out. Arrows compare with the 13 weeks before. Click a letter to see why. Admins set weights and targets in Settings → Rules.
+      </p>
+    </Panel>
+  )
+}
+
+/** Shop report column: the overall letter and arrow, with the area letters on hover. */
+export function useGrades() {
+  return useApi<GradesReport>('/reports/grades')
+}

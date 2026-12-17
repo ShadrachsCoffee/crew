@@ -1,7 +1,9 @@
 // Shop report (regional managers and admins): how each store manager is keeping up, how schedules are built,
 // and how each store is trending. docs/shop-report.md.
+import { LetterBadge, Trend, useGrades, type GradesReport } from './ShopGrades'
+import { AREA_SHORT } from '../../../shared/shopGrades'
 import { useState } from 'react'
-import { useLocation } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { fmtDate, fmtWeek } from '../../../shared/dates'
 import { RATING_LABEL, RATING_MARK, SECTION_LABEL, type AttentionItem, type Check, type Rating, type Section, type StoreFacts, type StoreScore } from '../../../shared/shopReport'
 import { useApp } from '../App'
@@ -67,8 +69,20 @@ function Cell({ c, children }: { c: Check; children: React.ReactNode }) {
   )
 }
 
+function GradeCell({ g }: { g: GradesReport['shops'][number] | undefined }) {
+  if (!g) return <span className="text-[12px] text-faint">…</span>
+  if (g.isNew) return <span className="text-[12px] text-muted">New</span>
+  return (
+    <Link href="/regional" className="inline-flex items-center gap-1.5" title={g.areas.map((a) => `${AREA_SHORT[a.area]} ${a.letter ?? '—'}`).join(' · ') + '. Details on the Regional overview.'}>
+      <LetterBadge letter={g.letter} />
+      <Trend t={g.trend} />
+    </Link>
+  )
+}
+
 export function ShopReportPage() {
   const q = useApi<Report>('/reports/shops')
+  const grades = useGrades()
   const { setStoreId } = useApp()
   const [, navigate] = useLocation()
   const [selected, setSelected] = useState<number | null>(null)
@@ -107,6 +121,7 @@ export function ShopReportPage() {
               <thead>
                 <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
                   <th className="px-3 py-2.5">Store</th>
+                  <th className="px-3 py-2.5" title="Shop grade, last 13 weeks (docs/shop-grades.md). Details on the Regional overview.">Grade</th>
                   <th className="px-3 py-2.5">On track</th>
                   <th className="px-3 py-2.5" title="Sales (4 weeks), sales per labor hour and labor cost %">Sales</th>
                   <th className="px-3 py-2.5">Published on time</th>
@@ -124,6 +139,9 @@ export function ShopReportPage() {
                       <td className="px-3 py-2.5">
                         <div className="text-[14px] font-medium">{s.name}</div>
                         <div className="text-[12px] text-muted">{s.manager ?? 'No manager'}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <GradeCell g={grades.data?.shops.find((x) => x.storeId === s.id)} />
                       </td>
                       <td className="px-3 py-2.5">
                         {s.facts.newToCrew ? (

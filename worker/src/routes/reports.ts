@@ -5,6 +5,7 @@ import { inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { allStores, displayName, fail, loadSettings, myManagedStoreIds, type AppEnv } from '../lib/core'
 import { shopReportFacts } from '../lib/shopReport'
+import { shopGrades } from '../lib/shopGrades'
 import { needsAttention, score, summaryText } from '../../../shared/shopReport'
 import { averages, managerRows, type StatPerson } from '../../../shared/managerStats'
 import { addDays, fmtDateLong, todayIn } from '../../../shared/dates'
@@ -94,4 +95,16 @@ reportRoutes.get('/shops', async (c) => {
     summary: summaryText(rows.map((r) => ({ ...r, newToCrew: r.facts.newToCrew })), `${displayName(user)} · ${fmtDateLong(todayIn('America/Chicago'))}`),
     thresholds: settings.shopReport,
   })
+})
+
+// Shop grades (docs/shop-grades.md): A–F per shop and area. Regional managers (their stores) and admins only.
+reportRoutes.get('/grades', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
+  const ids = new Set(await myManagedStoreIds(db, user))
+  const stores = (await allStores(db)).filter((s) => ids.has(s.id) && s.kind !== 'hq')
+  const g = await shopGrades(db, stores)
+  const name = new Map(stores.map((s) => [s.id, s.name]))
+  return c.json({ ...g, shops: g.shops.map((s) => ({ ...s, store: name.get(s.storeId) ?? '?' })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) })
 })

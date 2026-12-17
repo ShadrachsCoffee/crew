@@ -1,3 +1,4 @@
+import { DEFAULT_SHOP_GRADES, type ShopGradeSettings } from './shopGrades'
 import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
 import { DEFAULT_INSIGHTS, type InsightSettings } from './insightSettings'
 import { DEFAULT_COVERING, type CoveringSettings } from './covering'
@@ -129,6 +130,7 @@ export interface Settings {
   insights: InsightSettings // docs/team-insights.md
   covering: CoveringSettings // docs/covering.md
   shopReport: ShopReportSettings // docs/shop-report.md thresholds (placeholders from the spec)
+  shopGrades: ShopGradeSettings // docs/shop-grades.md weights and targets (weights decided by Dustin, Dec 17, 2026)
   adminTime: AdminTimeSettings // docs/manager-admin-time.md
   touchpoint: {
     oldMenuGroups: Record<string, DrinkType> // All Options before August 2026: size group → drink type (docs/touchpoint-import.md)
@@ -151,6 +153,7 @@ export const DEFAULT_SETTINGS: Settings = {
   insights: DEFAULT_INSIGHTS,
   covering: DEFAULT_COVERING,
   shopReport: DEFAULT_SHOP_REPORT,
+  shopGrades: DEFAULT_SHOP_GRADES,
   reviews: { traineeReviewDays: 90, reviewDays: 180, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {
     weeksAhead: 13,
