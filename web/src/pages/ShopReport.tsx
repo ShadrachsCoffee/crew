@@ -8,7 +8,7 @@ import { fmtDate, fmtWeek } from '../../../shared/dates'
 import { RATING_LABEL, RATING_MARK, SECTION_LABEL, type AttentionItem, type Check, type Rating, type Section, type StoreFacts, type StoreScore } from '../../../shared/shopReport'
 import { useApp } from '../App'
 import { useApi } from '../lib/api'
-import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, toast, type Status } from '../ui/kit'
+import { Button, cx, Empty, Eyebrow, Loading, Modal, PageHeader, Panel, Pill, toast, type Status } from '../ui/kit'
 
 interface StoreRow {
   id: number
@@ -86,6 +86,8 @@ export function ShopReportPage() {
   const { setStoreId } = useApp()
   const [, navigate] = useLocation()
   const [selected, setSelected] = useState<number | null>(null)
+  // Shown only if the browser won't copy: the same text, to select by hand.
+  const [showSummary, setShowSummary] = useState(false)
   if (q.isLoading || !q.data) return <Loading />
   const d = q.data
   if (!d.stores.length) return <Empty title="No stores assigned" icon="store">An admin assigns stores to regional managers.</Empty>
@@ -99,7 +101,7 @@ export function ShopReportPage() {
       await navigator.clipboard.writeText(d.summary)
       toast('Summary copied. Paste it into an email or text.')
     } catch {
-      toast("Couldn't copy. Select the text in the summary box instead.")
+      setShowSummary(true)
     }
   }
 
@@ -200,16 +202,16 @@ export function ShopReportPage() {
           )}
         </Panel>
 
-        <Panel className="print:hidden" title="Summary to paste" actions={<Button size="sm" icon="copy" onClick={copy}>Copy</Button>}>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-[12.5px] text-muted">{d.summary}</pre>
-        </Panel>
-
         <p className="text-[12px] text-muted">
           ✓ On track · ! Watch · ✕ Behind · – No data. Response times count days from when an item reaches the manager to when they act on it, including items still waiting, and are rated once a store has a few. Counts that depend on store size are rated per team member or per punch. Weeks with a holiday, special hours or a promo aren't compared with typical weeks. Stores new to Crew show New for their first weeks. Thresholds are starting points an admin can change in settings.
         </p>
         <GradesPanel />
         <HowGradesWork />
       </div>
+      <Modal open={showSummary} onClose={() => setShowSummary(false)} title="Copy the summary">
+        <p className="mb-2 text-[13px] text-muted">Your browser didn't let Crew copy it. Select the text below and copy it.</p>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-sunken p-3 text-[12.5px]">{d.summary}</pre>
+      </Modal>
     </div>
   )
 }
