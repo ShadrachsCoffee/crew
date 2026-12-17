@@ -5,7 +5,7 @@ import type { Availability } from '../shared/availability'
 import type { Role } from '../shared/constants'
 import { DEFAULT_AUTO_RULES, generateWeek, type GenInput, type GenPerson } from '../shared/autoSchedule'
 import { DEFAULT_SHOP_LAYOUT, layoutPositions } from '../shared/shopLayout'
-import { dailyTotals, laborPct, projectDay, projectWeek, sampleSalesDay, sampleScale, SAMPLE_CURVE } from '../shared/sales'
+import { dailyTotals, laborPct, projectDay, projectWeek, promoLift, sampleSalesDay, sampleScale, SAMPLE_CURVE } from '../shared/sales'
 
 const WEEK = '2026-12-14' // Monday
 const days = weekDays(WEEK)
@@ -163,5 +163,43 @@ describe('labor target', () => {
     const r = generateWeek(input([9000, 9000, 9000, 9000, 9000, 9000], { people: ppl, rules: { ...DEFAULT_AUTO_RULES, laborTargetOn: true, laborTargetPct: 30, aimRequestedHours: false } }))
     const mins = (odd: boolean) => r.shifts.filter((s) => ppl.find((p) => p.id === s.userId)!.role === 'barista' && s.userId % 2 === (odd ? 1 : 0)).reduce((a, s) => a + s.endMin - s.startMin, 0)
     expect(mins(true)).toBeGreaterThan(mins(false))
+  })
+})
+
+describe('cleaner projections (Dec 17, 2026)', () => {
+  it('leaves earlier holidays, special hours and promo days out of the history', () => {
+    const t = history([5000, 5000, 5000, 5000, 5000, 5000], 5)
+    t.set(addDays(days[0], -7), 9_000_00) // last Monday was a promo
+    const skip = new Set([addDays(days[0], -7)])
+    expect(projectDay(days[0], hrs(days[0]), regular, t).cents).toBe(600_000)
+    // Skipped: the next earlier Monday is used instead, so it's still 4 normal weeks.
+    expect(projectDay(days[0], hrs(days[0]), regular, t, 4, skip)).toEqual({ date: days[0], cents: 500_000, weeks: 4 })
+  })
+  it('learns the promo lift from past promo days, never below normal, capped', () => {
+    const t = history([5000, 5000, 5000, 5000, 5000, 5000], 8)
+    const p1 = addDays(days[2], -7)
+    const p2 = addDays(days[4], -14)
+    t.set(p1, 6_000_00)
+    t.set(p2, 5_500_00)
+    const skip = new Set([p1, p2])
+    expect(promoLift(t, [p1, p2], skip)).toBe(1.15)
+    expect(promoLift(t, [p1], skip)).toBeNull() // one promo day isn't enough
+    t.set(p1, 4_000_00)
+    t.set(p2, 4_500_00)
+    expect(promoLift(t, [p1, p2], skip)).toBeNull() // promos sold less: no bump
+    t.set(p1, 50_000_00)
+    t.set(p2, 50_000_00)
+    expect(promoLift(t, [p1, p2], skip)).toBe(1.6)
+  })
+  it("bumps promo days and judges busy and slow against the shop's normal week", () => {
+    const t = history([5000, 5000, 5000, 5000, 5000, 5000])
+    const w = projectWeek(days.map((d) => hrs(d)), regular, t, { promoDays: new Set([days[2]]), lift: 1.2 })
+    expect(w.days[2]).toMatchObject({ cents: 600_000, level: 'busy', lift: 1.2 })
+    expect(w.days[1]).toMatchObject({ cents: 500_000, level: null, lift: null })
+    expect(w.weekCents).toBe(3_100_000)
+    // A short holiday week: the open days are still normal, not "busy" next to the closed day.
+    const closed: StoreException = { id: 1, type: 'closed', startDate: days[3], endDate: days[3], openMin: null, closeMin: null, name: 'Holiday', note: null } as StoreException
+    const hw = projectWeek(days.map((d) => hrs(d, [closed])), regular, t)
+    expect(hw.days.map((d) => d.level)).toEqual([null, null, null, null, null, null])
   })
 })

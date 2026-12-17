@@ -120,11 +120,12 @@ Opening and closing crews are filled as a group, so the leader can be placed in 
 
 ### Step 3: labor target (if on)
 - **Labor %** = scheduled hours × each person's wage ÷ projected sales.
-- **Projected sales** for each day: the average of the same weekday over the last 4 weeks that have sales (up to 12 weeks back). Closed days are 0; special-hours days are scaled by how much shorter they are than the regular day. Promo bumps aren't included yet.
+- **Projected sales** for each day: the average of the same weekday over the last 4 weeks that have sales (up to 12 weeks back). Closed days are 0; special-hours days are scaled by how much shorter they are than the regular day.
+- *Cleaner projections (Dec 17, 2026):* earlier **holidays, special-hours days and promo days are left out** of that history (the next earlier normal week is used instead), so a slow holiday or a big promo doesn't move next week's normal day. **Promo days get the shop's promo lift:** the median, over its promo days in the last 26 weeks, of that day's sales ÷ the same weekday's normal average. It needs 2 past promo days with sales, is capped at +60%, and never lowers a day (no lift when promos didn't sell more).
 - The whole week counts: shifts kept from before plus the new ones, even when generating one day.
 - Required opening and closing crews (and the morning-rush rule's shifts) are always scheduled. Extras are then added in this order, each only while the week stays at or under the target: promo help, morning-rush Line Buster and Floater, station workload shifts, busy-day Floaters, midday (the first to go). Anything cut is listed in the summary.
 - With a target, people paid more than the store's average are a little less likely to be picked (−4 per $1/hr above).
-- **Busy days** (8% or more above the week's average): a Floater 10a–3p (Line Buster if the shop has no Floater). **Slow days** (10% or more below): the closing Middle is left off, unless the openers/closers rule is on.
+- **Busy days** (8% or more above the shop's normal day, the average of its regular open weekdays without holidays or promos; until Dec 17, 2026 it was the week's own average): a Floater 10a–3p (Line Buster if the shop has no Floater). **Slow days** (10% or more below): the closing Middle is left off, unless the openers/closers rule is on. A promo day with a lift can be busy; special-hours days are never marked.
 - **Live labor %:** the Schedule page shows the week's labor % next to the shift count (accent color when over the target). Wage viewers only; a covering Assistant Manager doesn't see it.
 
 ### Step 4: rotation swaps and the Window check (section 3 and 4)
