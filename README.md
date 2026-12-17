@@ -16,24 +16,14 @@ The old address, https://crew.robby-184.workers.dev, still works.
 | 3. Growth: reviews, raise eligibility, follow-ups, raise & promotion approvals | Done (report card shows a placeholder until Phase 4 data exists) |
 | 4. Performance: Touchpoint import, report cards, insights, regional sales overview | Not started. The regional overview shows open items and scheduled labor for now. |
 
-## Demo mode
+## Real people and sign-in
 
-`AUTH_MODE` is `"demo"` in `wrangler.jsonc`: no texts are sent, the sign-in code is shown on screen, and texts that would go out are logged under **Settings → Text log**. The sign-in page lists demo accounts for each access level.
+Crew runs on the `crew-live` database with real people, and sign-in codes are texted through Twilio Verify
+(`AUTH_MODE` is `"twilio"` in `wrangler.jsonc`). Going live, step by step: **[docs/go-live.md](docs/go-live.md)**.
+The demo database it replaced, `crew-db`, is kept as a backup and isn't served.
 
-All people except the six admins are **sample data** (including the three regional managers and their store assignments). Admin phone numbers are placeholders (`(555) 010-01xx`); update them under **Team → Admins & regionals** before switching on real texts.
-
-Demo PINs at every store: `1001` (manager) through `1012` (newest trainee).
-
-## Switching on real texts (Twilio)
-
-```bash
-npx wrangler secret put TWILIO_ACCOUNT_SID
-npx wrangler secret put TWILIO_AUTH_TOKEN
-npx wrangler secret put TWILIO_VERIFY_SID
-npx wrangler secret put TWILIO_FROM_NUMBER
-```
-
-Then set `"AUTH_MODE": "twilio"` in `wrangler.jsonc` and deploy. This also turns off the demo-accounts list.
+Branch previews and local development stay in demo mode: no texts are sent, the code is shown on screen, and the
+sign-in page lists demo accounts. Demo PINs at every store: `1001` (manager) through `1012` (newest trainee).
 
 ## Local development
 
@@ -46,14 +36,14 @@ npm test               # business-rule tests
 npm run typecheck
 ```
 
-`.dev.vars` holds the local `PIN_PEPPER`. It's not committed.
+`.dev.vars` holds the local `PIN_PEPPER` and `AUTH_MODE=demo` (so local sign-in shows codes instead of texting). It's not committed.
 
 ## Deploy
 
 Crew runs in the Shadrach's Cloudflare account (robby@shadrachscoffee.com). Cloudflare Workers Builds deploys automatically on every push to `main`, with these build settings (Workers & Pages → crew → Settings → Build):
 
 - Build command: `npm run build`
-- Deploy command: `npx wrangler d1 migrations apply crew-db --remote && npx wrangler deploy`
+- Deploy command: `npx wrangler d1 migrations apply crew-live --remote && npx wrangler deploy`
 
 Pushes to any other branch build a **Preview** (`npx wrangler preview`), named after the branch. Previews use their own database, `crew-preview-db` (demo data, never live data), set in the `previews` block of `wrangler.jsonc`. Their `PIN_PEPPER` is on the shared Preview base config (`npx wrangler preview base-config secret put PIN_PEPPER`). Database commands don't read the `previews` block, so to migrate or re-seed `crew-preview-db`, point Wrangler at a config whose `d1_databases` lists it.
 
@@ -64,7 +54,7 @@ npm run db:migrate:remote
 npm run deploy
 ```
 
-Re-seeding production (`seed:build` + `db:seed:remote`) **replaces all data**. The seed's PIN hashes must use the production `PIN_PEPPER` secret (`PIN_PEPPER=... npm run seed:build`). If that value is lost, set a new secret and reset PINs from the Team page.
+The live database holds real people: there's no command to seed it (the seed replaces everything).
 
 ## Layout
 
