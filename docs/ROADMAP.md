@@ -103,6 +103,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [ ] Shop grades: bring comps and unpaid orders (`is_unpaid`) into the feed, and short-handed rush hours from Station workload, then add them to the grade
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
 - [x] Store data (Dec 17): the store manager's dashboard from Touchpoint and Crew, with per-person register numbers from the orders' cashier and top people by position (`docs/store-data.md`, migration 0027)
+- [x] Skill from rush pace (Dec 17): auto-schedule's skill score is 75 ± each person's rush-hour pace at the position (capped ±20; 68 under 3 hours, 55 for Trainees)
 - [x] Staff by the hour (Dec 17): auto-schedule adds Hot Bar and Middle shifts where Station workload needs more people than the plan has (rule on, up to 2 a day; confirm with Robby). Waits for the feed's drink mix in live Crew
 - [x] Station workload moved (Dec 17): its grids and the auto-schedule's midday station are a section of Store data; timing, capacity, measured pace and drink mix are on Touchpoint data; the menu item is gone and the old link opens Store data
 - [ ] Robby: confirm the cashier totals query against the insights contract (`orders.cashier_id`, traffic rules) and whether it belongs in §4a

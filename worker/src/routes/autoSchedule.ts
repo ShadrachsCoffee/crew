@@ -11,7 +11,10 @@ import { deadlineStatus } from '../../../shared/deadlines'
 import { lastSchedulableDate } from '../../../shared/rules'
 import { layoutPositions, shopLayout } from '../../../shared/shopLayout'
 import { promosOn } from '../../../shared/promos'
-import { autoRules, DEFAULT_AUTO_RULES, generateWeek, rulesSummary, validateRules, type AutoRules, type GenSummary } from '../../../shared/autoSchedule'
+import { autoRules, DEFAULT_AUTO_RULES, generateWeek, rulesSummary, validateRules, type AutoRules, type GenPerson, type GenSummary } from '../../../shared/autoSchedule'
+import { positionPeople } from '../../../shared/storeData'
+import type { Position } from '../../../shared/constants'
+import { loadShopData } from '../lib/storeData'
 import { calendarDays } from './calendar'
 import { storeAvailability } from './availability'
 import { promosFor } from '../lib/promos'
@@ -155,6 +158,13 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
   // People needed at each station by the hour on that weekday, for staffing by the hour.
   const needOn = (date: string) => (work ? work.cells.filter((c) => c.weekday === weekdayIndex(date)).map((c) => ({ hour: c.hour, hotBar: c.hotBarPeople, middle: c.middlePeople })) : null)
   const salesOn = new Map(sales.days.map((d) => [d.date, d]))
+  // Skill: hours and rush-hour pace at each position over the last 13 whole weeks (Store data's estimate).
+  const skillTo = addDays(mondayOf(today), -2)
+  const shop = await loadShopData(db, store, addDays(skillTo, -13 * 7 + 1), skillTo)
+  const byPos = positionPeople(shop.sales, shop.clock, shop.scheduled, addDays(skillTo, -13 * 7 + 1), skillTo)
+  const skills = new Map<number, NonNullable<GenPerson['skills']>>()
+  for (const [pos, list] of Object.entries(byPos) as [Position, (typeof byPos)[Position]][])
+    for (const x of list) skills.set(x.userId, { ...(skills.get(x.userId) ?? {}), [pos]: { minutes: x.minutes, pace: x.pace } })
   // Replace only touches today on (or the one day); earlier days stay as they are, and so do locked shifts.
   const removed = mode === 'replace' ? weekShifts.filter((s) => s.date >= today && !s.locked && (day == null || s.date === day)) : []
   const lockedCount = weekShifts.filter((s) => s.locked && s.date >= today && (day == null || s.date === day)).length
@@ -165,7 +175,7 @@ export async function runGenerate(db: DB, store: Store, week: string, mode: 'rep
   const result = generateWeek({
     days: days.filter((date) => day == null || date === day).map((date) => ({ date, hours: hours[date], promos: promosOn(date, promos), sales: sales.weekCents != null ? { cents: salesOn.get(date)!.cents, level: salesOn.get(date)!.level } : null, middayStation: middayStation(date), need: needOn(date) })),
     today,
-    people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, wageCents: p.wageCents, availability: avail.availability[p.id] ?? null, preferences: avail.preferences[p.id] ?? null })),
+    people: people.map((p) => ({ id: p.id, name: displayName(p), role: p.role, wageCents: p.wageCents, availability: avail.availability[p.id] ?? null, preferences: avail.preferences[p.id] ?? null, skills: skills.get(p.id) })),
     positions: layoutPositions(shopLayout(store.layout)),
     approvedOff: off.filter((t) => t.status === 'approved'),
     pendingOff: off.filter((t) => t.status === 'pending'),

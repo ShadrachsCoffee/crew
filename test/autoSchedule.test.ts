@@ -3,7 +3,7 @@ import { POSITION_BASE, type Role, type ShiftPosition } from '../shared/constant
 import { dayHours } from '../shared/calendar'
 import { addDays, weekDays } from '../shared/dates'
 import type { Availability } from '../shared/availability'
-import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, workloadSlots, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
+import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, workloadSlots, skillScore, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
 import { DEFAULT_SHOP_LAYOUT, layoutPositions } from '../shared/shopLayout'
 
 const WEEK = '2026-12-14' // Monday
@@ -407,5 +407,28 @@ describe('staff by the hour (Station workload)', () => {
     expect(extra(on).length).toBeGreaterThan(0)
     expect(extra(on).every((s) => ['hot_bar', 'middle'].includes(s.segments[0].position))).toBe(true)
     expect(extra(generateWeek(input({ days: days2, rules: { ...DEFAULT_AUTO_RULES, workloadOn: false } })))).toEqual([])
+  })
+})
+
+describe('skill from rush-hour pace', () => {
+  it('scores 75 plus pace, the fallback under 3 hours, and caps pace at ±20', () => {
+    expect(skillScore({ role: 'barista' }, 'hot_bar')).toBe(68)
+    expect(skillScore({ role: 'trainee' }, 'hot_bar')).toBe(55)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 120, pace: 0.3 } } }, 'hot_bar')).toBe(68)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 600, pace: null } } }, 'hot_bar')).toBe(75)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 600, pace: 0.06 } } }, 'hot_bar')).toBe(81)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 600, pace: -0.5 } } }, 'hot_bar')).toBe(55)
+    expect(skillScore({ role: 'trainee', skills: { middle: { minutes: 600, pace: 0.1 } } }, 'middle')).toBe(85)
+  })
+  it('picks the faster person for a station when everything else is equal', () => {
+    // Two baristas, same everything; one is 15% faster at Middle. Across seeds, they win the midday Middle more often.
+    let fast = 0
+    for (let seed = 1; seed <= 20; seed++) {
+      const people = team().map((p) => (p.id === 6 ? { ...p, skills: { middle: { minutes: 3000, pace: 0.15 } } } : p.id === 7 ? { ...p, skills: { middle: { minutes: 3000, pace: -0.15 } } } : p))
+      const r = generateWeek(input({ people, seed, days: days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: 'middle' as const })) }))
+      const mid = r.shifts.filter((s) => s.segments[0].position === 'middle')
+      fast += mid.filter((s) => s.userId === 6).length - mid.filter((s) => s.userId === 7).length
+    }
+    expect(fast).toBeGreaterThan(0)
   })
 })

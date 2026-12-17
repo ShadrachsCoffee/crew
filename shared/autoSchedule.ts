@@ -3,7 +3,8 @@
  * Pure: the API loads everything from the database and passes it in; nothing here touches storage.
  *
  * Projected sales (shared/sales.ts) drive the labor % target, busy-day Floaters and the slow-day closing Middle.
- * Not built yet: report-card skill scores (everyone gets the fallback),
+ * Skill comes from each person's rush-hour pace at the position (shared/storeData.ts positionPeople, Dec 17, 2026).
+ * Not built yet:
  * manager float shifts on the busiest days, and leader rotation swaps.
  */
 import { addDays, weekdayIndex } from './dates'
@@ -84,8 +85,12 @@ export const DEFAULT_AUTO_RULES: AutoRules = {
 export { DAY_MAX_MINUTES, MIN_SHIFT_MINUTES } from './rules'
 
 export const AUTO_WEIGHTS = {
-  skillFallback: 68, // report card score with no data (store average = 75)
+  skillFallback: 68, // skill score with under 3 hours at the position (store average = 75)
   skillFallbackTrainee: 55,
+  skillAverage: 75, // 3+ hours at the position: 75, plus or minus their rush-hour pace once there is one
+  skillPacePoints: 100, // points per 100% of pace: +6% above the shop's usual = +6
+  skillPaceCap: 0.2, // pace counts up to ±20% (±20 points), so one number can't decide everything
+  skillMinMinutes: 3 * 60,
   hoursTarget: 40, // ± scaled by how far below/above requested weekly hours
   underHalfHours: 30,
   defaultWeekMinutes: 32 * 60, // requested hours when not set
@@ -201,6 +206,21 @@ export interface GenPerson {
   wageCents: number | null
   availability: Availability | null
   preferences: Preferences | null
+  /** Hours and rush-hour pace at each position over the last 13 weeks (Touchpoint timecards and sales). */
+  skills?: Partial<Record<Position, { minutes: number; pace: number | null }>>
+}
+
+/**
+ * Skill score for a position (store average = 75): the fallback with under 3 hours there; otherwise 75 plus
+ * their rush-hour pace (sales per person in the shop's busiest hours against usual for that hour, an estimate),
+ * capped at ±20 points. Someone with hours but no pace yet counts as average.
+ */
+export function skillScore(p: Pick<GenPerson, 'role' | 'skills'>, base: Position): number {
+  const W = AUTO_WEIGHTS
+  const k = p.skills?.[base]
+  if (!k || k.minutes < W.skillMinMinutes) return p.role === 'trainee' ? W.skillFallbackTrainee : W.skillFallback
+  const pace = k.pace == null ? 0 : Math.max(-W.skillPaceCap, Math.min(W.skillPaceCap, k.pace))
+  return Math.round(W.skillAverage + pace * W.skillPacePoints)
 }
 
 export interface GenShift {
@@ -583,7 +603,7 @@ export function generateWeek(input: GenInput): GenResult {
 
   function score(p: GenPerson, date: string, start: number, end: number, pos: ShiftPosition, leadSlot: boolean, kind?: SlotKind): number {
     const base = POSITION_BASE[pos]
-    let s = p.role === 'trainee' ? W.skillFallbackTrainee : W.skillFallback
+    let s = skillScore(p, base)
     if (rules.aimRequestedHours) {
       const target = p.availability?.weekMinutes || W.defaultWeekMinutes
       const have = weekMinutes(p.id)
