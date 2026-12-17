@@ -1,6 +1,6 @@
 // Shop report (regional managers and admins): how each store manager is keeping up, how schedules are built,
 // and how each store is trending. docs/shop-report.md.
-import { LetterBadge, Trend, useGrades, type GradesReport } from './ShopGrades'
+import { HowGradesWork, LetterBadge, Trend, useGrades, type GradesReport } from './ShopGrades'
 import { AREA_SHORT } from '../../../shared/shopGrades'
 import { useState } from 'react'
 import { Link, useLocation } from 'wouter'
@@ -207,6 +207,7 @@ export function ShopReportPage() {
         <p className="text-[12px] text-muted">
           ✓ On track · ! Watch · ✕ Behind · – No data. Response times count days from when an item reaches the manager to when they act on it, including items still waiting, and are rated once a store has a few. Counts that depend on store size are rated per team member or per punch. Weeks with a holiday, special hours or a promo aren't compared with typical weeks. Stores new to Crew show New for their first weeks. Thresholds are starting points an admin can change in settings.
         </p>
+        <HowGradesWork />
       </div>
     </div>
   )

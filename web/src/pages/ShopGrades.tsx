@@ -1,10 +1,11 @@
 // Shop grades (docs/shop-grades.md): A–F per shop and area for regionals and admins. Every letter opens the numbers
 // behind it. Letter grades are a new pattern in the design system: Robby to OK. Math in shared/shopGrades.ts.
 import { Fragment, useState } from 'react'
-import { AREA_LABEL, AREA_SHORT, AREAS, type Area, type AreaResult, type Letter, type MeasureResult, type ShopGrade } from '../../../shared/shopGrades'
+import { AREA_LABEL, AREA_SHORT, AREAS, gradeGuide, type Area, type AreaResult, type Letter, type MeasureResult, type ShopGrade } from '../../../shared/shopGrades'
 import { fmtDate, fmtMoney } from '../../../shared/dates'
 import { useApi } from '../lib/api'
-import { cx, Loading, Panel, type Status } from '../ui/kit'
+import type { Settings } from '../../../shared/constants'
+import { Button, cx, Loading, Panel, type Status } from '../ui/kit'
 
 export interface GradesReport {
   range: { from: string; to: string }
@@ -156,7 +157,7 @@ export function GradesPanel({ className }: { className?: string }) {
         </table>
       </div>
       <p className="border-t border-line px-3 py-2.5 text-[11.5px] text-faint">
-        Last 13 weeks (turnover: 12 months). A 90+, B 80+, C 70+, D 60+. Sales count as growth against the shop's own history; other numbers against a target or the other shops. Numbers without enough data are left out. Arrows compare with the 13 weeks before. Click a letter to see why. Admins set weights and targets in Settings → Rules.
+        Last 13 weeks (turnover: 12 months). A 90+, B 80+, C 70+, D 60+. Sales count as growth against the shop's own history; other numbers against a target or the other shops. Numbers without enough data are left out. Arrows compare with the 13 weeks before. Click a letter to see why. How grades work is on Reports → Shops.
       </p>
     </Panel>
   )
@@ -165,4 +166,38 @@ export function GradesPanel({ className }: { className?: string }) {
 /** Shop report column: the overall letter and arrow, with the area letters on hover. */
 export function useGrades() {
   return useApi<GradesReport>('/reports/grades')
+}
+
+/** How grades work (Reports → Shops): the areas, their weights and how each number is scored, from the live settings. */
+export function HowGradesWork() {
+  const q = useApi<{ settings: Settings }>('/admin/settings')
+  const [open, setOpen] = useState(false)
+  const t = q.data?.settings.shopGrades
+  return (
+    <Panel title="How grades work" actions={<Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>}>
+      <p className="text-[13.5px] text-muted">
+        Each shop gets a score out of 100 for the last 13 weeks (turnover: 12 months): A 90+, B 80+, C 70+, D 60+, F below. Each area is the average of its numbers; the overall grade weighs the areas
+        {t ? ` (${AREAS.map((a) => `${AREA_SHORT[a]} ${t.weights[a]}%`).join(', ')})` : ''}. Numbers without enough data are left out and their weight is shared out. Some numbers have a target; others are ranked
+        against the other shops (100 in the top tenth, 0 in the bottom tenth). An arrow means the overall score moved {t?.trendPoints ?? 3}+ points from the 13 weeks before. Shops in their first 4 weeks show New. Admins set the weights and targets.
+      </p>
+      {open && t && (
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          {gradeGuide(t).map((a) => (
+            <div key={a.area}>
+              <h3 className="text-[13.5px] font-semibold">
+                {a.label} <span className="font-normal text-muted">· {a.weight}%</span>
+              </h3>
+              <ul className="mt-1 flex flex-col gap-1 text-[13px]">
+                {a.measures.map((m) => (
+                  <li key={m.label}>
+                    <span className="font-medium">{m.label}</span> <span className="text-muted">· {m.how}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
 }

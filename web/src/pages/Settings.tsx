@@ -16,16 +16,22 @@ type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
   const admin = me.user.access === 'admin'
-  // Store managers only set their Shop layout; everything else here is for Regional Managers and Admins.
+  // Store managers and regionals: Shop layout and Covering (regionals also the Audit log). The setup tabs are admin-only
+  // (Dustin, Dec 17, 2026): they're set up and changed by admins, and only confused regionals.
   const tabs: { value: Tab; label: string }[] = [
     ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }, { value: 'covering' as Tab, label: 'Covering' }] : []),
     ...(isOverseer
       ? [
-          { value: 'tablets' as Tab, label: 'Time clock tablets' },
-          { value: 'payroll' as Tab, label: 'Payroll export' },
-          { value: 'import' as Tab, label: 'Import' },
-          { value: 'rules' as Tab, label: 'Rules' },
-          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }, { value: 'verse' as Tab, label: 'Weekly verse' }] : []),
+          ...(admin
+            ? [
+                { value: 'tablets' as Tab, label: 'Time clock tablets' },
+                { value: 'payroll' as Tab, label: 'Payroll export' },
+                { value: 'import' as Tab, label: 'Import' },
+                { value: 'rules' as Tab, label: 'Rules' },
+                { value: 'stores' as Tab, label: 'Stores' },
+                { value: 'verse' as Tab, label: 'Weekly verse' },
+              ]
+            : []),
           { value: 'audit' as Tab, label: 'Audit log' },
           ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
         ]
@@ -47,10 +53,10 @@ export function SettingsPage() {
       )}
       {tab === 'layout' && store.kind !== 'hq' && <ShopLayoutPanel store={store} />}
       {tab === 'covering' && store.kind !== 'hq' && <CoveringPanel store={store} />}
-      {tab === 'tablets' && isOverseer && <Tablets store={store} />}
-      {tab === 'payroll' && isOverseer && <Payroll store={store} />}
-      {tab === 'import' && isOverseer && <ImportTeam store={store} />}
-      {tab === 'rules' && isOverseer && <Rules editable={admin} />}
+      {tab === 'tablets' && admin && <Tablets store={store} />}
+      {tab === 'payroll' && admin && <Payroll store={store} />}
+      {tab === 'import' && admin && <ImportTeam store={store} />}
+      {tab === 'rules' && admin && <Rules editable />}
       {tab === 'stores' && admin && <Stores />}
       {tab === 'verse' && admin && <WeeklyVersesPanel />}
       {tab === 'audit' && isOverseer && <Audit storeId={admin ? null : store.id} />}

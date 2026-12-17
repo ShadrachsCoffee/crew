@@ -499,7 +499,7 @@ export const importRoutes = new Hono<AppEnv>()
 importRoutes.post('/team', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
-  requireAccess(user, 'admin', 'regional')
+  requireAccess(user, 'admin') // a one-time setup job for admins (Dustin, Dec 17, 2026)
   const b = await body<{ storeId: number; csv: string; commit?: boolean }>(c)
   const storeId = intParam(String(b.storeId), 'store')
   requireManager(user, storeId)

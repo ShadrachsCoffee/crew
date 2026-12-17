@@ -184,7 +184,7 @@ export function chainScore(v: number, all: number[], better: 'higher' | 'lower')
 function describe(b: Band, unit: Unit): string {
   const f = (n: number) => (unit === 'pct' ? `${n}%` : unit === 'pts' ? `${n} points` : unit === 'days' ? `${n} days` : String(n))
   const lowerBetter = b[0] <= b[1]
-  return `Full marks ${f(b[0])} ${lowerBetter ? 'or less' : 'or more'} · failing ${f(b[1])} ${lowerBetter ? 'or more' : 'or less'}`
+  return `Full marks ${b[0] === 0 && lowerBetter ? `at ${f(0)}` : `${f(b[0])} ${lowerBetter ? 'or less' : 'or more'}`} · failing ${f(b[1])} ${lowerBetter ? 'or more' : 'or less'}`
 }
 
 function areasFor(m: Measures, chainValues: (key: string) => number[], t: ShopGradeSettings, notes: Partial<Record<string, string>> = {}): AreaResult[] {
@@ -221,4 +221,21 @@ export function gradeShops(shops: ShopInput[], t: ShopGradeSettings = DEFAULT_SH
     const d = nowBoth != null && prevScore != null ? nowBoth - prevScore : null
     return { storeId: s.storeId, isNew: false, score, letter: letterOf(score), prevScore, trend: d == null || Math.abs(d) < t.trendPoints ? null : d > 0 ? 'up' : 'down', areas }
   })
+}
+
+/** "How grades work" (Reports → Shops): each area's weight and, per number, how it's scored, from the live settings. */
+export function gradeGuide(t: ShopGradeSettings): { area: Area; label: string; weight: number; measures: { label: string; how: string }[] }[] {
+  return AREAS.map((area) => ({
+    area,
+    label: AREA_LABEL[area],
+    weight: t.weights[area] ?? 0,
+    measures: MEASURES.filter((d) => d.area === area).map((d) => ({
+      label: d.label,
+      how: d.band
+        ? describe(t[d.band], d.unit) + (d.key === 'laborOverPts' ? ` (target ${t.laborTargetPct}% of sales unless the shop sets its own in auto-schedule)` : '')
+        : d.key === 'salesGrowthPct' || d.key === 'ordersGrowthPct'
+          ? "Growth against the shop's own history, ranked against the other shops"
+          : `Ranked against the other shops (${d.chain === 'higher' ? 'higher' : 'lower'} is better)`,
+    })),
+  }))
 }

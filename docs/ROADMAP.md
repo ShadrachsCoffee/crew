@@ -102,6 +102,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Printouts: check-in sheet per person and Store data summary (Dec 17). Owner to decide whether the check-in sheet may be handed to the employee
 - [x] Shop grades: comps (unpaid orders, from the feed; migration 0028) under Cost control and short-handed rush hours (Station workload) under Reliability, both graded against the other shops (Dec 17). Need the feed running in live Crew
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
+- [x] Store settings trimmed (Dec 17): regionals see Shop layout, Covering and Audit log; tablets, payroll export, team import and Rules are admin-only (server too). **How grades work** added at the bottom of Reports → Shops
 - [x] Reports (Dec 17): one Reports menu item for regionals and admins with tabs (Shops, Owner report, Managers, Payroll, Orders); old links redirect. Robby's OK on the tab bar (it uses the Segmented look)
 - [x] Touchpoint data page removed (Dec 17): the feed, Update now and matching people are on Store data for everyone who sees it; Station workload setup is at its bottom for regionals and admins; `/touchpoint` opens Store data
 - [x] Owner report (`docs/owner-reports.md`, Dec 17): regionals and admins print or download (CSV) a report of all their shops, one shop or a few side by side: headline, shops at a glance, 13-week trends, each shop's strengths and up to 3 recommendations written from rules (not AI), and lists for upper management (money at stake, watch list, learn from, leadership bench, over capacity, weakest stretch of the week). Printing is audit-logged. Owner and Robby to review the wording of the recommendations
@@ -219,6 +220,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 17, 2026 | Store settings for regionals: only Shop layout, Covering and Audit log; tablets, shop payroll export, team import and Rules are admin-only. Regionals read How grades work on Reports → Shops | Dustin | CLAUDE.md Who uses it |
 | Dec 17, 2026 | Reports gathered under one menu item with tabs; the Touchpoint data page (file uploads) removed now that the feed brings everything in | Dustin | CLAUDE.md features 8 and 9 |
 | Dec 17, 2026 | Owner report for regionals and admins: all shops or a selection, trends, rule-based recommendations with their numbers, upper-management lists; no wages per person, no review or coaching text, names only on the leadership bench | Dustin | docs/owner-reports.md |
 | Dec 17, 2026 | Shops get A–F grades (People 30, Sales 20, Cost 20, Reliability 15, Follow-through 15; admins can change); no warehouse-ordering measure; people get scorecards, not grades; a printed shop check-in will be entered per shop | Dustin | docs/shop-grades.md |
