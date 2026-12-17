@@ -85,9 +85,11 @@ export const MEASURES: MeasureDef[] = [
   { key: 'ringSecs', area: 'sales', label: 'Ring time per order', unit: 'secs', chain: 'lower' },
   { key: 'laborOverPts', area: 'cost', label: 'Labor cost over target', unit: 'pts', band: 'laborOverPts' },
   { key: 'splhCents', area: 'cost', label: 'Sales per labor hour', unit: 'cents', chain: 'higher' },
+  { key: 'compPct', area: 'cost', label: 'Comps (unpaid orders), % of sales', unit: 'pct', chain: 'lower' },
   { key: 'onTimePct', area: 'reliability', label: 'Clocking in on time', unit: 'pct', band: 'onTimePct' },
   { key: 'noClockInPct', area: 'reliability', label: 'Shifts with no clock-in', unit: 'pct', band: 'noClockInPct' },
   { key: 'missedClockOutPct', area: 'reliability', label: 'Missed clock-outs (30 days)', unit: 'pct', band: 'missedClockOutPct' },
+  { key: 'shortHandedPct', area: 'reliability', label: 'Rush hours short-handed', unit: 'pct', chain: 'lower' },
   { key: 'lateSchedules', area: 'followThrough', label: 'Schedules published late', unit: 'count', band: 'lateSchedules' },
   { key: 'latePayroll', area: 'followThrough', label: 'Payroll finished late', unit: 'count', band: 'latePayroll' },
   { key: 'answerDays', area: 'followThrough', label: 'Time off and availability answered in (avg)', unit: 'days', band: 'answerDays' },
@@ -96,6 +98,29 @@ export const MEASURES: MeasureDef[] = [
   { key: 'lateOrders', area: 'followThrough', label: 'Warehouse orders late', unit: 'count', band: 'lateOrders' },
   { key: 'openTransfers', area: 'followThrough', label: "Transfers that don't match, not sorted out", unit: 'count', band: 'openTransfers' },
 ]
+
+export const RUSH_CELL_SHARE = 0.3 // the busiest 30% of weekday-hours by drinks are rush hours
+export const MIN_RUSH_HOURS = 20
+
+/**
+ * Short-handed rush hours (Dec 17, 2026): in the shop's rush hours (its busiest 30% of weekday-hours by drinks, from
+ * Station workload), the share of hours with sales where fewer people were on the clock than Station workload says
+ * Hot Bar and Middle need, plus one for Window (15 minutes of slack). Null under 20 such hours.
+ */
+export function shortHandedPct(cells: { weekday: number; hour: number; drinks: number; hotBarPeople: number; middlePeople: number }[], salesHours: { date: string; hour: number }[], laborMinutes: Map<string, number>, weekdayOf: (date: string) => number): number | null {
+  const ranked = [...cells].sort((a, b) => b.drinks - a.drinks)
+  const rush = new Map(ranked.slice(0, Math.max(1, Math.round(ranked.length * RUSH_CELL_SHARE))).map((c) => [`${c.weekday}|${c.hour}`, c]))
+  let hours = 0
+  let short = 0
+  for (const s of salesHours) {
+    const c = rush.get(`${weekdayOf(s.date)}|${s.hour}`)
+    if (!c) continue
+    hours++
+    const on = (laborMinutes.get(`${s.date}|${s.hour}`) ?? 0) / 60
+    if (on + 0.25 < c.hotBarPeople + c.middlePeople + 1) short++
+  }
+  return hours >= MIN_RUSH_HOURS ? Math.round((short / hours) * 1000) / 10 : null
+}
 
 /** One shop's numbers for one period; null = not enough data, left out. */
 export type Measures = Partial<Record<string, number | null>>

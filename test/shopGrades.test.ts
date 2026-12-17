@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bandScore, chainScore, DEFAULT_SHOP_GRADES, gradeShops, letterOf, overall } from '../shared/shopGrades'
+import { bandScore, chainScore, DEFAULT_SHOP_GRADES, gradeShops, letterOf, overall, shortHandedPct } from '../shared/shopGrades'
 
 describe('shop grade scoring', () => {
   it('scores a band either way round', () => {
@@ -48,5 +48,22 @@ describe('gradeShops', () => {
     const t = { ...DEFAULT_SHOP_GRADES, weights: { people: 0, sales: 0, cost: 0, reliability: 100, followThrough: 0 } }
     const [g] = gradeShops([shop(1, { turnoverPct: 60, onTimePct: 91 })], t)
     expect(g.score).toBe(50)
+  })
+})
+
+describe('short-handed rush hours', () => {
+  // Weekday 0 only; 7 and 8 AM are the busiest of 10 hours, so they're the rush (30% of 10 = 3 cells: 7, 8, 9).
+  const cells = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((hour) => ({ weekday: 0, hour, drinks: hour >= 7 && hour <= 9 ? 100 - hour : 10, hotBarPeople: 2, middlePeople: 1 }))
+  const mondays = Array.from({ length: 10 }, (_, i) => `2026-11-${String(2 + i).padStart(2, '0')}`) // treated as weekday 0 below
+  const sales = mondays.flatMap((date) => [7, 8, 9, 12].map((hour) => ({ date, hour })))
+  it('counts rush hours with fewer people on than needed (+1 for Window)', () => {
+    const labor = new Map<string, number>()
+    mondays.forEach((d, i) => [7, 8, 9].forEach((h) => labor.set(`${d}|${h}`, (i < 3 ? 3 : 4) * 60))) // need 4: short on 3 of 10 days
+    expect(shortHandedPct(cells, sales, labor, () => 0)).toBe(30)
+  })
+  it('allows 15 minutes of slack and needs 20 rush hours', () => {
+    const labor = new Map(mondays.flatMap((d) => [7, 8, 9].map((h) => [`${d}|${h}`, 3.8 * 60] as [string, number])))
+    expect(shortHandedPct(cells, sales, labor, () => 0)).toBe(0)
+    expect(shortHandedPct(cells, sales.slice(0, 20), labor, () => 0)).toBeNull() // 15 rush hours
   })
 })

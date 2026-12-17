@@ -8,8 +8,10 @@ import { loadOrderSettings } from '../routes/orders'
 import { autoRules } from '../../../shared/autoSchedule'
 import { addDays, mondayOf, todayIn } from '../../../shared/dates'
 import { managerRows, type StatPerson } from '../../../shared/managerStats'
-import { register, totals } from '../../../shared/storeData'
-import { FEW_DEPARTURES, PERIOD_WEEKS, gradeShops, type Measures, type ShopInput } from '../../../shared/shopGrades'
+import { laborByHour, register, totals } from '../../../shared/storeData'
+import { FEW_DEPARTURES, PERIOD_WEEKS, gradeShops, shortHandedPct, type Measures, type ShopInput } from '../../../shared/shopGrades'
+import { weekdayIndex } from '../../../shared/dates'
+import { storeWorkload } from './workload'
 
 type Store = typeof schema.stores.$inferSelect
 
@@ -83,7 +85,12 @@ export async function shopGrades(db: DB, stores: Store[]) {
   const inputs: ShopInput[] = []
   for (const store of stores) {
     const f = facts.find((x) => x.id === store.id)!.facts
-    const data = await loadShopData(db, store, prevFrom, to)
+    const [data, work, feedDays] = await Promise.all([
+      loadShopData(db, store, prevFrom, to),
+      storeWorkload(db, store.id),
+      db.select().from(schema.touchpointFeedDays).where(and(eq(schema.touchpointFeedDays.storeId, store.id), gte(schema.touchpointFeedDays.date, prevFrom), lte(schema.touchpointFeedDays.date, to))),
+    ])
+    const labor = laborByHour(data.clock)
     const rules = autoRules(autos.find((a) => a.storeId === store.id)?.rules)
     const target = rules.laborTargetOn ? rules.laborTargetPct : t.laborTargetPct
     const sales = new Map(daySales.filter((x) => x.storeId === store.id).map((x) => [x.date, Number(x.cents)]))
@@ -147,6 +154,15 @@ export async function shopGrades(db: DB, stores: Store[]) {
           if (current) notes.laborOverPts = `Labor ${tot.laborPct}% against a ${target}% target${rules.laborTargetOn ? '' : ' (the default; the shop has none set)'}.`
         }
         m.splhCents = tot.splhCents
+        // Short-handed rush hours, from Station workload's people needed (Reliability).
+        if (work) m.shortHandedPct = shortHandedPct(work.cells, data.sales.filter((x) => x.date >= a && x.date <= b && x.cents > 0), labor, weekdayIndex)
+      }
+      // Comps: unpaid orders at menu price ÷ net sales, from the feed's complete days.
+      const fd = feedDays.filter((x) => x.date >= a && x.date <= b && x.salesComplete && x.salesCents > 0)
+      if (fd.length >= MIN_DAYS) {
+        const net = fd.reduce((x, y) => x + y.salesCents, 0)
+        m.compPct = Math.round((fd.reduce((x, y) => x + y.compCents, 0) / net) * 1000) / 10
+        if (current) notes.compPct = `${fd.reduce((x, y) => x + y.compOrders, 0).toLocaleString()} unpaid orders over ${fd.length} days. Discounts aren't graded: they look company-wide.`
       }
       // Reliability
       const clockDays = new Set(data.clock.map((k) => k.date))

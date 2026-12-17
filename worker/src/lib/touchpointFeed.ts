@@ -85,7 +85,7 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
     const from = dates[dates.length - 1]
     const to = dates[0]
 
-    const [cards, employees, sales, options, people, settings, cashierOrders, cashierDrinks, hourOptions] = await Promise.all([
+    const [cards, employees, sales, options, people, settings, cashierOrders, cashierDrinks, hourOptions, comps] = await Promise.all([
       all<{ timecard_id: string; employee_id: string | null; role: string | null; business_date: string; clock_in_ts: number; clock_out_ts: number | null }>(
         tp,
         'SELECT timecard_id, employee_id, role, business_date, clock_in_ts, clock_out_ts FROM tp_timecards WHERE service_id = ? AND business_date BETWEEN ? AND ?',
@@ -156,6 +156,16 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
         to,
         ...NEW_MENU_GROUP_NAMES,
       ),
+      // Comps (unpaid orders, at their menu price) and discounts on paid orders, per day, for shop grades.
+      all<{ business_date: string; comp_orders: number; comp_cents: number; discount_cents: number }>(
+        tp,
+        `SELECT business_date, SUM(is_unpaid) comp_orders, SUM(CASE WHEN is_unpaid = 1 THEN line_sales_cents ELSE 0 END) comp_cents,
+                SUM(CASE WHEN is_unpaid = 0 THEN discount_cents ELSE 0 END) discount_cents
+           FROM orders WHERE service_id = ? AND business_date BETWEEN ? AND ? GROUP BY business_date`,
+        serviceId,
+        from,
+        to,
+      ),
     ])
 
     const feedCards: FeedTimecard[] = cards.map((c) => ({ timecardId: String(c.timecard_id), employeeId: c.employee_id, role: c.role, businessDate: c.business_date, clockIn: c.clock_in_ts, clockOut: c.clock_out_ts }))
@@ -183,7 +193,9 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
       const mix = analyzeOptionGroups(groupsFrom(options.filter((o) => o.business_date === date).map((o) => ({ group: o.group_name, choice: o.choice_name, count: Number(o.n) }))), settings.touchpoint.oldMenuGroups)
       const hourMix = hourlyMixes(hourOptions.filter((o) => o.business_date === date).map((o) => ({ hour: Number(o.hour), group: o.group_name, choice: o.choice_name, count: Number(o.n) })))
       const complete = lastFullDay != null && date <= lastFullDay
-      const sHash = hashOf([daySales.map((s) => [s.hour, s.cents]).sort((a, b) => a[0] - b[0]), 'error' in mix ? 0 : mix.counts, hourMix.map((h) => [h.hour, h.mix.counts])])
+      const c = comps.find((x) => x.business_date === date)
+      const dayComps = { compOrders: Number(c?.comp_orders ?? 0), compCents: Number(c?.comp_cents ?? 0), discountCents: Number(c?.discount_cents ?? 0) }
+      const sHash = hashOf([daySales.map((s) => [s.hour, s.cents]).sort((a, b) => a[0] - b[0]), 'error' in mix ? 0 : mix.counts, hourMix.map((h) => [h.hour, h.mix.counts]), dayComps])
       const prev = stateByDate.get(date)
       const complete0 = lastFullDay != null && date <= lastFullDay
       if (!dayCards.length && !daySales.length) {
@@ -258,6 +270,7 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
         salesCents: daySales.reduce((a, s) => a + s.cents, 0),
         drinks: 'error' in mix ? 0 : mix.total,
         cashiersHash: cHash,
+        ...dayComps,
         syncedAt: now,
       }
       stmts.push(db.insert(schema.touchpointFeedDays).values(day).onConflictDoUpdate({ target: [schema.touchpointFeedDays.storeId, schema.touchpointFeedDays.date], set: day }))

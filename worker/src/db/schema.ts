@@ -999,6 +999,10 @@ export const touchpointFeedDays = sqliteTable(
     salesCents: integer('sales_cents').notNull().default(0),
     drinks: integer('drinks').notNull().default(0),
     cashiersHash: text('cashiers_hash'), // null = cashier totals not read yet (backfills days already done)
+    // Comps: unpaid orders, valued at their menu price; discounts on paid orders (shop grades, Dec 17, 2026).
+    compOrders: integer('comp_orders').notNull().default(0),
+    compCents: integer('comp_cents').notNull().default(0),
+    discountCents: integer('discount_cents').notNull().default(0),
     syncedAt: integer('synced_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.date] })],
