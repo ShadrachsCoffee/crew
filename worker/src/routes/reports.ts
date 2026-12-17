@@ -3,7 +3,7 @@
 import { Hono } from 'hono'
 import { inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, displayName, fail, loadSettings, myManagedStoreIds, type AppEnv } from '../lib/core'
+import { allStores, displayName, fail, loadSettings, myManagedStoreIds, pickStores, type AppEnv } from '../lib/core'
 import { shopReportFacts } from '../lib/shopReport'
 import { shopGrades } from '../lib/shopGrades'
 import { management, measureAverages, shopRecs, strengths, topRecs, trendsOf } from '../../../shared/ownerReport'
@@ -67,14 +67,16 @@ reportRoutes.get('/managers', async (c) => {
     today,
     training,
   ).sort((a, b) => (storeName.get(a.storeId) ?? '').localeCompare(storeName.get(b.storeId) ?? ''))
+  // A shop selection narrows the rows; the averages they're compared with still count all the viewer's shops.
+  const shown = new Set(pickStores(ids.map((id) => ({ id })), c.req.query('storeIds')).map((s) => s.id))
   return c.json({
     months,
     from,
     to: today,
-    rows: rows.map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
-    stores: byStore.map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
+    rows: rows.filter((r) => shown.has(r.storeId)).map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
+    stores: byStore.filter((r) => shown.has(r.storeId)).map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
     averages: averages(rows),
-    noManager: ids.filter((id) => !stints.some((s) => s.storeId === id && s.endDate == null)).map((id) => storeName.get(id) ?? '?'),
+    noManager: ids.filter((id) => shown.has(id) && !stints.some((s) => s.storeId === id && s.endDate == null)).map((id) => storeName.get(id) ?? '?'),
   })
 })
 
@@ -87,7 +89,7 @@ reportRoutes.get('/shops', async (c) => {
   const user = c.get('user')
   if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
   const ids = new Set(await myManagedStoreIds(db, user))
-  const stores = (await allStores(db)).filter((s) => ids.has(s.id))
+  const stores = pickStores((await allStores(db)).filter((s) => ids.has(s.id)), c.req.query('storeIds'))
   const rows = await shopReportFacts(db, stores)
   const settings = await loadSettings(db)
   return c.json({
@@ -149,9 +151,11 @@ reportRoutes.post('/printed', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
-  const b = (await c.req.json().catch(() => ({}))) as { report?: string }
+  const b = (await c.req.json().catch(() => ({}))) as { report?: string; storeIds?: number[] }
   const report = ['shops', 'managers', 'payroll', 'orders'].includes(b.report ?? '') ? b.report! : 'unknown'
-  await audit(db, user, { action: 'print', entity: 'report', after: { report } })
+  const mine = new Set(await myManagedStoreIds(db, user))
+  const storeIds = (Array.isArray(b.storeIds) ? b.storeIds : []).filter((id) => mine.has(id))
+  await audit(db, user, { action: 'print', entity: 'report', after: { report, storeIds } })
   return c.json({ ok: true })
 })
 

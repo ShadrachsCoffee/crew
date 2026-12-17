@@ -582,9 +582,10 @@ interface ReportRow {
   recent: { id: number; deliveryDate: string; status: string; sentAt: number; sentBy: string; deadlineAt: number; late: boolean; items: number; changedAt: number | null }[]
 }
 
-export function OrderReportPage() {
+export function OrderReportPage({ storeIds = [] }: { storeIds?: number[] }) {
   const [weeks, setWeeks] = useState(8)
-  const q = useApi<{ weeks: number; from: string; rows: ReportRow[] }>(`/orders/report?weeks=${weeks}`)
+  const picked = storeIds.length ? `&storeIds=${storeIds.join(',')}` : ''
+  const q = useApi<{ weeks: number; from: string; rows: ReportRow[] }>(`/orders/report?weeks=${weeks}${picked}`)
   const [open, setOpen] = useState<number | null>(null)
   const rows = q.data?.rows ?? []
   const total = rows.reduce((a, r) => ({ onTime: a.onTime + r.onTime, late: a.late + r.late, none: a.none + r.none }), { onTime: 0, late: 0, none: 0 })
@@ -681,7 +682,7 @@ export function OrderReportPage() {
         </>
       )}
       <p className="mt-2 text-[12px] text-faint">Each delivery counts once, by the first order sent for it. "No order" means nothing was sent for that delivery; shops don't always need one. Late orders are still delivered. Click a store for its recent orders.</p>
-      {q.data && <TransferReport weeks={weeks} />}
+      {q.data && <TransferReport weeks={weeks} storeIds={storeIds} />}
     </div>
   )
 }

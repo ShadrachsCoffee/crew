@@ -131,7 +131,7 @@ function Authed() {
           {ctx.isOverseer && <Route path="/manager-report">{() => <Redirect to="/reports/managers" replace />}</Route>}
           {ctx.isOverseer && <Route path="/shop-report">{() => <Redirect to="/reports/shops" replace />}</Route>}
           {ctx.isOverseer && <Route path="/orders/report">{() => <Redirect to="/reports/orders" replace />}</Route>}
-          {ctx.me.hq.approver && <Route path="/payroll-report" component={PayrollReportPage} />}
+          {ctx.me.hq.approver && <Route path="/payroll-report" component={() => <PayrollReportPage />} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/products" component={ProductsPage} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/warehouse" component={WarehousePage} />}
           {ctx.me.user.access === 'admin' && <Route path="/transfers/pricing" component={TransferPricingPage} />}

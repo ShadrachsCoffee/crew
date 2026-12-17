@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { and, eq, inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, audit, displayName, fail, loadSettings, usersByIds, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
+import { allStores, audit, displayName, fail, loadSettings, pickStores, usersByIds, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
 import { notify } from '../lib/sms'
 import type { Settings } from '../../../shared/constants'
 import { fmtDate, fmtMinutesOfDay, isValidDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
@@ -143,7 +143,9 @@ export const payPeriodRoutes = new Hono<AppEnv>()
 payPeriodRoutes.get('/report', async (c) => {
   const db = c.get('db')
   const settings = await loadSettings(db)
-  const { all, stores } = await scope(db, c.get('user'), settings)
+  const { all, stores: mine } = await scope(db, c.get('user'), settings)
+  // Reports → Payroll can narrow to some shops (HQ only shows with all locations).
+  const stores = pickStores(mine, c.req.query('storeIds'))
   const tz = stores[0]?.timezone ?? 'America/Chicago'
   const p = periodParam(c.req.query('payday'), settings, tz)
   const current = lastEndedPeriod(todayIn(tz), settings.payroll)

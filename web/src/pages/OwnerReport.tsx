@@ -37,9 +37,12 @@ const range = (r: { from: string; to: string }) => `${fmtDate(r.from)} – ${fmt
 const mv = (s: ShopGrade, key: string) => s.areas.flatMap((a) => a.measures).find((m) => m.key === key)?.value ?? null
 const signedPct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`)
 
-export function OwnerReportPage({ embedded = false }: { embedded?: boolean }) {
+export function OwnerReportPage({ embedded = false, storeIds, setStoreIds }: { embedded?: boolean; storeIds?: number[]; setStoreIds?: (f: (p: number[]) => number[]) => void }) {
   const initial = new URLSearchParams(window.location.search).get('stores')
-  const [picked, setPicked] = useState<number[]>(initial ? initial.split(',').map(Number).filter(Boolean) : [])
+  const [own, setOwn] = useState<number[]>(initial ? initial.split(',').map(Number).filter(Boolean) : [])
+  // Inside Reports the shop selection is shared with the other tabs.
+  const picked = storeIds ?? own
+  const setPicked = (v: number[] | ((p: number[]) => number[])) => (setStoreIds ?? setOwn)(typeof v === 'function' ? v : () => v)
   const [choosing, setChoosing] = useState(false)
   const q = useApi<Report>(`/reports/owner${picked.length ? `?storeIds=${picked.join(',')}` : ''}`)
   const d = q.data

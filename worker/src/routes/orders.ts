@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { and, asc, desc, eq, gt, gte, inArray, lt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, audit, body, displayName, fail, intParam, myManagedStoreIds, requireAccess, usersByIds, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
+import { allStores, audit, body, displayName, fail, intParam, myManagedStoreIds, pickStores, requireAccess, usersByIds, type AppEnv, type CurrentUser, type DB, type Env } from '../lib/core'
 import { sendEmail } from '../lib/email'
 import { pickListPdf, toBase64, type PickList } from '../lib/pickListPdf'
 import { calendarDays, sendAlerts } from './calendar'
@@ -371,7 +371,7 @@ orderRoutes.get('/report', async (c) => {
   requireAccess(user, 'admin', 'regional')
   const weeks = [4, 8, 13].includes(Number(c.req.query('weeks'))) ? Number(c.req.query('weeks')) : 8
   const s = await loadOrderSettings(db)
-  const stores = (await allStores(db)).filter((x) => x.kind === 'store' && canOverseeStore(user, x.id) && !s.storeIdsOff.includes(x.id))
+  const stores = pickStores((await allStores(db)).filter((x) => x.kind === 'store' && canOverseeStore(user, x.id) && !s.storeIdsOff.includes(x.id)), c.req.query('storeIds'))
   const now = Date.now()
   const from = addDays(todayIn(TZ), -weeks * 7)
   const sent = stores.length

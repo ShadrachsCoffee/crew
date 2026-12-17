@@ -107,6 +107,13 @@ export function auditRow(
 // ---- stores & access ----
 
 /** Active stores. Headquarters isn't a store for scheduling, tablets, regionals or teams, so it's left out. */
+/** A report's shop selection (`storeIds=1,2,3`, Dec 17, 2026): blank means all. It only ever narrows the shops the
+ *  viewer already may see; ids that aren't among them are ignored. */
+export function pickStores<T extends { id: number }>(stores: T[], q: string | undefined): T[] {
+  const picked = new Set((q ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))
+  return picked.size ? stores.filter((s) => picked.has(s.id)) : stores
+}
+
 export async function allStores(db: DB) {
   return db.select().from(schema.stores).where(and(eq(schema.stores.active, true), eq(schema.stores.kind, 'store'))).orderBy(schema.stores.name)
 }

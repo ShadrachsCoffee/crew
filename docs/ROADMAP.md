@@ -102,6 +102,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Printouts: check-in sheet per person and Store data summary (Dec 17). Owner to decide whether the check-in sheet may be handed to the employee
 - [x] Shop grades: comps (unpaid orders, from the feed; migration 0028) under Cost control and short-handed rush hours (Station workload) under Reliability, both graded against the other shops (Dec 17). Need the feed running in live Crew
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
+- [x] Every Reports tab has the shop picker (Dec 17): all my shops, one or a few, shared across tabs (Owner report too), named on the printout and in the print log; averages and grades still count all the viewer's shops
 - [x] Every Reports tab prints (Dec 17): Print beside the tabs; printouts are always light, with a header and a Printed by / Confidential footer, no buttons, full-width tables; audit-logged
 - [x] Overview store list shows projected sales, labor and labor % this week, with last week's actual labor % (Dec 17). Last week needs Touchpoint timecards; the demo has few, so it shows a dash there
 - [x] Regional layout reworked (Dec 17): menu Overview, Approvals (raises + admin time), Reports, Hours & events; store picker heads the store section; Overview is Needs you plus one row per store (most to do first), 6,200 px → 1,800 px with 15 stores; grades table moved to Reports → Shops; Owner report button removed. Robby's OK on the layout

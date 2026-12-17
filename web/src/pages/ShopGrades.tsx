@@ -86,12 +86,13 @@ function AreaDetail({ a }: { a: AreaResult }) {
   )
 }
 
-export function GradesPanel({ className }: { className?: string }) {
+export function GradesPanel({ className, storeIds = [] }: { className?: string; storeIds?: number[] }) {
   const q = useApi<GradesReport>('/reports/grades')
   const [open, setOpen] = useState<{ storeId: number; area: Area | null } | null>(null)
   if (q.isLoading) return <Panel className={className} title="Shop grades"><Loading /></Panel>
   if (!q.data?.shops.length) return null
-  const d = q.data
+  // Grades are always worked out across all the viewer's shops; a shop selection only narrows the rows shown.
+  const d = storeIds.length ? { ...q.data, shops: q.data.shops.filter((s) => storeIds.includes(s.storeId)) } : q.data
   const toggle = (storeId: number, area: Area | null) => setOpen(open?.storeId === storeId && open.area === area ? null : { storeId, area })
   return (
     <Panel className={className} title="Shop grades" pad={false} actions={<span className="text-[12px] text-muted">{fmtDate(d.range.from)} – {fmtDate(d.range.to)}</span>}>

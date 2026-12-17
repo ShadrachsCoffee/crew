@@ -43,10 +43,10 @@ const reasons = (r: ManagerRow['turnover']['byReason']) =>
 /** Above the average by this much is worth a look. */
 const worse = (v: number | null, avg: number | null, margin: number) => v != null && avg != null && v > avg * margin
 
-export function ManagerReportPage() {
+export function ManagerReportPage({ storeIds = [] }: { storeIds?: number[] }) {
   const [months, setMonths] = useState<'3' | '6' | '12'>('12')
   const [by, setBy] = useState<'store' | 'manager'>('store')
-  const q = useApi<Report>(`/reports/managers?months=${months}`)
+  const q = useApi<Report>(`/reports/managers?months=${months}${storeIds.length ? `&storeIds=${storeIds.join(',')}` : ''}`)
   const [open, setOpen] = useState<Row | null>(null)
   const d = q.data
   const rows = d ? (by === 'store' ? d.stores : d.rows) : []
