@@ -27,7 +27,6 @@ import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
 import { TouchpointPage } from './pages/Touchpoint'
 import { StoreDataPage } from './pages/StoreData'
-import { WorkloadPage } from './pages/Workload'
 import { StoreCalendarPage } from './pages/Calendar'
 
 // ---------------------------------------------------------------------------
@@ -153,7 +152,7 @@ function Authed() {
               <Route path="/calendar" component={StoreCalendarPage} />
               <Route path="/touchpoint" component={TouchpointPage} />
               <Route path="/store-data" component={StoreDataPage} />
-              <Route path="/workload" component={WorkloadPage} />
+              <Route path="/workload">{() => <Redirect to="/store-data" />}</Route>
               <Route path="/team" component={TeamPage} />
               <Route path="/team/:id" component={PersonPage} />
               <Route path="/settings" component={SettingsPage} />
@@ -219,7 +218,6 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
-        { href: '/workload', label: 'Station workload', icon: 'chart' },
         { href: '/store-data', label: 'Store data', icon: 'trending' },
         // Uploads and the feed connection stay with regionals and admins; store managers see the feed on Store data.
         ...(isOverseer ? [{ href: '/touchpoint', label: 'Touchpoint data', icon: 'upload' }] : []),

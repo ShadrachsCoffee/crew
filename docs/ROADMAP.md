@@ -103,6 +103,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [ ] Shop grades: bring comps and unpaid orders (`is_unpaid`) into the feed, and short-handed rush hours from Station workload, then add them to the grade
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
 - [x] Store data (Dec 17): the store manager's dashboard from Touchpoint and Crew, with per-person register numbers from the orders' cashier and top people by position (`docs/store-data.md`, migration 0027)
+- [x] Station workload moved (Dec 17): its grids and the auto-schedule's midday station are a section of Store data; timing, capacity, measured pace and drink mix are on Touchpoint data; the menu item is gone and the old link opens Store data
 - [ ] Robby: confirm the cashier totals query against the insights contract (`orders.cashier_id`, traffic rules) and whether it belongs in §4a
 - [x] Wage by role for every role (Dec 16): admins set it in Settings → Rules; new hires and recommendations start from it
 - [ ] Admins: fill in the real wage for each role (blank until then: promotions keep the wage, forms start empty)

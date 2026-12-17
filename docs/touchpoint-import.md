@@ -62,7 +62,7 @@ Sales by employee and generic time punches are still recognized by loose column 
 
 ## 3. Station workload model
 
-Used by the auto-scheduler (`docs/auto-schedule.md`) and the report card / heat map (feature 8).
+Used by the auto-scheduler (`docs/auto-schedule.md`) and the report card / heat map (feature 8). *Since Dec 17, 2026:* the people-needed grids are a section of **Store data** (`docs/store-data.md` §2), and the timing, capacity, measured pace and drink mix on file are at the bottom of **Touchpoint data** (regionals and admins). There's no separate Station workload page or menu item.
 
 **Seconds of hands-on work per drink** (defaults; adjustable per store, with "reset to defaults"):
 

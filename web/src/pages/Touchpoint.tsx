@@ -1,6 +1,7 @@
 // Touchpoint import for one store (docs/touchpoint-import.md). Regional managers and admins.
 // Choose one file or many (Timecard Audit Logs, Gross Revenue, All Options): Crew works out each file's report
 // type and dates, the preview lists every file, and nothing is saved until Import.
+import { WorkloadSetup } from './Workload'
 import { Redirect } from 'wouter'
 import { useRef, useState } from 'react'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
@@ -282,6 +283,8 @@ export function TouchpointPage() {
               Edit the size groups
             </Button>
           </Panel>
+          <h2 className="mt-2 text-[13px] font-semibold uppercase tracking-wide text-muted">Station workload</h2>
+          <WorkloadSetup storeId={store.id} storeName={store.name} />
         </div>
       </div>
       <OldMenuModal open={oldOpen} onClose={closeOld} />

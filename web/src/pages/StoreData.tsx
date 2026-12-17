@@ -6,6 +6,7 @@ import { addDays, fmtDate, fmtMinutesOfDay } from '../../../shared/dates'
 import { PART_LABEL, type DayPart, type HeatCell, type Period } from '../../../shared/storeData'
 import { useLocation } from 'wouter'
 import { useApp } from '../App'
+import { WorkloadSection } from './Workload'
 import { useApi } from '../lib/api'
 import { Button, Empty, ErrorNote, Eyebrow, Loading, PageHeader, Panel, PositionSwatch, Segmented, Stat } from '../ui/kit'
 import { FeedPanel } from './Touchpoint'
@@ -145,6 +146,7 @@ export function StoreDataPage() {
               <PeopleByPosition d={d} />
               {d.has.register && <Register d={d} />}
               <Busiest cells={d.heat} />
+              <WorkloadSection storeId={store.id} isOverseer={isOverseer} />
               <Parts d={d} />
             </>
           )}
