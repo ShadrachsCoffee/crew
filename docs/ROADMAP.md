@@ -98,6 +98,8 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [ ] Robby's OK on shift swaps (the Give away / Trade links on My schedule, Shifts you can pick up, the approval panel)
 - [x] Birthdays (Dec 16): month and day on each person (Team → Edit, migration 0024), shown that day on everyone's My schedule at the shop and on the schedule builder header, and on the person page
 - [x] Store-level promotions (Dec 16): store managers promote Trainee → Barista and Barista → Animal without the regional, up to the starting wage admins set (Settings → Rules)
+- [ ] Shop grades and employee scorecards (`docs/shop-grades.md`): owner guide PDF made Dec 17; waiting on the owner's answers (weights, whether managers see their grade, targets, check-in contents) and Robby's OK on letter grades
+- [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
 - [x] Store data (Dec 17): the store manager's dashboard from Touchpoint and Crew, with per-person register numbers from the orders' cashier and top people by position (`docs/store-data.md`, migration 0027)
 - [ ] Robby: confirm the cashier totals query against the insights contract (`orders.cashier_id`, traffic rules) and whether it belongs in §4a
 - [x] Wage by role for every role (Dec 16): admins set it in Settings → Rules; new hires and recommendations start from it
@@ -207,6 +209,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 17, 2026 | Shops get A–F grades (People 30, Sales 20, Cost 20, Reliability 15, Follow-through 15; admins can change); no warehouse-ordering measure; people get scorecards, not grades; a printed shop check-in will be entered per shop | Dustin | docs/shop-grades.md |
 | Dec 17, 2026 | Store managers' Touchpoint data becomes Store data, a shop dashboard; per-person register numbers from each order's cashier; top people by position shown with their numbers, never as a grade | Dustin | CLAUDE.md feature 8, docs/store-data.md |
 | Dec 16, 2026 | Trainee → Barista and Barista → Animal need no regional approval; the wage moves up to a starting wage per role set by admins; more than that is a recommendation. Regionals compare stores on growth and turnover instead | Dustin | CLAUDE.md feature 6, 9 |
 | Dec 16, 2026 | Training tracker from the training packet: 8 shifts + 4 tests + evaluation, then the critical-thinking test 4–8 shifts later; Ready for Barista opens the raise check; no recipes or test answers in Crew | Dustin | docs/training.md |

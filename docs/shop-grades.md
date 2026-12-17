@@ -1,0 +1,67 @@
+# Shop grades and employee scorecards
+
+*Requested by Dustin, Dec 17, 2026. Weights decided by Dustin; targets are placeholders. Confirm with Robby (letter grades are new in the design system) and the owner.*
+
+Two views of the same Touchpoint and Crew data:
+
+1. **Shop grades** for Regional Managers (their shops) and Admins: a letter grade per shop, per area and overall, for quick comparison. Shown on the Regional overview and the Shop report.
+2. **Employee scorecards** for the store manager, regional and admins: each person against their shop's average, with labels, never a letter.
+
+## 1. Shop grades
+
+### Rule: grade what the manager controls
+A shop's location decides most of its sales, so sales are graded on **growth against the shop's own history**, never on dollars. Every other measure is something a good manager can move.
+
+### Areas and weights (admins can change them in Settings → Rules)
+
+| Area | Weight | Measures |
+|---|---|---|
+| **People** | 30% | Turnover per year (people who left ÷ average team size, rolling 12 months); new hires lost within 90 days; Trainee → Barista median days; people stalled (Trainees past 90 days, Baristas past 6 months); leaders grown and the leadership bench; training test retakes |
+| **Sales and guests** | 20% | Sales growth vs the same weeks last year (vs recent weeks until a year exists); order count (traffic) growth; average ticket and add-on rate vs the chain; ring time vs the chain |
+| **Cost control** | 20% | Labor cost % vs the shop's target; sales per labor hour vs the chain; comps and unpaid orders as % of sales |
+| **Reliability** | 15% | On time; no clock-ins; missed clock-outs; short-handed rush hours (Station workload) |
+| **Manager follow-through** | 15% | Schedules published on time; payroll finalized on time; time off, swaps and availability answered; follow-ups, reviews and raise checks done on time; attendance reviewed; warehouse orders on time and transfers sorted out |
+
+Warehouse ordering as a % of sales is **not** used: it can't be measured accurately enough (decided by Dustin, Dec 17, 2026).
+
+### Placeholder targets (admins can change them)
+
+| Measure | Full marks | Failing |
+|---|---|---|
+| Turnover per year | 60% or less | 150% or more |
+| New hires lost within 90 days | 15% or less | 50% or more |
+| Trainee → Barista median | 45 days or less | 120 days or more |
+| People stalled | none | 3 or more |
+| On time | 97% or more | 85% or less |
+| No clock-ins | 0.5% of shifts or less | 3% or more |
+| Missed clock-outs | 1% of shifts or less | 5% or more |
+| Labor cost % | at or under the shop's target | 4 points over |
+| Comps and unpaid orders | 3% of sales or less | 8% or more |
+| Schedules and payroll on time | every one | 2+ late in the period |
+| Requests answered | within 2 days | 5+ days on average |
+| Chain measures (ticket, add-ons, ring time, sales per labor hour, sales and traffic growth) | top tenth of shops | bottom tenth |
+
+### How a grade is worked out
+- Each measure gets a score from 0 to 100 between its failing and full-marks points. Measures in an area are averaged into the area score; areas are combined by their weights into the overall score.
+- Letters: **A** 90+, **B** 80–89, **C** 70–79, **D** 60–69, **F** under 60.
+- Period: the last 13 weeks (turnover: 12 months). A **trend arrow** compares with the 13 weeks before.
+- A measure without enough data is left out and the rest are re-weighted, so a shop isn't punished for missing data. A shop with under 4 weeks of data shows **New**.
+- Small numbers: turnover at a small team swings a lot; with fewer than 3 people leaving in 12 months, People shows its numbers with "few departures" next to the grade.
+- Every letter opens the numbers behind it. No texts, no automatic action: grades help the regional decide where to spend time.
+
+### Shop check-in (to build)
+Regionals and admins print a **shop evaluation**, walk the shop with the manager, and enter the results into Crew for that shop. Its contents are still to be written (with Robby). Once it exists it shows beside the grade with its date, and can become a sixth area with a weight admins set.
+
+## 2. Employee scorecards
+
+On each person's page (Team → name) and in raise checks, for the store manager, the regional and admins. Employees don't see it in v1 (CLAUDE.md feature 8); it's a permission setting so that can change.
+
+- **At the register** (people who ring orders): orders, average ticket, add-on rate, food, items per order, ring time.
+- **By position:** hours at each position and rush-hour pace (an estimate, marked as one).
+- **Reliability:** on time, late, no clock-ins, missed clock-outs.
+- Each measure says **Ahead**, **On par** or **Behind** the shop, with both numbers; **Not enough data yet** below the minimums (50 orders, 10 rush hours).
+- A one-line summary: up to 2 strengths and 1 thing to work on.
+- A monthly trend.
+- **No letter grade for people:** their data is uneven by position, partly estimated, and depends on when they work. A letter would look more certain than it is.
+
+Rules will live in `shared/shopGrades.ts` and `shared/storeData.ts`.
