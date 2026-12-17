@@ -42,7 +42,15 @@ export function RegionalPage() {
   const isAdmin = me.user.access === 'admin'
   return (
     <div className="animate-fade-in">
-      <PageHeader title="Regional overview" subtitle={isAdmin ? `All stores · ${q.data?.length ?? '…'}` : `${me.user.firstName} ${me.user.lastName} · ${q.data?.length ?? '…'} stores`} />
+      <PageHeader
+        title="Regional overview"
+        subtitle={isAdmin ? `All stores · ${q.data?.length ?? '…'}` : `${me.user.firstName} ${me.user.lastName} · ${q.data?.length ?? '…'} stores`}
+        actions={
+          <Button icon="print" onClick={() => navigate('/print/owner-report')}>
+            Owner report
+          </Button>
+        }
+      />
       <VerseCard />
       {q.isLoading ? (
         <Loading />

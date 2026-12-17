@@ -14,7 +14,7 @@ import { localToday } from '../lib/util'
 import { Button, Checkbox, ErrorNote, Loading, Segmented } from '../ui/kit'
 import type { StoreData } from './StoreData'
 
-function Sheet({ title, sub, back, controls, onPrint, children }: { title: string; sub: string; back: string; controls?: ReactNode; onPrint: () => void; children: ReactNode }) {
+export function Sheet({ title, sub, back, controls, onPrint, children }: { title: string; sub: string; back: string; controls?: ReactNode; onPrint: () => void; children: ReactNode }) {
   const { me } = useApp()
   return (
     <div className="min-h-screen bg-sunken print:bg-white">

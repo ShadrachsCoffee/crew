@@ -1,0 +1,382 @@
+// Owner report (docs/owner-reports.md): a printable report for regional managers and admins to take to the owner.
+// All their shops, one shop or a few to compare, over the last 13 whole weeks: the headline, each shop at a glance,
+// trends, a side-by-side comparison, each shop's recommendations, and lists for upper management. Printed with the
+// browser (Save as PDF works too) or downloaded as CSV; both are logged.
+import { useRef, useState, type ReactNode } from 'react'
+import { ROLE_LABEL, type Role } from '../../../shared/constants'
+import { fmtDate } from '../../../shared/dates'
+import { AREA_LABEL, AREA_SHORT, type Area, type Letter, type ShopGrade } from '../../../shared/shopGrades'
+import { TREND_LABEL, type Extras, type Management, type Rec, type Trend, type TrendKey, type Week } from '../../../shared/ownerReport'
+import { api, useApi } from '../lib/api'
+import { Button, Checkbox, ErrorNote, Loading } from '../ui/kit'
+import { Sheet } from './Print'
+
+interface Shop extends ShopGrade {
+  store: string
+  extras: Extras | null
+  trends: Trend[]
+  recs: Rec[]
+  strengths: string[]
+}
+interface Report {
+  range: { from: string; to: string }
+  prevRange: { from: string; to: string }
+  allShops: { id: number; name: string }[]
+  picked: number[]
+  averages: Record<string, number>
+  weights: Record<Area, number>
+  shops: Shop[]
+  recs: Rec[]
+  management: Management
+}
+
+const money = (c: number | null | undefined) => (c == null ? '—' : `$${Math.round(c / 100).toLocaleString('en-US')}`)
+const cents = (c: number | null | undefined) => (c == null ? '—' : `$${(c / 100).toFixed(2)}`)
+const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v * 10) / 10}%`)
+const range = (r: { from: string; to: string }) => `${fmtDate(r.from)} – ${fmtDate(r.to)}`
+const mv = (s: ShopGrade, key: string) => s.areas.flatMap((a) => a.measures).find((m) => m.key === key)?.value ?? null
+const signedPct = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v}%`)
+
+export function OwnerReportPage() {
+  const initial = new URLSearchParams(window.location.search).get('stores')
+  const [picked, setPicked] = useState<number[]>(initial ? initial.split(',').map(Number).filter(Boolean) : [])
+  const [choosing, setChoosing] = useState(false)
+  const q = useApi<Report>(`/reports/owner${picked.length ? `?storeIds=${picked.join(',')}` : ''}`)
+  const d = q.data
+  const log = (kind: 'print' | 'csv') => api('/reports/owner/printed', { method: 'POST', body: { storeIds: d?.picked ?? [], kind } }).catch(() => undefined)
+  const print = () => {
+    log('print')
+    window.print()
+  }
+  // Keep the shop list (and the last report) on screen while a new pick loads.
+  const last = useRef<Report | null>(null)
+  if (d) last.current = d
+  const all = last.current?.allShops ?? []
+  const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+  const label = !picked.length ? `All my shops (${all.length})` : picked.length === 1 ? all.find((s) => s.id === picked[0])?.name ?? '1 shop' : `${picked.length} shops`
+  return (
+    <Sheet
+      title={!d ? 'Shop report' : d.shops.length === 1 ? `Shop report: ${d.shops[0].store}` : picked.length ? `Shop comparison: ${d.shops.length} shops` : 'Shop report: all shops'}
+      sub={d ? `Last 13 weeks, ${range(d.range)} · compared with ${range(d.prevRange)}` : ''}
+      back="/regional"
+      onPrint={print}
+      controls={
+        <>
+          <Button onClick={() => setChoosing(!choosing)}>{label} ▾</Button>
+          {d && (
+            <Button icon="download" onClick={() => (log('csv'), downloadCsv(d))}>
+              Download CSV
+            </Button>
+          )}
+        </>
+      }
+    >
+      {choosing && (
+        <div className="mb-4 rounded-md border border-neutral-300 p-3 print:hidden">
+          <div className="mb-2 flex flex-wrap items-center gap-3 text-[12px]">
+            <b>Shops in this report</b>
+            <button type="button" className="underline" onClick={() => setPicked([])}>
+              All my shops
+            </button>
+            <span className="text-neutral-500">Grades and "other shops" averages always count all your shops.</span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {all.map((s) => (
+              <Checkbox key={s.id} checked={picked.includes(s.id)} onChange={() => toggle(s.id)} label={s.name} />
+            ))}
+          </div>
+        </div>
+      )}
+      {q.isLoading ? <Loading /> : q.error || !d ? <ErrorNote error={q.error} /> : <Body d={d} />}
+    </Sheet>
+  )
+}
+
+function Body({ d }: { d: Report }) {
+  const shops = d.shops
+  const graded = shops.filter((s) => s.letter)
+  const sum = (f: (e: Extras) => number | null) => shops.reduce((a, s) => a + (s.extras ? (f(s.extras) ?? 0) : 0), 0)
+  const mean = (xs: (number | null)[]) => {
+    const v = xs.filter((x): x is number => x != null)
+    return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null
+  }
+  const sales = sum((e) => e.now.salesCents)
+  const growth = mean(shops.map((s) => mv(s, 'salesGrowthPct')))
+  const spread = (['A', 'B', 'C', 'D', 'F'] as Letter[]).map((l) => [l, graded.filter((s) => s.letter === l).length] as const).filter(([, n]) => n)
+  const m = d.management
+  const compare = shops.length >= 2 && shops.length <= 6
+  return (
+    <div className="flex flex-col gap-4">
+      <Section title="Headline">
+        <div className="grid grid-cols-4 gap-2">
+          <Tile label="Sales" value={money(sales)} sub={growth == null ? 'No earlier sales to compare yet' : `${signedPct(growth)} growth (average)`} />
+          <Tile label="Labor (average)" value={pct(mean(shops.map((s) => s.extras?.now.laborPct ?? null)))} sub={`${money(mean(shops.map((s) => s.extras?.now.splhCents ?? null)))} sales per labor hour`} />
+          <Tile label="Average ticket" value={cents(mean(shops.map((s) => s.extras?.now.avgTicketCents ?? null)))} sub={`On time ${pct(mean(shops.map((s) => s.extras?.now.onTimePct ?? null)))}`} />
+          <Tile label="Money at stake" value={money(m.moneyTotal.laborOverCents + m.moneyTotal.compCents)} sub={`Labor over target ${money(m.moneyTotal.laborOverCents)} · comps ${money(m.moneyTotal.compCents)}`} />
+        </div>
+        {spread.length > 0 && (
+          <p className="mt-2">
+            <b>Grades:</b> {spread.map(([l, n]) => `${n} ${l}`).join(' · ')}
+            {shops.length > graded.length ? ` · ${shops.length - graded.length} new or without enough data` : ''}
+          </p>
+        )}
+        {d.recs.length > 0 && (
+          <>
+            <h3 className="mt-3 font-bold">Top recommendations</h3>
+            <ol className="ml-4 list-decimal">
+              {d.recs.map((r, i) => (
+                <li key={i} className="mt-1">
+                  <b>{r.store}</b>
+                  {r.alsoAt?.length ? ` (also ${r.alsoAt.join(', ')})` : ''}: {r.text}
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </Section>
+
+      <Section title="Shops at a glance">
+        <Table
+          head={['Shop', 'Grade', 'Sales', 'Growth', 'Labor %', 'Sales / labor hr', 'Ticket', 'On time', 'Turnover', 'Comps']}
+          rows={shops.map((s) => [
+            s.store,
+            <Grade s={s} />,
+            money(s.extras?.now.salesCents),
+            signedPct(mv(s, 'salesGrowthPct')),
+            pct(s.extras?.now.laborPct),
+            money(s.extras?.now.splhCents),
+            cents(s.extras?.now.avgTicketCents),
+            pct(s.extras?.now.onTimePct),
+            pct(mv(s, 'turnoverPct')),
+            pct(mv(s, 'compPct')),
+          ])}
+        />
+      </Section>
+
+      {compare && (
+        <Section title="Side by side">
+          <Table
+            head={['', ...shops.map((s) => s.store), 'All my shops']}
+            rows={[
+              ['Overall', ...shops.map((s) => <Grade s={s} />), '—'],
+              ...(Object.keys(AREA_LABEL) as Area[]).map((a) => [`${AREA_LABEL[a]} (${d.weights[a]}%)`, ...shops.map((s) => letterScore(s.areas.find((x) => x.area === a))), '—']),
+              ...COMPARE.map(([key, labelText, fmt]) => [labelText, ...shops.map((s) => fmt(mv(s, key))), fmt(d.averages[key] ?? null)]),
+            ]}
+          />
+        </Section>
+      )}
+
+      <Section title="Trends, 13 weeks" note="First 4 weeks against the last 4. Steady = within 3% (or 1 point for percentages).">
+        <Table
+          head={['Shop', ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => TREND_LABEL[k])]}
+          rows={shops.map((s) => [s.store, ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => <TrendCell t={s.trends.find((t) => t.key === k)} weeks={s.extras?.weeks ?? []} k={k} />)])}
+        />
+      </Section>
+
+      {shops.map((s) => (
+        <Section key={s.storeId} title={s.store} right={<Grade s={s} />}>
+          <p className="text-neutral-700">{s.areas.map((a) => `${AREA_SHORT[a.area]} ${a.letter ?? '—'}`).join(' · ')}</p>
+          {s.strengths.length > 0 && (
+            <p className="mt-1">
+              <b>Going well:</b> {s.strengths.join(' · ')}
+            </p>
+          )}
+          {s.recs.length ? (
+            <ol className="ml-4 mt-1 list-decimal">
+              {s.recs.map((r, i) => (
+                <li key={i} className="mt-0.5">
+                  {r.text}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-1 text-neutral-600">No numbers far enough behind to need a recommendation.</p>
+          )}
+        </Section>
+      ))}
+
+      <Section title="For upper management">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-3">
+          <List title="Money at stake (13 weeks)" empty="No labor over target or comps on record.">
+            {m.money
+              .filter((x) => (x.laborOverCents ?? 0) + (x.compCents ?? 0) > 0)
+              .sort((a, b) => (b.laborOverCents ?? 0) + (b.compCents ?? 0) - ((a.laborOverCents ?? 0) + (a.compCents ?? 0)))
+              .map((x) => `${x.store}: labor over ${money(x.laborOverCents)}, comps ${money(x.compCents)}`)}
+          </List>
+          <List title="Watch list" empty="No grades falling and no sales drops of 5% or more.">
+            {m.watch.map((w) => `${w.store}: ${w.why}`)}
+          </List>
+          <List title="Learn from (best in each area)" empty="Pick two or more shops to compare.">
+            {m.learnFrom.map((x) => `${AREA_LABEL[x.area]}: ${x.store} (${x.letter ?? '—'}, ${Math.round(x.score)})`)}
+          </List>
+          <List title="Leadership bench (ready for the next role)" empty="Nobody marked ready yet.">
+            {[...m.bench.map((b) => `${b.store}: ${b.people.map((p) => `${p.name} (${ROLE_LABEL[p.role as Role] ?? p.role})`).join(', ')}`), ...(m.noBench.length ? [`No one ready at ${m.noBench.length} shop${m.noBench.length === 1 ? '' : 's'}: ${m.noBench.join(', ')}`] : [])]}
+          </List>
+          <List title="Over capacity (weekly rush hours with more drink work than the station can take)" empty="No station over capacity, or no drink data yet.">
+            {m.capacity.map((c) => `${c.store}: ${c.hours} hours, e.g. ${c.example}`)}
+          </List>
+          <List title="Weakest stretch of the week (sales per labor hour)" empty="Needs a few weeks of timecards.">
+            {m.weakestPart.map((w) => `${w.store}: ${w.text}`)}
+          </List>
+        </div>
+      </Section>
+      <p className="text-[9.5px] text-neutral-600">Recommendations are written by Crew from the numbers, not by AI, and are meant to start a conversation. Grades and "other shops" averages count all of the viewer's shops. Numbers without enough data are left out.</p>
+    </div>
+  )
+}
+
+const COMPARE: [string, string, (v: number | null) => string][] = [
+  ['salesGrowthPct', 'Sales growth', signedPct],
+  ['avgTicketCents', 'Average ticket', cents],
+  ['addonPct', 'Drinks with an add-on', pct],
+  ['splhCents', 'Sales per labor hour', money],
+  ['laborOverPts', 'Labor over target (points)', (v) => (v == null ? '—' : String(v))],
+  ['compPct', 'Comps', pct],
+  ['onTimePct', 'On time', pct],
+  ['shortHandedPct', 'Rush hours short-handed', pct],
+  ['turnoverPct', 'Turnover per year', pct],
+  ['overdueItems', 'Overdue reviews and follow-ups', (v) => (v == null ? '—' : String(v))],
+]
+
+function letterScore(a: ShopGrade['areas'][number] | undefined) {
+  return a?.letter ? `${a.letter} (${Math.round(a.score ?? 0)})` : '—'
+}
+
+function Grade({ s }: { s: ShopGrade }) {
+  if (!s.letter) return <span className="text-neutral-500">{s.isNew ? 'New' : '—'}</span>
+  return (
+    <span className="whitespace-nowrap">
+      <b className="inline-block min-w-[1.4em] rounded border border-black px-1 text-center">{s.letter}</b>
+      {s.trend === 'up' ? ' ▲' : s.trend === 'down' ? ' ▼' : ''}
+    </span>
+  )
+}
+
+function TrendCell({ t, weeks, k }: { t: Trend | undefined; weeks: Week[]; k: TrendKey }) {
+  const vals = weeks.map((w) => (k === 'salesCents' ? (w.salesCents > 0 ? w.salesCents : null) : w[k]))
+  if (!t || t.dir == null) return <span className="text-neutral-500">Not enough weeks</span>
+  const unit = k === 'laborPct' || k === 'onTimePct' ? ' pts' : '%'
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      <Spark vals={vals} />
+      <span style={{ color: t.good === false ? '#b42318' : t.good ? '#067647' : undefined }}>
+        {t.dir === 'steady' ? 'Steady' : `${t.dir === 'up' ? '▲' : '▼'} ${Math.abs(t.change!)}${unit}`}
+      </span>
+    </span>
+  )
+}
+
+function Spark({ vals }: { vals: (number | null)[] }) {
+  const v = vals.map((x, i) => [i, x] as const).filter((p): p is readonly [number, number] => p[1] != null)
+  if (v.length < 2) return null
+  const lo = Math.min(...v.map((p) => p[1]))
+  const hi = Math.max(...v.map((p) => p[1]))
+  const pts = v.map(([i, x]) => `${(i / Math.max(1, vals.length - 1)) * 48},${14 - ((x - lo) / (hi - lo || 1)) * 12}`).join(' ')
+  return (
+    <svg width="50" height="16" aria-hidden className="shrink-0">
+      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
+  )
+}
+
+function Section({ title, right, note, children }: { title: string; right?: ReactNode; note?: string; children: ReactNode }) {
+  return (
+    <section className="break-inside-avoid">
+      <div className="mb-1.5 flex items-baseline gap-2 border-b border-neutral-400 pb-0.5">
+        <h2 className="text-[13.5px] font-bold">{title}</h2>
+        {right}
+        {note && <span className="ml-auto text-[9.5px] text-neutral-600">{note}</span>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+  return (
+    <div className="rounded border border-neutral-300 px-2 py-1.5">
+      <div className="text-[10px] uppercase tracking-wide text-neutral-600">{label}</div>
+      <div className="text-[16px] font-bold tabular-nums">{value}</div>
+      <div className="text-[10px] text-neutral-600">{sub}</div>
+    </div>
+  )
+}
+
+function Table({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-[10.5px] tabular-nums">
+        <thead>
+          <tr className="border-b border-neutral-400 text-left">
+            {head.map((h, i) => (
+              <th key={i} className="py-0.5 pr-2 font-semibold">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-b border-neutral-200">
+              {r.map((c, j) => (
+                <td key={j} className={j === 0 ? 'py-0.5 pr-2 font-medium' : 'py-0.5 pr-2'}>
+                  {c}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function List({ title, empty, children }: { title: string; empty: string; children: string[] }) {
+  return (
+    <div className="break-inside-avoid">
+      <h3 className="font-bold">{title}</h3>
+      {children.length ? (
+        <ul className="ml-4 list-disc">
+          {children.slice(0, 8).map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+          {children.length > 8 && <li className="text-neutral-600">and {children.length - 8} more</li>}
+        </ul>
+      ) : (
+        <p className="text-neutral-600">{empty}</p>
+      )}
+    </div>
+  )
+}
+
+/** One row per shop with every number, for a spreadsheet. */
+function downloadCsv(d: Report) {
+  const keys = [...new Set(d.shops.flatMap((s) => s.areas.flatMap((a) => a.measures.map((m) => m.key))))]
+  const labels = new Map(d.shops.flatMap((s) => s.areas.flatMap((a) => a.measures.map((m) => [m.key, m.label] as const))))
+  const head = ['Shop', 'Grade', 'Score', 'Trend', ...(Object.keys(AREA_LABEL) as Area[]).map((a) => `${AREA_LABEL[a]} grade`), 'Sales', 'Labor %', 'Sales per labor hour', 'Average ticket', 'On time %', 'Labor over target $', 'Comps $', ...keys.map((k) => labels.get(k) ?? k), ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => `${TREND_LABEL[k]} change`), 'Recommendations']
+  const n = (v: number | null | undefined) => (v == null ? '' : String(v))
+  const rows = d.shops.map((s) => [
+    s.store,
+    s.letter ?? '',
+    n(s.score),
+    s.trend ?? '',
+    ...(Object.keys(AREA_LABEL) as Area[]).map((a) => s.areas.find((x) => x.area === a)?.letter ?? ''),
+    n(s.extras ? s.extras.now.salesCents / 100 : null),
+    n(s.extras?.now.laborPct),
+    n(s.extras?.now.splhCents != null ? s.extras.now.splhCents / 100 : null),
+    n(s.extras?.now.avgTicketCents != null ? s.extras.now.avgTicketCents / 100 : null),
+    n(s.extras?.now.onTimePct),
+    n(s.extras?.laborOverCents != null ? s.extras.laborOverCents / 100 : null),
+    n(s.extras?.now.compCents != null ? s.extras.now.compCents / 100 : null),
+    ...keys.map((k) => n(mv(s, k))),
+    ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => n(s.trends.find((t) => t.key === k)?.change)),
+    s.recs.map((r) => r.text).join(' | '),
+  ])
+  const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
+  const csv = [head, ...rows].map((r) => r.map((c) => esc(String(c))).join(',')).join('\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
+  a.download = `shop-report-${d.range.to}.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+}

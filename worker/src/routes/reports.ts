@@ -6,6 +6,8 @@ import * as schema from '../db/schema'
 import { allStores, displayName, fail, loadSettings, myManagedStoreIds, type AppEnv } from '../lib/core'
 import { shopReportFacts } from '../lib/shopReport'
 import { shopGrades } from '../lib/shopGrades'
+import { management, measureAverages, shopRecs, strengths, topRecs, trendsOf } from '../../../shared/ownerReport'
+import { audit } from '../lib/core'
 import { needsAttention, score, summaryText } from '../../../shared/shopReport'
 import { averages, managerRows, type StatPerson } from '../../../shared/managerStats'
 import { addDays, fmtDateLong, todayIn } from '../../../shared/dates'
@@ -107,4 +109,49 @@ reportRoutes.get('/grades', async (c) => {
   const g = await shopGrades(db, stores)
   const name = new Map(stores.map((s) => [s.id, s.name]))
   return c.json({ ...g, shops: g.shops.map((s) => ({ ...s, store: name.get(s.storeId) ?? '?' })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) })
+})
+
+// Owner reports (docs/owner-reports.md): the picked shops, graded across all the viewer's shops, with trends,
+// recommendations and the upper-management lists. Regional managers (their shops) and admins only.
+reportRoutes.get('/owner', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
+  const ids = new Set(await myManagedStoreIds(db, user))
+  const stores = (await allStores(db)).filter((s) => ids.has(s.id) && s.kind === 'store')
+  const picked = (c.req.query('storeIds') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0)
+  if (picked.some((id) => !stores.some((s) => s.id === id))) fail(403, "You can only report on your own shops.")
+  const g = await shopGrades(db, stores, { extras: true })
+  const name = new Map(stores.map((s) => [s.id, s.name]))
+  const all = g.shops.map((s) => ({ ...s, store: name.get(s.storeId) ?? '?' }))
+  const averages = measureAverages(all.filter((s) => !s.isNew))
+  const chosen = (picked.length ? all.filter((s) => picked.includes(s.storeId)) : all).sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+  const shops = chosen.map((s) => {
+    const e = g.extras.get(s.storeId)
+    return { ...s, extras: e ?? null, trends: e ? trendsOf(e.weeks) : [], recs: shopRecs(s, e, averages, g.settings), strengths: strengths(s) }
+  })
+  const recs = topRecs(shops.flatMap((s) => s.recs))
+  return c.json({
+    range: g.range,
+    prevRange: g.prevRange,
+    allShops: stores.map((s) => ({ id: s.id, name: s.name })),
+    picked: shops.map((s) => s.storeId),
+    averages,
+    weights: g.settings.weights,
+    shops,
+    recs,
+    management: management(chosen, g.extras),
+  })
+})
+
+/** Printing or downloading an owner report is audit-logged with the shops it covered. */
+reportRoutes.post('/owner/printed', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
+  const b = (await c.req.json().catch(() => ({}))) as { storeIds?: number[]; kind?: string }
+  const ids = new Set(await myManagedStoreIds(db, user))
+  const storeIds = (b.storeIds ?? []).filter((id) => ids.has(id))
+  await audit(db, user, { action: 'print', entity: 'owner_report', after: { storeIds, kind: b.kind === 'csv' ? 'csv' : 'print' } })
+  return c.json({ ok: true })
 })

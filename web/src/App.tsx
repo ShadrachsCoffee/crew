@@ -15,6 +15,7 @@ import { TimesheetsPage } from './pages/Timesheets'
 import { TeamPage } from './pages/Team'
 import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
+import { OwnerReportPage } from './pages/OwnerReport'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
@@ -110,6 +111,7 @@ function Authed() {
         <Switch>
           <Route path="/print/person/:id" component={PersonPrintPage} />
           {ctx.isManager || ctx.isOverseer ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
+          {ctx.isOverseer ? <Route path="/print/owner-report" component={OwnerReportPage} /> : null}
           <Route>
             <Redirect to="/" />
           </Route>
@@ -202,6 +204,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
         { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
         { href: '/shop-report', label: 'Shop report', icon: 'check' },
+        { href: '/print/owner-report', label: 'Owner report', icon: 'print' },
         { href: '/orders/report', label: 'Order report', icon: 'package', count: me.transferIssues },
         { href: '/manager-report', label: 'Manager report', icon: 'users' },
       ],

@@ -102,6 +102,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Printouts: check-in sheet per person and Store data summary (Dec 17). Owner to decide whether the check-in sheet may be handed to the employee
 - [x] Shop grades: comps (unpaid orders, from the feed; migration 0028) under Cost control and short-handed rush hours (Station workload) under Reliability, both graded against the other shops (Dec 17). Need the feed running in live Crew
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
+- [x] Owner report (`docs/owner-reports.md`, Dec 17): regionals and admins print or download (CSV) a report of all their shops, one shop or a few side by side: headline, shops at a glance, 13-week trends, each shop's strengths and up to 3 recommendations written from rules (not AI), and lists for upper management (money at stake, watch list, learn from, leadership bench, over capacity, weakest stretch of the week). Printing is audit-logged. Owner and Robby to review the wording of the recommendations
 - [x] Store data (Dec 17): the store manager's dashboard from Touchpoint and Crew, with per-person register numbers from the orders' cashier and top people by position (`docs/store-data.md`, migration 0027)
 - [x] Cleaner sales projections (Dec 17): holidays, special hours and promo days left out of the history; promo days get the shop's own promo lift (2+ past promo days, capped +60%); busy and slow judged against the shop's normal week
 - [x] Skill from rush pace (Dec 17): auto-schedule's skill score is 75 ± each person's rush-hour pace at the position (capped ±20; 68 under 3 hours, 55 for Trainees)
@@ -216,6 +217,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 17, 2026 | Owner report for regionals and admins: all shops or a selection, trends, rule-based recommendations with their numbers, upper-management lists; no wages per person, no review or coaching text, names only on the leadership bench | Dustin | docs/owner-reports.md |
 | Dec 17, 2026 | Shops get A–F grades (People 30, Sales 20, Cost 20, Reliability 15, Follow-through 15; admins can change); no warehouse-ordering measure; people get scorecards, not grades; a printed shop check-in will be entered per shop | Dustin | docs/shop-grades.md |
 | Dec 17, 2026 | Store managers' Touchpoint data becomes Store data, a shop dashboard; per-person register numbers from each order's cashier; top people by position shown with their numbers, never as a grade | Dustin | CLAUDE.md feature 8, docs/store-data.md |
 | Dec 16, 2026 | Trainee → Barista and Barista → Animal need no regional approval; the wage moves up to a starting wage per role set by admins; more than that is a recommendation. Regionals compare stores on growth and turnover instead | Dustin | CLAUDE.md feature 6, 9 |

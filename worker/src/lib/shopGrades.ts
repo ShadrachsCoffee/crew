@@ -8,7 +8,8 @@ import { loadOrderSettings } from '../routes/orders'
 import { autoRules } from '../../../shared/autoSchedule'
 import { addDays, mondayOf, todayIn } from '../../../shared/dates'
 import { managerRows, type StatPerson } from '../../../shared/managerStats'
-import { laborByHour, register, totals } from '../../../shared/storeData'
+import { dayParts, laborByHour, register, totals, weekStarts, type DayPart } from '../../../shared/storeData'
+import type { Extras } from '../../../shared/ownerReport'
 import { FEW_DEPARTURES, PERIOD_WEEKS, gradeShops, shortHandedPct, type Measures, type ShopInput } from '../../../shared/shopGrades'
 import { weekdayIndex } from '../../../shared/dates'
 import { storeWorkload } from './workload'
@@ -19,7 +20,10 @@ const pct = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : nul
 const growth = (now: number, before: number) => (before > 0 ? Math.round((now / before - 1) * 1000) / 10 : null)
 const MIN_DAYS = 12 // two weeks of open days before a Touchpoint number counts
 
-export async function shopGrades(db: DB, stores: Store[]) {
+export type { Extras as ShopExtras } from '../../../shared/ownerReport'
+
+export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boolean } = {}) {
+  const extras = new Map<number, Extras>()
   const settings = await loadSettings(db)
   const t = settings.shopGrades
   const today = todayIn('America/Chicago')
@@ -29,7 +33,7 @@ export async function shopGrades(db: DB, stores: Store[]) {
   const prevTo = addDays(from, -2)
   const prevFrom = addDays(from, -7 * PERIOD_WEEKS)
   const ids = stores.map((s) => s.id)
-  if (!ids.length) return { range: { from, to }, prevRange: { from: prevFrom, to: prevTo }, shops: [] }
+  if (!ids.length) return { range: { from, to }, prevRange: { from: prevFrom, to: prevTo }, shops: [], settings: t, extras }
 
   // Daily sales and orders back to the year before the earlier period, for growth vs the same weeks last year.
   const yearFrom = addDays(prevFrom, -364)
@@ -192,6 +196,35 @@ export async function shopGrades(db: DB, stores: Store[]) {
       return m
     }
     inputs.push({ storeId: store.id, isNew: f.newToCrew, now: period(from, to, true), prev: period(prevFrom, prevTo, false), notes })
+    if (opts.extras) {
+      const tot = totals(data.sales, data.cashiers, data.clock, data.wages, from, to)
+      const fd = feedDays.filter((x) => x.date >= from && x.date <= to && x.salesComplete)
+      // Sales per labor hour by weekday and day part over the period (3+ dates each).
+      const parts = new Map<string, { weekday: number; part: DayPart; cents: number; min: number; n: number }>()
+      for (const r of dayParts(data.sales, data.clock, from, to)) {
+        const k = `${weekdayIndex(r.date)}|${r.part}`
+        const p = parts.get(k) ?? { weekday: weekdayIndex(r.date), part: r.part, cents: 0, min: 0, n: 0 }
+        p.cents += r.salesCents
+        p.min += r.laborMinutes
+        p.n++
+        parts.set(k, p)
+      }
+      const ranked = [...parts.values()].filter((p) => p.n >= 3 && p.min > 0).map((p) => ({ weekday: p.weekday, part: p.part, splhCents: Math.round(p.cents / (p.min / 60)) })).sort((a, b) => a.splhCents - b.splhCents)
+      extras.set(store.id, {
+        weeks: weekStarts(addDays(to, -5), PERIOD_WEEKS).map((w) => {
+          const x = totals(data.sales, data.cashiers, data.clock, data.wages, w, addDays(w, 5))
+          return { weekStart: w, salesCents: x.salesCents, orders: x.orders, avgTicketCents: x.avgTicketCents, laborPct: x.clockDays >= 3 ? x.laborPct : null, splhCents: x.clockDays >= 3 ? x.splhCents : null, onTimePct: data.onTime(w, addDays(w, 5)) }
+        }),
+        now: { salesCents: tot.salesCents, orders: tot.orders, avgTicketCents: tot.avgTicketCents, laborPct: tot.clockDays >= MIN_DAYS ? tot.laborPct : null, splhCents: tot.clockDays >= MIN_DAYS ? tot.splhCents : null, laborCostCents: tot.laborCostCents, onTimePct: data.onTime(from, to), compCents: fd.length >= MIN_DAYS ? fd.reduce((a, x) => a + x.compCents, 0) : null, days: tot.days },
+        laborTargetPct: target,
+        // Labor % only counts days with timecards, so the sales it's measured against are labor cost ÷ labor %.
+        laborOverCents: tot.clockDays >= MIN_DAYS && tot.laborPct != null ? (tot.laborPct > target ? Math.round(tot.laborCostCents * (1 - target / tot.laborPct)) : 0) : null,
+        worstPart: ranked[0] ?? null,
+        bestPart: ranked.length > 1 ? ranked[ranked.length - 1] : null,
+        overCapacity: work ? work.cells.flatMap((c) => [...(c.hotBarOver ? [{ weekday: c.weekday, hour: c.hour, station: 'Hot Bar' as const }] : []), ...(c.middleOver ? [{ weekday: c.weekday, hour: c.hour, station: 'Middle' as const }] : [])]) : [],
+        bench: users.filter((u) => u.storeId === store.id && u.active && u.benchRole && u.benchRole === u.role).map((u) => ({ name: `${u.firstName} ${u.lastName}`, role: u.role ?? '' })),
+      })
+    }
   }
-  return { range: { from, to }, prevRange: { from: prevFrom, to: prevTo }, shops: gradeShops(inputs, t), settings: t }
+  return { range: { from, to }, prevRange: { from: prevFrom, to: prevTo }, shops: gradeShops(inputs, t), settings: t, extras }
 }
