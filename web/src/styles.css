@@ -212,3 +212,15 @@
 .pos-line_buster-fill {
   box-shadow: inset 0 0 0 1.5px var(--pos-window);
 }
+
+/* Printouts (web/src/pages/Print.tsx): letter paper, black on white. */
+@media print {
+  @page {
+    size: letter;
+    margin: 0.5in;
+  }
+  html,
+  body {
+    background: white !important;
+  }
+}

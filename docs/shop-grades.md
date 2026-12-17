@@ -73,4 +73,11 @@ On each person's page (Team → name) and in raise checks, for the store manager
 - **Not in yet:** comps and unpaid orders (the feed doesn't bring `is_unpaid` into Crew yet) and short-handed rush hours (Station workload). Both are left out of the grade until they are.
 - **Scorecards:** `GET /store-data/person/:id`, the same people who can open the person's record (never their own). Last 13 whole weeks. Register numbers after 50 orders, rush pace after 10 rush hours at a position (and 4 hours there), on time after 8 shifts with timecards. Within 5% of the shop (3 points for percentages, 5% for pace) is On par. The person page's Trends panel already shows the monthly view.
 
+## 4. Printouts (requested by Dustin, Dec 17, 2026)
+
+Both open without the menu (`/print/...`), print with the browser on letter paper (which can also save a PDF), carry "Printed by … on …" and "Confidential", and are written to the audit log (`action = 'print'`) when Print is pressed.
+
+- **Check-in sheet** (person page → Check-in sheet): for the sit-down with the employee. The scorecard (only numbers with enough data), shifts and positions in 90 days, on time and late or missed clock-ins, the latest review (ratings, strengths, what to work on, goals), and lines for what's going well, what to work on next and anything they need, with two signature lines. **Safe to show the person:** no wages, coaching notes or warnings, readiness suggestion, follow-up notes or other people. Same people as the record (store manager, regional, admins; never their own). Employees still don't see scorecards or reviews in Crew; whether the sheet may be handed to them is the owner's call (until then it's the manager's copy).
+- **Store summary** (Store data → Print summary): one page for the shop. Sales, orders, average ticket, sales per labor hour, labor %, on time vs before; week by week; the 5 busiest hours; most and least efficient shifts; the team's on time and late or missed clock-ins. **No wages or labor dollars, and no names** unless the manager ticks "Include top people by position" (logged as printed with people). Store managers, regionals and admins; not covering Assistant Managers.
+
 Rules in `shared/shopGrades.ts` and `shared/scorecard.ts`; data gathering in `worker/src/lib/shopGrades.ts` and `worker/src/lib/storeData.ts`.

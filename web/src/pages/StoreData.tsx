@@ -4,9 +4,10 @@ import { useState, type ReactNode } from 'react'
 import { POSITION_LABEL, WEEKDAYS, type Position } from '../../../shared/constants'
 import { addDays, fmtDate, fmtMinutesOfDay } from '../../../shared/dates'
 import { PART_LABEL, type DayPart, type HeatCell, type Period } from '../../../shared/storeData'
+import { useLocation } from 'wouter'
 import { useApp } from '../App'
 import { useApi } from '../lib/api'
-import { Empty, ErrorNote, Eyebrow, Loading, PageHeader, Panel, PositionSwatch, Segmented, Stat } from '../ui/kit'
+import { Button, Empty, ErrorNote, Eyebrow, Loading, PageHeader, Panel, PositionSwatch, Segmented, Stat } from '../ui/kit'
 import { FeedPanel } from './Touchpoint'
 
 interface Totals {
@@ -51,7 +52,7 @@ interface PartRow {
   splhCents: number
   crew: (string | null)[]
 }
-interface StoreData {
+export interface StoreData {
   store: { id: number; name: string }
   period: Period
   range: { from: string; to: string }
@@ -98,6 +99,7 @@ function Vs({ v, shop, fmt, lowerIsBetter = false }: { v: number | null; shop: n
 
 export function StoreDataPage() {
   const { store, isOverseer } = useApp()
+  const [, navigate] = useLocation()
   const [period, setPeriod] = useState<Period>('4w')
   const q = useApi<StoreData>(store ? `/store-data?storeId=${store.id}&period=${period}` : null)
   if (!store) return <Empty title="No store assigned" />
@@ -108,15 +110,20 @@ export function StoreDataPage() {
         title="Store data"
         subtitle={d ? `${store.name} · ${range(d.range.from, d.range.to)} · compared with ${range(d.prevRange.from, d.prevRange.to)}` : store.name}
         actions={
-          <Segmented
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: 'week', label: 'Last week' },
-              { value: '4w', label: '4 weeks' },
-              { value: '13w', label: '13 weeks' },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={period}
+              onChange={setPeriod}
+              options={[
+                { value: 'week', label: 'Last week' },
+                { value: '4w', label: '4 weeks' },
+                { value: '13w', label: '13 weeks' },
+              ]}
+            />
+            <Button icon="print" onClick={() => navigate('/print/store-data')}>
+              Print summary
+            </Button>
+          </div>
         }
       />
       {q.isLoading ? (

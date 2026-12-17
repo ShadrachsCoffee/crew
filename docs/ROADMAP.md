@@ -99,6 +99,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Birthdays (Dec 16): month and day on each person (Team → Edit, migration 0024), shown that day on everyone's My schedule at the shop and on the schedule builder header, and on the person page
 - [x] Store-level promotions (Dec 16): store managers promote Trainee → Barista and Barista → Animal without the regional, up to the starting wage admins set (Settings → Rules)
 - [x] Shop grades and employee scorecards (`docs/shop-grades.md`), built Dec 17. Waiting on the owner's answers (weights, whether managers see their grade, targets, check-in contents) and Robby's OK on letter grades
+- [x] Printouts: check-in sheet per person and Store data summary (Dec 17). Owner to decide whether the check-in sheet may be handed to the employee
 - [ ] Shop grades: bring comps and unpaid orders (`is_unpaid`) into the feed, and short-handed rush hours from Station workload, then add them to the grade
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
 - [x] Store data (Dec 17): the store manager's dashboard from Touchpoint and Crew, with per-person register numbers from the orders' cashier and top people by position (`docs/store-data.md`, migration 0027)

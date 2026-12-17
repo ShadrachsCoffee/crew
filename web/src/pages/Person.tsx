@@ -267,6 +267,11 @@ export function PersonPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>
+            {p.active && (
+              <Button icon="print" onClick={() => navigate(`/print/person/${p.id}`)}>
+                Check-in sheet
+              </Button>
+            )}
             <Button onClick={() => setCoaching('new')}>Coaching note</Button>
             <Button variant="primary" onClick={() => setReview('new')}>
               Write review

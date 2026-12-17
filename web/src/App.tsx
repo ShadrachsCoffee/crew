@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { PersonPrintPage, StoreDataPrintPage } from './pages/Print'
 import { PersonPage } from './pages/Person'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ACCESS_LABEL } from '../../shared/constants'
@@ -103,6 +104,19 @@ function Authed() {
   }
   if (!ctx) return <div className="p-8 text-muted">Couldn’t load Crew. Refresh to try again.</div>
   if (location === '/login') return <Redirect to="/" />
+  // Printouts open without the menu; the API checks who may see them.
+  if (location.startsWith('/print/'))
+    return (
+      <Ctx.Provider value={ctx}>
+        <Switch>
+          <Route path="/print/person/:id" component={PersonPrintPage} />
+          {ctx.isManager || ctx.isOverseer ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
+          <Route>
+            <Redirect to="/" />
+          </Route>
+        </Switch>
+      </Ctx.Provider>
+    )
   return (
     <Ctx.Provider value={ctx}>
       <Shell>

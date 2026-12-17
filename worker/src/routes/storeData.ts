@@ -3,7 +3,7 @@
 import { Hono } from 'hono'
 import { desc, inArray } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { displayName, fail, intParam, requireManager, storeById, type AppEnv } from '../lib/core'
+import { audit, displayName, fail, intParam, requireManager, storeById, type AppEnv } from '../lib/core'
 import { shopFacts } from '../lib/insights'
 import { loadShopData } from '../lib/storeData'
 import { addDays, mondayOf, todayIn } from '../../../shared/dates'
@@ -161,4 +161,15 @@ storeDataRoutes.get('/person/:id', async (c) => {
     noClockIn: data.flags.filter((f) => f.userId === u.id && f.kind === 'no_show').length,
   })
   return c.json({ range: { from, to }, store: store.name, ...sc })
+})
+
+// Printed store summary: logged, and whether it included people's names (rankings).
+storeDataRoutes.post('/printed', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const b = (await c.req.json().catch(() => ({}))) as { storeId?: unknown; withPeople?: unknown }
+  const storeId = intParam(String(b.storeId ?? ''))
+  requireManager(user, storeId)
+  await audit(db, user, { action: 'print', entity: 'store_data', entityId: storeId, storeId, reason: b.withPeople ? 'Store summary printed, with people' : 'Store summary printed' })
+  return c.json({ ok: true })
 })
