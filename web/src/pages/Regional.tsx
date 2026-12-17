@@ -9,7 +9,7 @@ import { fmtDate, fmtDuration, fmtMoney, fmtWeek } from '../../../shared/dates'
 import { percentChange } from '../../../shared/rules'
 import { useApp } from '../App'
 import { api, useAction, useApi, type RaiseRequest } from '../lib/api'
-import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
+import { Button, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Select, Textarea, toast, type Status } from '../ui/kit'
 import { localToday } from '../lib/util'
 import { changeSummary } from './Team'
 import { PayPeriodBanner } from './Payroll'
@@ -22,6 +22,10 @@ interface StoreOverview {
   teamSize: number
   scheduledMinutes: number
   laborCostCents: number
+  projectedSalesCents: number | null // this week, the same projection as the Schedule page
+  laborPct: number | null // scheduled labor ÷ projected sales
+  lastWeekLaborPct: number | null // last week as it happened (Touchpoint timecards and sales)
+  laborTargetPct: number | null
   schedulesOverdue: number
   nextDue: { week: string; at: number; urgent: boolean } | null
   publishedOnTime: { onTime: number; weeks: number }
@@ -35,6 +39,8 @@ interface StoreOverview {
   updatesUnread: number
   updatesAckHours: number | null
 }
+
+const wholeDollars = (c: number) => `$${Math.round(c / 100).toLocaleString('en-US')}`
 
 /** What needs attention at a store, most serious first, for the Overview's store list. */
 function attention(s: StoreOverview): { text: string; status: Status; weight: number }[] {
@@ -119,13 +125,14 @@ export function RegionalPage() {
           </section>
           <Panel title="Stores" pad={false} actions={<span className="text-[12px] text-muted">Most to do first · this week</span>}>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] border-collapse text-left">
+              <table className="w-full min-w-[680px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
                     <th className="px-3 py-2.5">Store</th>
                     <th className="px-2 py-2.5 text-center">Grade</th>
-                    <th className="px-2 py-2.5 text-right">Scheduled</th>
-                    <th className="px-2 py-2.5 text-right">Labor</th>
+                    <th className="px-2 py-2.5 text-right" title="This week's projected sales, the same projection as the Schedule page">Projected sales</th>
+                    <th className="px-2 py-2.5 text-right" title="This week's scheduled wages">Labor</th>
+                    <th className="px-2 py-2.5 text-right" title="Scheduled labor ÷ projected sales; underneath, last week as it happened">Labor %</th>
                     <th className="px-3 py-2.5">Needs attention</th>
                   </tr>
                 </thead>
@@ -156,8 +163,21 @@ export function RegionalPage() {
                           </button>
                         )}
                       </td>
-                      <td className="px-2 py-2.5 text-right text-[13.5px] tabular-nums">{fmtDuration(s.scheduledMinutes)}</td>
-                      <td className="px-2 py-2.5 text-right text-[13.5px] tabular-nums">{fmtMoney(Math.round(s.laborCostCents))}</td>
+                      <td className="px-2 py-2.5 text-right text-[13.5px] tabular-nums">{s.projectedSalesCents ? wholeDollars(s.projectedSalesCents) : <span className="text-faint">—</span>}</td>
+                      <td className="px-2 py-2.5 text-right text-[13.5px] tabular-nums" title={`${fmtDuration(s.scheduledMinutes)} scheduled`}>
+                        {wholeDollars(s.laborCostCents)}
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">
+                        <div
+                          className={cx('text-[13.5px]', s.laborPct != null && s.laborTargetPct != null && s.laborPct > s.laborTargetPct && 'font-medium text-accent')}
+                          title={s.laborTargetPct != null ? `Target ${s.laborTargetPct}% or lower` : undefined}
+                        >
+                          {s.laborPct != null ? `${s.laborPct}%` : <span className="text-faint">—</span>}
+                        </div>
+                        <div className={cx('whitespace-nowrap text-[11.5px]', s.lastWeekLaborPct != null && s.laborTargetPct != null && s.lastWeekLaborPct > s.laborTargetPct ? 'text-accent' : 'text-muted')}>
+                          last week {s.lastWeekLaborPct != null ? `${s.lastWeekLaborPct}%` : '—'}
+                        </div>
+                      </td>
                       <td className="px-3 py-2.5">
                         {items.length ? (
                           <div className="flex flex-wrap gap-1.5">

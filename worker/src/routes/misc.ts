@@ -27,6 +27,11 @@ import { DEFAULT_SETTINGS, ROLES, type Role, type Settings } from '../../../shar
 import { addDays, isValidDate, mondayOf, normalizePhone, todayIn, utcToZoned, weekDays } from '../../../shared/dates'
 import { canManageStore, canSeeReportCards, growthSchedule } from '../../../shared/rules'
 import { shiftOut } from './schedule'
+import { projectedWeek } from '../lib/sales'
+import { loadShopData } from '../lib/storeData'
+import { laborPct } from '../../../shared/sales'
+import { totals } from '../../../shared/storeData'
+import { autoRules } from '../../../shared/autoSchedule'
 import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
@@ -303,11 +308,30 @@ dashboardRoutes.get('/regional', async (c) => {
     // Regional updates (hours, holidays, promos) in the last 30 days: open ones and how fast they were acknowledged.
     db.select().from(schema.storeAlerts).where(and(inArray(schema.storeAlerts.storeId, ids), gte(schema.storeAlerts.createdAt, Date.now() - 30 * 86_400_000))),
   ])
+  // Sales and labor % (Dec 17, 2026): this week's projected sales against the schedule, and last week as it happened
+  // (Touchpoint timecards and sales). One store at a time in parallel; each reads only its own rows.
+  const autoRows = await db.select().from(schema.autoScheduleSettings).where(inArray(schema.autoScheduleSettings.storeId, ids))
+  const money = new Map(
+    await Promise.all(
+      stores.map(async (s) => {
+        const ws = mondayOf(todayIn(s.timezone))
+        const last = addDays(ws, -7)
+        const [proj, data] = await Promise.all([projectedWeek(db, s.id, weekDays(ws)), loadShopData(db, s, last, addDays(last, 5))])
+        const t = totals(data.sales, data.cashiers, data.clock, data.wages, last, addDays(last, 5))
+        const rules = autoRules(autoRows.find((r) => r.storeId === s.id)?.rules)
+        return [s.id, { projectedSalesCents: proj.weekCents, lastWeekLaborPct: t.clockDays >= 3 ? t.laborPct : null, laborTargetPct: rules.laborTargetOn ? rules.laborTargetPct : settings.shopGrades.laborTargetPct }] as const
+      }),
+    ),
+  )
   const out = []
   for (const s of stores) {
     const today = todayIn(s.timezone)
     const ws = mondayOf(today)
     const team = people.filter((p) => p.storeId === s.id)
+    const laborCostCents = allShifts
+      .filter((x) => x.storeId === s.id && x.date >= ws && x.date <= addDays(ws, 5))
+      .reduce((a, x) => a + (x.segments.reduce((b, y) => b + y.minutes, 0) / 60) * (team.find((p) => p.id === x.userId)?.wageCents ?? 0), 0)
+    const m = money.get(s.id)
     const growth = team.map((p) => growthSchedule(p, settings, today))
     const weekShifts = allShifts.filter((x) => x.storeId === s.id && x.date >= ws && x.date <= addDays(ws, 5))
     const myAlerts = alerts.filter((a) => a.storeId === s.id)
@@ -327,7 +351,11 @@ dashboardRoutes.get('/regional', async (c) => {
       manager: manager ? displayName(manager) : null,
       teamSize: team.length,
       scheduledMinutes: weekShifts.reduce((a, x) => a + x.segments.reduce((b, y) => b + y.minutes, 0), 0),
-      laborCostCents: weekShifts.reduce((a, x) => a + (x.segments.reduce((b, y) => b + y.minutes, 0) / 60) * (team.find((p) => p.id === x.userId)?.wageCents ?? 0), 0),
+      laborCostCents,
+      projectedSalesCents: m?.projectedSalesCents ?? null,
+      laborPct: laborPct(laborCostCents, m?.projectedSalesCents ?? null),
+      lastWeekLaborPct: m?.lastWeekLaborPct ?? null,
+      laborTargetPct: m?.laborTargetPct ?? null,
       schedulesOverdue: deadlines.overdue.length,
       nextDue: deadlines.next ? { week: deadlines.next.week, at: deadlines.next.at, urgent: deadlines.next.urgent } : null,
       publishedOnTime: { onTime, weeks: counted.length },
