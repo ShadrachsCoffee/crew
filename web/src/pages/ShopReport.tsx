@@ -1,9 +1,9 @@
 // Shop report (regional managers and admins): how each store manager is keeping up, how schedules are built,
 // and how each store is trending. docs/shop-report.md.
-import { HowGradesWork, LetterBadge, Trend, useGrades, type GradesReport } from './ShopGrades'
+import { GradesPanel, HowGradesWork, LetterBadge, Trend, useGrades, type GradesReport } from './ShopGrades'
 import { AREA_SHORT } from '../../../shared/shopGrades'
 import { useState } from 'react'
-import { Link, useLocation } from 'wouter'
+import { useLocation } from 'wouter'
 import { fmtDate, fmtWeek } from '../../../shared/dates'
 import { RATING_LABEL, RATING_MARK, SECTION_LABEL, type AttentionItem, type Check, type Rating, type Section, type StoreFacts, type StoreScore } from '../../../shared/shopReport'
 import { useApp } from '../App'
@@ -73,10 +73,10 @@ function GradeCell({ g }: { g: GradesReport['shops'][number] | undefined }) {
   if (!g) return <span className="text-[12px] text-faint">…</span>
   if (g.isNew) return <span className="text-[12px] text-muted">New</span>
   return (
-    <Link href="/regional" className="inline-flex items-center gap-1.5" title={g.areas.map((a) => `${AREA_SHORT[a.area]} ${a.letter ?? '—'}`).join(' · ') + '. Details on the Regional overview.'}>
+    <span className="inline-flex items-center gap-1.5" title={g.areas.map((a) => `${AREA_SHORT[a.area]} ${a.letter ?? '—'}`).join(' · ') + '. Details in Shop grades below.'}>
       <LetterBadge letter={g.letter} />
       <Trend t={g.trend} />
-    </Link>
+    </span>
   )
 }
 
@@ -121,7 +121,7 @@ export function ShopReportPage() {
               <thead>
                 <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
                   <th className="px-3 py-2.5">Store</th>
-                  <th className="px-3 py-2.5" title="Shop grade, last 13 weeks (docs/shop-grades.md). Details on the Regional overview.">Grade</th>
+                  <th className="px-3 py-2.5" title="Shop grade, last 13 weeks (docs/shop-grades.md). Details in Shop grades below.">Grade</th>
                   <th className="px-3 py-2.5">On track</th>
                   <th className="px-3 py-2.5" title="Sales (4 weeks), sales per labor hour and labor cost %">Sales</th>
                   <th className="px-3 py-2.5">Published on time</th>
@@ -207,6 +207,7 @@ export function ShopReportPage() {
         <p className="text-[12px] text-muted">
           ✓ On track · ! Watch · ✕ Behind · – No data. Response times count days from when an item reaches the manager to when they act on it, including items still waiting, and are rated once a store has a few. Counts that depend on store size are rated per team member or per punch. Weeks with a holiday, special hours or a promo aren't compared with typical weeks. Stores new to Crew show New for their first weeks. Thresholds are starting points an admin can change in settings.
         </p>
+        <GradesPanel />
         <HowGradesWork />
       </div>
     </div>

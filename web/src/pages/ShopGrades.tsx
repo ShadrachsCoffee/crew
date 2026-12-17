@@ -201,3 +201,20 @@ export function HowGradesWork() {
     </Panel>
   )
 }
+
+/** Every area of one shop's grade with the numbers behind it (the Overview's grade window). */
+export function GradeBreakdown({ shop }: { shop: ShopGrade }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[13px] text-muted">
+        {shop.score != null ? `${Math.round(shop.score)} of 100 over the last 13 weeks` : 'Not enough data yet'}
+        {shop.prevScore != null ? ` · ${Math.round(shop.prevScore)} the 13 weeks before` : ''}. How grades work is on Reports → Shops.
+      </p>
+      <div className="grid gap-3 lg:grid-cols-2">
+        {shop.areas.map((a) => (
+          <AreaDetail key={a.area} a={a} />
+        ))}
+      </div>
+    </div>
+  )
+}

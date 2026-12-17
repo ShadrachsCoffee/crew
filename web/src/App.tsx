@@ -164,7 +164,7 @@ function Authed() {
           {ctx.isOverseer && (
             <>
               <Route path="/regional" component={RegionalPage} />
-              <Route path="/approvals" component={ApprovalsPage} />
+              <Route path="/approvals/:tab?" component={ApprovalsPage} />
             </>
           )}
           <Route>
@@ -191,25 +191,28 @@ interface NavItem {
   children?: NavItem[] // a drop-down group (Orders); href is only its key
 }
 
-function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
+function useNav(): { sections: { title?: string; picker?: boolean; items: NavItem[] }[] } {
   const { me, isManager, isOverseer, store, covering, canWork } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
   const adminTime = useApi<{ toApprove: number }>(isOverseer ? '/admin-time/review' : null)
   const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(canWork && store ? `/dashboard?storeId=${store.id}` : null)
-  const sections: { title?: string; items: NavItem[] }[] = []
+  const sections: { title?: string; picker?: boolean; items: NavItem[] }[] = []
   if (isOverseer) {
     sections.push({
       title: me.user.access === 'admin' ? 'All stores' : 'My stores',
       items: [
-        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true, count: adminTime.data?.toApprove },
-        { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
+        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
+        { href: '/approvals', label: 'Approvals', icon: 'check', count: (raises.data?.filter((r) => r.canDecide).length ?? 0) + (adminTime.data?.toApprove ?? 0) },
         { href: '/reports', label: 'Reports', icon: 'file', count: me.transferIssues },
+        // Holidays, special hours and promos are set for many stores at once, so they sit with the regional's pages.
+        { href: '/calendar', label: 'Hours & events', icon: 'calendar' },
       ],
     })
   }
   if (isManager) {
     sections.push({
       title: isOverseer ? store?.name : 'Store',
+      picker: me.managedStores.length > 1,
       items: [
         { href: '/dashboard', label: 'Dashboard', icon: 'home', mobile: !isOverseer },
         { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true, count: me.swapsWaiting },
@@ -217,7 +220,7 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
         { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
-        { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
+        ...(isOverseer ? [] : [{ href: '/calendar', label: 'Store calendar', icon: 'calendar' }]),
         { href: '/store-data', label: 'Store data', icon: 'trending' },
       ],
     })
@@ -348,20 +351,22 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
         {!menuOpen && <IconButton icon="chevronLeft" label="Collapse menu" onClick={() => setCollapsed(true)} />}
       </div>
-      {isManager && me.managedStores.length > 1 && (
-        <div className="px-1">
-          <Select aria-label="Store" value={store?.id ?? ''} onChange={(e) => setStoreId(Number(e.target.value))} className="h-8 text-[13px]">
-            {me.managedStores.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      )}
       {sections.map((sec, i) => (
         <div key={i} className="flex flex-col gap-0.5">
-          {sec.title && <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{sec.title}</div>}
+          {/* The store picker heads the store section: it changes only the pages under it, and keeps you on the same page. */}
+          {sec.picker ? (
+            <div className="px-1 pb-1">
+              <Select aria-label="Store" value={store?.id ?? ''} onChange={(e) => setStoreId(Number(e.target.value))} className="h-8 text-[13px] font-medium">
+                {me.managedStores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : (
+            sec.title && <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{sec.title}</div>
+          )}
           {sec.items.map((it) => {
             if (!it.children) return navLink(it)
             const inside = it.children.some((ch) => active(ch.href))
