@@ -16,7 +16,18 @@ export async function startVerification(env: Env, phone: string): Promise<void> 
     headers: { Authorization: twilioAuth(env), 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ To: phone, Channel: 'sms' }),
   })
-  if (!res.ok) throw new Error(`Twilio Verify error ${res.status}`)
+  if (!res.ok) throw new Error(`Twilio Verify error ${res.status}${await twilioReason(res)}`)
+}
+
+/** Twilio's error code and reason (e.g. " (60410: …)"), for the logs. Phone numbers are masked; keys are never in it. */
+async function twilioReason(res: Response): Promise<string> {
+  try {
+    const e = (await res.json()) as { code?: number; message?: string }
+    const msg = (e.message ?? '').replace(/\+?\d[\d\s()-]{6,}\d/g, '[number]').slice(0, 300)
+    return e.code || msg ? ` (${e.code ?? '?'}: ${msg})` : ''
+  } catch {
+    return ''
+  }
 }
 
 export async function checkVerification(env: Env, phone: string, code: string): Promise<boolean> {
@@ -25,7 +36,10 @@ export async function checkVerification(env: Env, phone: string, code: string): 
     headers: { Authorization: twilioAuth(env), 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ To: phone, Code: code }),
   })
-  if (!res.ok) return false
+  if (!res.ok) {
+    if (res.status !== 404) console.error(`Twilio Verify check error ${res.status}${await twilioReason(res)}`)
+    return false
+  }
   const data = (await res.json()) as { status?: string }
   return data.status === 'approved'
 }
@@ -54,7 +68,7 @@ export async function notify(env: Env, db: DB, userIds: number[], kind: Notifica
           body: new URLSearchParams({ To: p.phone, From: env.TWILIO_FROM_NUMBER, Body: `Crew: ${body}` }),
         })
         status = res.ok ? 'sent' : 'failed'
-        if (!res.ok) error = `HTTP ${res.status}`
+        if (!res.ok) error = `HTTP ${res.status}${await twilioReason(res)}`
       } catch (e) {
         status = 'failed'
         error = String(e)
