@@ -83,3 +83,72 @@ export function orderRecs(rows: OrderRecRow[], names?: PeriodNames): ReportRec[]
   }
   return top(out)
 }
+
+// ---- Manager follow-through over a period (Managers tab, Dec 17, 2026) ----
+
+export interface FollowThrough {
+  store: string
+  reviews: number
+  coaching: number
+  warnings: number
+  raiseDecided: number
+  raiseWaited: number
+  followUpsDone: number
+  followUpsOnTime: number
+}
+
+/** Shops where raise checks keep being put off, or follow-ups are mostly done late. */
+export function followThroughRecs(rows: FollowThrough[]): ReportRec[] {
+  const out: ReportRec[] = []
+  for (const r of rows) {
+    const checks = r.raiseDecided + r.raiseWaited
+    if (r.raiseWaited >= 3 && r.raiseWaited / checks >= 0.6)
+      out.push({ store: r.store, priority: 1.5 + r.raiseWaited / 10, text: `${r.raiseWaited} of ${checks} raise checks were put off with Wait, ${r.raiseDecided} decided. Go through the waiting ones with the manager: who's ready, and what does the rest need?` })
+    if (r.followUpsDone >= 5 && r.followUpsOnTime / r.followUpsDone < 0.6)
+      out.push({ store: r.store, priority: 1.2, text: `Only ${r.followUpsOnTime} of ${r.followUpsDone} follow-ups were done by their due date. Ask the manager to set aside time each week for check-ins.` })
+  }
+  return out.sort((a, b) => b.priority - a.priority)
+}
+
+// ---- Call-outs and swaps by weekday (Shops tab, Dec 17, 2026) ----
+
+export type DayPart = 'open' | 'mid' | 'close'
+export const partOfStart = (startMin: number): DayPart => (startMin < 600 ? 'open' : startMin < 840 ? 'mid' : 'close')
+
+export interface CalloutRow {
+  weekday: number
+  shifts: number
+  noClockIn: number
+  late: number
+  swaps: number
+}
+
+/** Per weekday: shifts on days with timecards, no clock-ins, late clock-ins and approved swaps. */
+export function callouts(shifts: { date: string; weekday: number; startMin: number; checked: boolean }[], flags: { weekday: number; kind: 'late' | 'no_show'; startMin?: number }[], swaps: { weekday: number; startMin?: number }[]) {
+  const rows: CalloutRow[] = [0, 1, 2, 3, 4, 5].map((weekday) => ({
+    weekday,
+    shifts: shifts.filter((s) => s.weekday === weekday && s.checked).length,
+    noClockIn: flags.filter((f) => f.weekday === weekday && f.kind === 'no_show').length,
+    late: flags.filter((f) => f.weekday === weekday && f.kind === 'late').length,
+    swaps: swaps.filter((s) => s.weekday === weekday).length,
+  }))
+  const inPart = (part: DayPart) => (x: { startMin?: number }) => x.startMin != null && partOfStart(x.startMin) === part
+  const parts = (['open', 'mid', 'close'] as DayPart[]).map((part) => ({
+    part,
+    shifts: shifts.filter((s) => s.checked && partOfStart(s.startMin) === part).length,
+    noClockIn: flags.filter((f) => f.kind === 'no_show' && inPart(part)(f)).length,
+    late: flags.filter((f) => f.kind === 'late' && inPart(part)(f)).length,
+    swaps: swaps.filter(inPart(part)).length,
+  }))
+  return { rows, parts }
+}
+
+/** The weekday with the most no clock-ins per shift, when it's at least twice the shop's usual rate (3+ of them). */
+export function worstDay(rows: CalloutRow[]): CalloutRow | null {
+  const shifts = rows.reduce((a, r) => a + r.shifts, 0)
+  const miss = rows.reduce((a, r) => a + r.noClockIn, 0)
+  if (!shifts || !miss) return null
+  const base = miss / shifts
+  const w = [...rows].filter((r) => r.shifts > 0 && r.noClockIn >= 3).sort((a, b) => b.noClockIn / b.shifts - a.noClockIn / a.shifts)[0]
+  return w && w.noClockIn / w.shifts >= base * 2 ? w : null
+}

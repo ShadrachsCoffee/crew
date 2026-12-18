@@ -11,6 +11,7 @@ import { managerRows, type StatPerson } from '../../../shared/managerStats'
 import { dayParts, laborByHour, register, totals, weekStarts, type DayPart } from '../../../shared/storeData'
 import type { Extras } from '../../../shared/ownerReport'
 import { rangeDays, type DateRange } from '../../../shared/reportRange'
+import { leaks, localShifts, overtime } from '../../../shared/labor'
 import { FEW_DEPARTURES, PERIOD_WEEKS, gradeShops, shortHandedPct, type Measures, type ShopInput } from '../../../shared/shopGrades'
 import { weekdayIndex } from '../../../shared/dates'
 import { storeWorkload } from './workload'
@@ -215,7 +216,24 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
       // The compare period's totals, for side-by-side numbers and trends.
       const bt = totals(data.sales, data.cashiers, data.clock, data.wages, prevFrom, prevTo)
       const bfd = feedDays.filter((x) => x.date >= prevFrom && x.date <= prevTo && x.salesComplete)
-      const sums = (x: typeof tot, f: typeof fd, a: string, b: string) => ({ salesCents: x.salesCents, orders: x.orders, avgTicketCents: x.avgTicketCents, laborPct: x.clockDays >= minDays ? x.laborPct : null, splhCents: x.clockDays >= minDays ? x.splhCents : null, laborCostCents: x.laborCostCents, onTimePct: data.onTime(a, b), compCents: f.length >= minDays ? f.reduce((s, y) => s + y.compCents, 0) : null, days: x.days })
+      const local = localShifts(data.shifts, store.timezone)
+      const mine = users.filter((u) => u.storeId === store.id)
+      const sums = (x: typeof tot, f: typeof fd, a: string, b: string) => ({
+        salesCents: x.salesCents,
+        orders: x.orders,
+        avgTicketCents: x.avgTicketCents,
+        laborPct: x.clockDays >= minDays ? x.laborPct : null,
+        splhCents: x.clockDays >= minDays ? x.splhCents : null,
+        laborCostCents: x.laborCostCents,
+        onTimePct: data.onTime(a, b),
+        compCents: f.length >= minDays ? f.reduce((s, y) => s + y.compCents, 0) : null,
+        discountCents: f.length >= minDays ? f.reduce((s, y) => s + y.discountCents, 0) : null,
+        offScheduleCents: x.clockDays >= minDays ? leaks(data.clock, local, data.wages, a, b).extraCents : null,
+        overtimeCents: x.clockDays >= minDays ? overtime(data.clock, data.wages, a, b).cents : null,
+        hires: mine.filter((u) => u.hireDate != null && u.hireDate >= a && u.hireDate <= b).length,
+        left: mine.filter((u) => !u.active && u.leftDate != null && u.leftDate >= a && u.leftDate <= b).length,
+        days: x.days,
+      })
       // Sales per labor hour by weekday and day part over the period (3+ dates each).
       const parts = new Map<string, { weekday: number; part: DayPart; cents: number; min: number; n: number }>()
       for (const r of dayParts(data.sales, data.clock, from, to)) {

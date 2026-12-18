@@ -176,6 +176,27 @@ function Body({ d }: { d: Report }) {
         />
       </Section>
 
+      <Section title="Money and people" note={hasBefore ? `Small numbers underneath: ${d.names.before}.` : undefined}>
+        <Table
+          head={['Shop', 'Discounts', 'Comps', 'Labor off the schedule', 'Overtime', 'Hired', 'Left']}
+          rows={shops.map((s) => {
+            const n = s.extras?.now
+            const b = s.extras?.before
+            const ofSales = (c: number | null | undefined) => (c == null ? '—' : `${money(c)}${n?.salesCents ? ` (${pct((c / n.salesCents) * 100)})` : ''}`)
+            return [
+              s.store,
+              <Two v={ofSales(n?.discountCents)} was={b ? money(b.discountCents) : null} />,
+              <Two v={ofSales(n?.compCents)} was={b ? money(b.compCents) : null} />,
+              <Two v={money(n?.offScheduleCents)} was={b ? money(b.offScheduleCents) : null} />,
+              <Two v={money(n?.overtimeCents)} was={b ? money(b.overtimeCents) : null} />,
+              <Two v={String(n?.hires ?? '—')} was={b ? String(b.hires ?? '—') : null} />,
+              <Two v={String(n?.left ?? '—')} was={b ? String(b.left ?? '—') : null} />,
+            ]
+          })}
+        />
+        <p className="mt-1 text-[9.5px] text-neutral-600">Discounts and comps from the Touchpoint feed. Labor off the schedule: clocked in early, out late or on days nobody was scheduled (Reports → Labor has who). Overtime at 1.5×.</p>
+      </Section>
+
       {compare && (
         <Section title="Side by side">
           <Table
@@ -385,7 +406,7 @@ function List({ title, empty, children }: { title: string; empty: string; childr
 function downloadCsv(d: Report) {
   const keys = [...new Set(d.shops.flatMap((s) => s.areas.flatMap((a) => a.measures.map((m) => m.key))))]
   const labels = new Map(d.shops.flatMap((s) => s.areas.flatMap((a) => a.measures.map((m) => [m.key, m.label] as const))))
-  const head = ['Shop', 'Grade', 'Score', 'Trend', ...(Object.keys(AREA_LABEL) as Area[]).map((a) => `${AREA_LABEL[a]} grade`), 'Sales', 'Labor %', 'Sales per labor hour', 'Average ticket', 'On time %', 'Labor over target $', 'Comps $', ...keys.map((k) => labels.get(k) ?? k), ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => `${TREND_LABEL[k]} change`), 'Recommendations']
+  const head = ['Shop', 'Grade', 'Score', 'Trend', ...(Object.keys(AREA_LABEL) as Area[]).map((a) => `${AREA_LABEL[a]} grade`), 'Sales', 'Labor %', 'Sales per labor hour', 'Average ticket', 'On time %', 'Labor over target $', 'Comps $', 'Discounts $', 'Labor off the schedule $', 'Overtime $', 'Hired', 'Left', ...keys.map((k) => labels.get(k) ?? k), ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => `${TREND_LABEL[k]} change`), 'Recommendations']
   const n = (v: number | null | undefined) => (v == null ? '' : String(v))
   const rows = d.shops.map((s) => [
     s.store,
@@ -400,6 +421,11 @@ function downloadCsv(d: Report) {
     n(s.extras?.now.onTimePct),
     n(s.extras?.laborOverCents != null ? s.extras.laborOverCents / 100 : null),
     n(s.extras?.now.compCents != null ? s.extras.now.compCents / 100 : null),
+    n(s.extras?.now.discountCents != null ? s.extras.now.discountCents / 100 : null),
+    n(s.extras?.now.offScheduleCents != null ? s.extras.now.offScheduleCents / 100 : null),
+    n(s.extras?.now.overtimeCents != null ? s.extras.now.overtimeCents / 100 : null),
+    n(s.extras?.now.hires),
+    n(s.extras?.now.left),
     ...keys.map((k) => n(mv(s, k))),
     ...(Object.keys(TREND_LABEL) as TrendKey[]).map((k) => n(s.trends.find((t) => t.key === k)?.change)),
     s.recs.map((r) => r.text).join(' | '),

@@ -47,3 +47,19 @@ describe('Order report recommendations', () => {
     expect(r[0].text).toContain('from 100% in Q2 2026 to 82.4% in Q3 2026')
   })
 })
+
+import { callouts, followThroughRecs, worstDay } from '../shared/reportRecs'
+
+describe('follow-through and call-outs', () => {
+  it('flags raise checks mostly waited on', () => {
+    const r = followThroughRecs([{ store: 'A', reviews: 2, coaching: 1, warnings: 0, raiseDecided: 1, raiseWaited: 4, followUpsDone: 10, followUpsOnTime: 9 }])
+    expect(r[0].text).toContain('4 of 5 raise checks were put off')
+  })
+  it('finds a weekday with twice the usual no clock-ins', () => {
+    const shifts = [0, 1, 2, 3, 4, 5].flatMap((weekday) => Array.from({ length: 20 }, () => ({ date: '', weekday, startMin: 360, checked: true })))
+    const flags = [...Array(5).fill({ weekday: 0, kind: 'no_show' }), { weekday: 2, kind: 'no_show' }, { weekday: 3, kind: 'no_show' }]
+    const c = callouts(shifts, flags, [])
+    expect(worstDay(c.rows)?.weekday).toBe(0)
+    expect(c.parts.find((p) => p.part === 'open')?.shifts).toBe(120)
+  })
+})

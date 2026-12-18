@@ -6,6 +6,8 @@ import type { ManagerRow } from '../../../shared/managerStats'
 import { useApi } from '../lib/api'
 import { cx, Empty, Eyebrow, Loading, Modal, PageHeader, Panel, Pill, Segmented } from '../ui/kit'
 import { RecsPanel, Was, type ReportDatesValue } from './ReportDates'
+import { Note, Table } from './LaborReport'
+import type { FollowThrough } from '../../../shared/reportRecs'
 
 interface Report {
   months: number
@@ -30,6 +32,8 @@ interface Report {
     retakes: number
   }
   noManager: string[]
+  /** Follow-through in the period, per shop (counts only). */
+  followThrough?: { now: FollowThrough[]; before: FollowThrough[] | null }
   recs?: { store: string; text: string }[]
   /** The compare period (Reports dates): its averages and By store rows. */
   compare?: { from: string; to: string; averages: Report['averages']; stores: Row[] } | null
@@ -124,6 +128,7 @@ export function ManagerReportPage({ storeIds = [], dates }: { storeIds?: number[
             <Tile label="New hires lost in 90 days" value={pct(ratio(a.hiresLeftEarly, a.hiresCounted))} sub={`${a.hiresLeftEarly} of ${a.hiresCounted} hired at least 90 days ago`} was={ca && `${pct(ratio(ca.hiresLeftEarly, ca.hiresCounted))} (${ca.hiresLeftEarly} of ${ca.hiresCounted})`} />
           </div>
           {d.recs && <RecsPanel recs={d.recs} period={dates?.names.now ?? `the last ${months} months`} />}
+          {d.followThrough && d.followThrough.now.length > 0 && <FollowThroughPanel f={d.followThrough} />}
 
           <Panel title="Growing people" pad={false}>
             <div className="overflow-x-auto">
@@ -300,5 +305,32 @@ function ManagerDetail({ row: r, title, onClose }: { row: Row; title: string; on
         </section>
       </div>
     </Modal>
+  )
+}
+
+/** Follow-through over the period (Dec 17, 2026): counts only, never what was written. */
+function FollowThroughPanel({ f }: { f: { now: FollowThrough[]; before: FollowThrough[] | null } }) {
+  const was = (store: string, k: (x: FollowThrough) => string) => {
+    const b = f.before?.find((x) => x.store === store)
+    return b ? <Was v={k(b)} /> : null
+  }
+  const onTime = (x: FollowThrough) => (x.followUpsDone ? `${Math.round((x.followUpsOnTime / x.followUpsDone) * 100)}%` : '—')
+  const checks = (x: FollowThrough) => (x.raiseDecided + x.raiseWaited ? `${x.raiseDecided} decided · ${x.raiseWaited} waited` : '—')
+  return (
+    <Panel title="Follow-through" pad={false}>
+      <Table
+        head={['Shop', 'Reviews written', 'Raise checks', 'Coaching notes', 'Warnings', 'Follow-ups done', 'On time']}
+        rows={f.now.map((x) => [
+          x.store,
+          <span>{x.reviews}{was(x.store, (b) => String(b.reviews))}</span>,
+          <span className={cx(x.raiseWaited >= 3 && x.raiseWaited > x.raiseDecided && 'font-medium text-accent')}>{checks(x)}{was(x.store, checks)}</span>,
+          <span>{x.coaching}{was(x.store, (b) => String(b.coaching))}</span>,
+          <span>{x.warnings}{was(x.store, (b) => String(b.warnings))}</span>,
+          <span>{x.followUpsDone}{was(x.store, (b) => String(b.followUpsDone))}</span>,
+          <span className={cx(x.followUpsDone >= 5 && x.followUpsOnTime / x.followUpsDone < 0.6 && 'font-medium text-accent')}>{onTime(x)}{was(x.store, onTime)}</span>,
+        ])}
+      />
+      <Note>Counts only; what was written stays on each person's page. Raise checks: decided (recommended, raised, promoted or ready) or put off with Wait. On time: done by the due date. The store manager's own follow-ups only, not the regional's.</Note>
+    </Panel>
   )
 }

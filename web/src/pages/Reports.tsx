@@ -13,6 +13,8 @@ import { OrderReportPage } from './Orders'
 import { OwnerReportPage } from './OwnerReport'
 import { PayrollReportPage } from './Payroll'
 import { ShopReportPage } from './ShopReport'
+import { LaborReportPage } from './LaborReport'
+import { EventsReportPage } from './EventsReport'
 import { DatesButton, DatesPanel, useReportDates, type DatesChoice, type ReportDatesValue } from './ReportDates'
 
 type Pick = { storeIds: number[]; setStoreIds: (f: (p: number[]) => number[]) => void; dates: ReportDatesValue; datesChoice: DatesChoice; setDatesChoice: (c: DatesChoice) => void }
@@ -21,6 +23,8 @@ export const REPORT_TABS = [
   { key: 'shops', label: 'Shops', page: ShopReportPage },
   { key: 'owner', label: 'Owner report', page: (p: Pick) => <OwnerReportPage embedded storeIds={p.storeIds} setStoreIds={p.setStoreIds} datesChoice={p.datesChoice} setDatesChoice={p.setDatesChoice} /> },
   { key: 'managers', label: 'Managers', page: ManagerReportPage },
+  { key: 'labor', label: 'Labor', page: LaborReportPage },
+  { key: 'events', label: 'Promos & hours', page: EventsReportPage },
   { key: 'payroll', label: 'Payroll', page: PayrollReportPage },
   { key: 'orders', label: 'Orders', page: OrderReportPage },
 ] as const satisfies readonly { key: string; label: string; page: (p: Pick) => React.ReactNode }[]

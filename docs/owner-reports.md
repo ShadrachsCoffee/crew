@@ -32,6 +32,8 @@ Usually the last **13 whole Mon–Sat weeks**, the same as shop grades, compared
    - **Over capacity:** rush hours where Hot Bar or Middle has more drink work than the station caps allow (more people won't help; a layout or equipment question).
    - **Weakest day part:** each shop's least efficient part of the week (sales per labor hour by day and Open / Mid / Close).
 
+7. **Money and people** *(added Dec 17, 2026)*: per shop, discounts and comps (dollars and % of sales, from the Touchpoint feed), labor off the schedule (clocked in early, out late or on days nobody was scheduled; Reports → Labor shows who), overtime at 1.5×, people hired and people who left in the period.
+
 A **Download CSV** gives one row per shop with every number, for a spreadsheet.
 
 ## 4. Recommendations
@@ -42,7 +44,7 @@ Written by Crew from rules, not by AI, so they are the same every time and nothi
 - is ranked by the area's weight and how far behind the number is. Up to 3 per shop; the top 3 across all picked shops lead the report, one per kind, naming the other shops that share it ("also Oxford, Hilltop").
 - is skipped when a number graded against the other shops is within 5% of their average (or 1 point for percentages): a tight spread can score low without anything being wrong.
 
-Also from the 13 weeks: weekly sales down 5%+, labor % up 2+ points or on time down 3+ points (first 4 weeks vs the last 4), and a shop with 3+ rush hours a week over a station's capacity (more people won't help there).
+Also: labor off the schedule of $100+ and 3%+ of labor, and a team shrinking (3+ left, more than were hired). From the 13 weeks: weekly sales down 5%+, labor % up 2+ points or on time down 3+ points (first 4 weeks vs the last 4), and a shop with 3+ rush hours a week over a station's capacity (more people won't help there).
 
 They are suggestions for a conversation, not judgments. Numbers without enough data are left out, never guessed.
 

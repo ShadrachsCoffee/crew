@@ -1,7 +1,7 @@
 # Crew roadmap: from the prototype to the real app
 
 **Owner of this file:** Dustin Laster. **Approver:** Robby Myers.
-**Last updated:** December 16, 2026
+**Last updated:** December 17, 2026
 
 This file answers three questions: **what's done, what's waiting on Robby, and what comes next.** Update it whenever a branch is merged or a decision is made.
 
@@ -102,6 +102,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Printouts: check-in sheet per person and Store data summary (Dec 17). Owner to decide whether the check-in sheet may be handed to the employee
 - [x] Shop grades: comps (unpaid orders, from the feed; migration 0028) under Cost control and short-handed rush hours (Station workload) under Reliability, both graded against the other shops (Dec 17). Need the feed running in live Crew
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
+- [x] More report insight (Dec 17): new **Labor** tab (schedule vs actual with cost, overtime, short of the hours people asked for, pay by role vs role wages, raises and their yearly cost) and **Promos & hours** tab (promo days, holidays and special hours vs a typical day, rush window, opening and closing hours' sales vs labor); Owner report Money and people (discounts, labor off the schedule, overtime, hires vs left); Managers Follow-through; Shops no clock-ins and swaps by weekday and open/mid/close. Off-schedule cost and promo results need real Touchpoint timecards; the demo's follow the schedule exactly
 - [x] Reports dates (Dec 17): any period of a year or less (presets or custom) compared with the period before, last year or custom dates, side by side; Owner report trends and recommendations use the two periods; What to do recommendations on Managers and Orders; Payroll stays by pay period
 - [x] Every Reports tab has the shop picker (Dec 17): all my shops, one or a few, shared across tabs (Owner report too), named on the printout and in the print log; averages and grades still count all the viewer's shops
 - [x] Every Reports tab prints (Dec 17): Print beside the tabs; printouts are always light, with a header and a Printed by / Confidential footer, no buttons, full-width tables; audit-logged

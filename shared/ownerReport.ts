@@ -32,6 +32,14 @@ export interface PeriodTotals {
   laborCostCents: number
   onTimePct: number | null
   compCents: number | null
+  /** Discounts from the feed's complete days (Dec 17, 2026). */
+  discountCents?: number | null
+  /** Labor clocked beyond the schedule (early, late, unscheduled) and overtime, from Touchpoint timecards. */
+  offScheduleCents?: number | null
+  overtimeCents?: number | null
+  /** People hired, and people who left, in the period. */
+  hires?: number
+  left?: number
   days: number
 }
 
@@ -205,6 +213,11 @@ export function shopRecs(g: ShopGrade & { store: string }, e: Extras | undefined
       out.push({ storeId: g.storeId, store: g.store, area: 'cost', key: 'trend:labor', priority: 6, text: `Labor rose from ${tr.laborPct.first}% to ${tr.laborPct.last}% of sales${e.before ? `, ${names.before} to ${names.now}` : ' over the period'}. Check scheduled hours kept pace with sales.` })
     if (tr.onTimePct.good === false && (tr.onTimePct.change ?? 0) <= -3 && !has('onTimePct'))
       out.push({ storeId: g.storeId, store: g.store, area: 'reliability', key: 'trend:onTime', priority: 5, text: `On time slipped from ${tr.onTimePct.first}% to ${tr.onTimePct.last}%${e.before ? `, ${names.before} to ${names.now}` : ' over the period'}. Talk about it at the next shift meeting before it becomes a habit.` })
+    const off = e.now.offScheduleCents ?? 0
+    if (e.now.laborCostCents > 0 && off >= 100_00 && off / e.now.laborCostCents >= 0.03)
+      out.push({ storeId: g.storeId, store: g.store, area: 'cost', key: 'offSchedule', priority: 5, text: `${money(off)} of labor in ${names.now} wasn't on the schedule (clocked in early, out late or on days nobody was scheduled), ${Math.round((off / e.now.laborCostCents) * 100)}% of labor. Reports → Labor shows who.` })
+    if ((e.now.left ?? 0) >= 3 && (e.now.left ?? 0) > (e.now.hires ?? 0))
+      out.push({ storeId: g.storeId, store: g.store, area: 'people', key: 'shrinking', priority: 4.5, text: `${e.now.left} people left and ${e.now.hires ?? 0} were hired in ${names.now}: the team is shrinking. Check the schedule still covers every shift and start hiring before it doesn't.` })
     if (e.overCapacity.length >= 3)
       out.push({ storeId: g.storeId, store: g.store, area: 'sales', key: 'capacity', priority: 4, text: `${e.overCapacity.length} rush hours a week have more drink work at ${[...new Set(e.overCapacity.map((o) => o.station))].join(' and ')} than the station can take, e.g. ${e.overCapacity.slice(0, 2).map((o) => `${WEEKDAYS[o.weekday]} ${hourText(o.hour)}`).join(', ')}. More people won't help; look at the layout, equipment or drink prep.` })
   }
