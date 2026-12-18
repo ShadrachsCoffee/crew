@@ -26,7 +26,7 @@ Every check gets one of: **✓ On track / ! Watch / ✕ Behind / – No data**. 
 1. **Stores side by side:** for each store, an on-track bar (11/14), sales for the last 4 weeks (with week-over-week change), sales per labor hour (with change), labor cost %, % published on time (+ "N overdue" tag), build time, time-off response time, late clock-ins in the last 4 weeks, and a **Details** button.
 2. **Needs attention:** up to 10 items across all stores, Behind first, e.g. "#102 Riverside: time-off requests waiting 3+ days — 2", each with **Open**.
 3. **Selected store details:** the manager's name and "N of M checks on track," then the sections below.
-4. **Copy summary:** copies a plain-text summary of every store, plus the Behind items, to paste into an email or text.
+4. **Copy summary:** copies a plain-text summary of every store, plus the Behind items, to paste into an email or text. *(Dec 17, 2026: the "Summary to paste" box under the report was removed; the button copies the same text, and if the browser won't copy, a window shows the text to select.)*
 
 ## 3. Manager tasks
 

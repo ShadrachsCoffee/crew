@@ -21,7 +21,7 @@ export const peopleRoutes = new Hono<AppEnv>()
 
 type UserRow = typeof schema.users.$inferSelect
 
-async function personFor(db: DB, viewer: CurrentUser, id: number): Promise<UserRow> {
+export async function personFor(db: DB, viewer: CurrentUser, id: number): Promise<UserRow> {
   const u = await db.query.users.findFirst({ where: eq(schema.users.id, id) })
   if (!u) fail(404, 'Person not found.')
   if (u.id === viewer.id) fail(403, viewer.access === 'admin' ? 'Another admin keeps your record.' : 'Your regional manager keeps your record.')
@@ -326,3 +326,12 @@ export async function latestReviews(db: DB, userIds: number[]) {
   const names = new Map((await usersByIds(db, [...latest.values()].map((r) => r.createdBy))).map((p) => [p.id, displayName(p)]))
   return new Map([...latest].map(([k, r]) => [k, { ...r, byName: names.get(r.createdBy) ?? null }]))
 }
+
+// Printed check-in sheet (docs/shop-grades.md §4): personal data leaves Crew on paper, so each print is logged.
+peopleRoutes.post('/:id/printed', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  const u = await personFor(db, user, intParam(c.req.param('id')))
+  await audit(db, user, { action: 'print', entity: 'user', entityId: u.id, storeId: u.storeId, reason: 'Check-in sheet printed' })
+  return c.json({ ok: true })
+})

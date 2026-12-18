@@ -3,7 +3,8 @@
  * Pure: the API loads everything from the database and passes it in; nothing here touches storage.
  *
  * Projected sales (shared/sales.ts) drive the labor % target, busy-day Floaters and the slow-day closing Middle.
- * Not built yet: report-card skill scores (everyone gets the fallback), the busier midday station (Hot Bar is used),
+ * Skill comes from each person's rush-hour pace at the position (shared/storeData.ts positionPeople, Dec 17, 2026).
+ * Not built yet:
  * manager float shifts on the busiest days, and leader rotation swaps.
  */
 import { addDays, weekdayIndex } from './dates'
@@ -45,6 +46,10 @@ export interface AutoRules {
   leadersOnly: boolean
   promoExtra: boolean
   aimRequestedHours: boolean
+  /** Add Hot Bar or Middle shifts where Station workload needs more people than the plan has (Dec 17, 2026). */
+  workloadOn: boolean
+  /** At most this many such shifts a day. */
+  workloadMax: number
 }
 
 export const DEFAULT_AUTO_RULES: AutoRules = {
@@ -71,6 +76,8 @@ export const DEFAULT_AUTO_RULES: AutoRules = {
   leadersOnly: false,
   promoExtra: true,
   aimRequestedHours: true,
+  workloadOn: true,
+  workloadMax: 2,
 }
 
 /** Every scoring number in one place, so they can be tuned (docs/auto-schedule.md §5). */
@@ -78,8 +85,12 @@ export const DEFAULT_AUTO_RULES: AutoRules = {
 export { DAY_MAX_MINUTES, MIN_SHIFT_MINUTES } from './rules'
 
 export const AUTO_WEIGHTS = {
-  skillFallback: 68, // report card score with no data (store average = 75)
+  skillFallback: 68, // skill score with under 3 hours at the position (store average = 75)
   skillFallbackTrainee: 55,
+  skillAverage: 75, // 3+ hours at the position: 75, plus or minus their rush-hour pace once there is one
+  skillPacePoints: 100, // points per 100% of pace: +6% above the shop's usual = +6
+  skillPaceCap: 0.2, // pace counts up to ±20% (±20 points), so one number can't decide everything
+  skillMinMinutes: 3 * 60,
   hoursTarget: 40, // ± scaled by how far below/above requested weekly hours
   underHalfHours: 30,
   defaultWeekMinutes: 32 * 60, // requested hours when not set
@@ -131,6 +142,8 @@ export function autoRules(v: unknown): AutoRules {
     leadersOnly: bool(o.leadersOnly, d.leadersOnly),
     promoExtra: bool(o.promoExtra, d.promoExtra),
     aimRequestedHours: bool(o.aimRequestedHours, d.aimRequestedHours),
+    workloadOn: bool(o.workloadOn, d.workloadOn),
+    workloadMax: int(o.workloadMax, d.workloadMax, 1, 6),
   }
 }
 
@@ -151,6 +164,7 @@ export function validateRules(v: unknown): string[] {
   num('rushPeople', 1, 20, 'People for the morning rush')
   num('rushStartMin', 0, 24 * 60, 'Rush start')
   num('rushEndMin', 0, 24 * 60, 'Rush end')
+  num('workloadMax', 1, 6, 'Extra station shifts a day')
   const r = autoRules(o)
   if (r.rushOn && r.rushEndMin - r.rushStartMin < 60) errors.push('The morning rush must be at least an hour.')
   for (const [k, val] of Object.entries(o)) if (!(k in DEFAULT_AUTO_RULES)) errors.push(`Unknown rule: ${k}`)
@@ -172,6 +186,7 @@ export function rulesSummary(r: AutoRules): string {
   if (r.leaderCapOn) parts.push(`max ${r.leaderCap} managers/AMs at once`)
   if (r.crewSizeOn) parts.push(`${r.openers} openers, ${r.closers} closers`)
   if (r.rushOn) parts.push(`${r.rushPeople} on for the rush ${clock(r.rushStartMin)}–${clock(r.rushEndMin)}`)
+  if (r.workloadOn) parts.push(`up to ${r.workloadMax} station shifts a day by workload`)
   if (r.leadersOnly) parts.push('leaders only')
   else if (r.traineesOff) parts.push('no trainees')
   else if (r.traineesNoOpenClose) parts.push("trainees don't open or close")
@@ -191,6 +206,21 @@ export interface GenPerson {
   wageCents: number | null
   availability: Availability | null
   preferences: Preferences | null
+  /** Hours and rush-hour pace at each position over the last 13 weeks (Touchpoint timecards and sales). */
+  skills?: Partial<Record<Position, { minutes: number; pace: number | null }>>
+}
+
+/**
+ * Skill score for a position (store average = 75): the fallback with under 3 hours there; otherwise 75 plus
+ * their rush-hour pace (sales per person in the shop's busiest hours against usual for that hour, an estimate),
+ * capped at ±20 points. Someone with hours but no pace yet counts as average.
+ */
+export function skillScore(p: Pick<GenPerson, 'role' | 'skills'>, base: Position): number {
+  const W = AUTO_WEIGHTS
+  const k = p.skills?.[base]
+  if (!k || k.minutes < W.skillMinMinutes) return p.role === 'trainee' ? W.skillFallbackTrainee : W.skillFallback
+  const pace = k.pace == null ? 0 : Math.max(-W.skillPaceCap, Math.min(W.skillPaceCap, k.pace))
+  return Math.round(W.skillAverage + pace * W.skillPacePoints)
 }
 
 export interface GenShift {
@@ -208,6 +238,16 @@ export interface GenDay {
   promos: Promo[]
   /** Projected sales and busy/slow level; null without Touchpoint sales. */
   sales?: { cents: number; level: DayLevel } | null
+  /** The station with more drink work during the midday shift's hours (Station workload); null = no drink data. */
+  middayStation?: 'hot_bar' | 'middle' | null
+  /** People needed at Hot Bar and Middle each hour on this weekday (Station workload); null = no drink data. */
+  need?: HourNeed[] | null
+}
+
+export interface HourNeed {
+  hour: number
+  hotBar: number
+  middle: number
 }
 
 export interface GenInput {
@@ -224,10 +264,12 @@ export interface GenInput {
   seed: number
   /** The whole week's projected sales (even when generating one day); null without Touchpoint sales. */
   weekSalesCents?: number | null
+  /** Most people at each position at once (shared/shopLayout.ts stationCaps); none = no limit. */
+  caps?: Partial<Record<Position, number>>
 }
 
-export type SlotKind = 'open' | 'close' | 'rush' | 'midday' | 'promo' | 'busy'
-export const SLOT_NOTE: Record<SlotKind, string> = { open: 'Opener', close: 'Closer', rush: 'Morning rush', midday: 'Midday', promo: 'Promo', busy: 'Busy day' }
+export type SlotKind = 'open' | 'close' | 'rush' | 'midday' | 'promo' | 'busy' | 'workload'
+export const SLOT_NOTE: Record<SlotKind, string> = { open: 'Opener', close: 'Closer', rush: 'Morning rush', midday: 'Midday', promo: 'Promo', busy: 'Busy day', workload: 'Station workload' }
 
 export interface Unfilled {
   date: string
@@ -317,6 +359,57 @@ interface Slot {
   optional: boolean
 }
 
+/**
+ * Staff by the hour (docs/auto-schedule.md §5, Dec 17, 2026): where Station workload needs more people at Hot Bar
+ * or Middle than the day's planned shifts give, extra shifts at that station, at most `max` a day, each 3 to 6
+ * hours. A planned shift counts for an hour when it's on at half past. Floaters fill the bigger gap first; Line
+ * Busters and Window don't make drinks. A shop without Middle counts all drink work at Hot Bar.
+ */
+export function workloadSlots(need: HourNeed[], planned: { start: number; end: number; position: ShiftPosition }[], o: { dayStart: number; dayEnd: number; max: number; hasMiddle: boolean }) {
+  const on = (h: number, base: Position) => planned.filter((s) => POSITION_BASE[s.position] === base && s.start <= h * 60 + 30 && s.end > h * 60 + 30).length
+  const short = new Map<number, { hot_bar: number; middle: number }>()
+  for (const n of need) {
+    const hot = o.hasMiddle ? n.hotBar : n.hotBar + n.middle
+    const mid = o.hasMiddle ? n.middle : 0
+    const g = { hot_bar: Math.max(0, hot - on(n.hour, 'hot_bar')), middle: o.hasMiddle ? Math.max(0, mid - on(n.hour, 'middle')) : 0 }
+    for (let f = on(n.hour, 'floater'); f > 0 && g.hot_bar + g.middle > 0; f--) g[g.hot_bar >= g.middle ? 'hot_bar' : 'middle']--
+    short.set(n.hour, g)
+  }
+  const out: { station: 'hot_bar' | 'middle'; start: number; end: number; peak: number }[] = []
+  const first = Math.ceil(o.dayStart / 60)
+  const last = Math.floor(o.dayEnd / 60) - 1
+  const gap = (h: number, st: 'hot_bar' | 'middle') => short.get(h)?.[st] ?? 0
+  while (out.length < o.max) {
+    // The biggest gap; ties go to the earlier hour and Hot Bar.
+    let best: { h: number; st: 'hot_bar' | 'middle'; v: number } | null = null
+    for (const h of [...short.keys()].sort((a, b) => a - b))
+      for (const st of ['hot_bar', 'middle'] as const) if (gap(h, st) > 0 && (!best || gap(h, st) > best.v)) best = { h, st, v: gap(h, st) }
+    if (!best) break
+    let a = best.h
+    let b = best.h
+    // Grow toward the side with the bigger gap while both ends still need someone, up to 6 hours.
+    while (b - a + 1 < 6) {
+      const l = a - 1 >= first ? gap(a - 1, best.st) : 0
+      const r = b + 1 <= last ? gap(b + 1, best.st) : 0
+      if (!l && !r) break
+      if (r >= l) b++
+      else a--
+    }
+    // At least 3 hours: add hours on whichever side the day allows.
+    while (b - a + 1 < 3 && (b < last || a > first)) {
+      if (b < last) b++
+      else a--
+    }
+    if (b - a + 1 < 3) break
+    for (let h = a; h <= b; h++) {
+      const g = short.get(h)
+      if (g && g[best.st] > 0) g[best.st]--
+    }
+    out.push({ station: best.st, start: Math.max(a * 60, o.dayStart), end: Math.min((b + 1) * 60, o.dayEnd), peak: best.v })
+  }
+  return out
+}
+
 /** Opening/closing crew positions in order, from the shop layout. */
 export function crewPositions(positions: readonly ShiftPosition[], n: number): ShiftPosition[] {
   const has = (p: ShiftPosition) => positions.includes(p)
@@ -362,7 +455,13 @@ export function generateWeek(input: GenInput): GenResult {
   const groups: { kind: 'open' | 'close'; date: string; start: number; end: number; positions: ShiftPosition[] }[] = []
   const singles: Slot[] = []
   const daysSkipped: string[] = []
+  /** Max people at a base position at any moment in [start, end), among these shifts. */
+  const peak = (list: { start: number; end: number; position: ShiftPosition }[], base: Position, start: number, end: number) => {
+    const at = list.filter((x) => POSITION_BASE[x.position] === base && x.start < end && start < x.end)
+    return Math.max(0, ...[start, ...at.map((x) => x.start).filter((t) => t > start)].map((t) => at.filter((x) => x.start <= t && t < x.end).length))
+  }
   for (const day of input.days) {
+    const firstSingle = singles.length
     const h = day.hours
     if (day.date < input.today) {
       daysSkipped.push(day.date)
@@ -403,8 +502,13 @@ export function generateWeek(input: GenInput): GenResult {
       if (has('line_buster')) singles.push({ date: day.date, start: open + 30, end: Math.min(open + 30 + 6 * 60, dayEnd), position: 'line_buster', kind: 'rush', note: SLOT_NOTE.rush, optional: true })
       if (has('floater')) singles.push({ date: day.date, start: open + 60, end: Math.min(open + 60 + 6 * 60, dayEnd), position: 'floater', kind: 'rush', note: SLOT_NOTE.rush, optional: true })
     }
-    // Midday: 6 hours from 4 hours after opening at the busier station (Hot Bar until Touchpoint drink mix exists)
-    if (!short && open + 4 * 60 + 6 * 60 <= dayEnd) singles.push({ date: day.date, start: open + 4 * 60, end: open + 10 * 60, position: firstHot, kind: 'midday', note: SLOT_NOTE.midday, optional: true })
+    // Midday: 6 hours from 4 hours after opening at the station with more drink work then (Station workload, from
+    // Touchpoint's hourly drink mix); Hot Bar without drink data, or when the shop has no Middle.
+    if (!short && open + 4 * 60 + 6 * 60 <= dayEnd) {
+      const atMiddle = day.middayStation === 'middle' && has('middle')
+      const note = atMiddle ? `${SLOT_NOTE.midday} (Middle is busier then)` : day.middayStation === 'hot_bar' ? `${SLOT_NOTE.midday} (Hot Bar is busier then)` : SLOT_NOTE.midday
+      singles.push({ date: day.date, start: open + 4 * 60, end: open + 10 * 60, position: atMiddle ? 'middle' : firstHot, kind: 'midday', note, optional: true })
+    }
     // Busy days (8%+ above the week's average): a Floater 10a–3p (Line Buster if the shop has no Floater).
     const busyPos = has('floater') ? 'floater' : has('line_buster') ? 'line_buster' : null
     if (level === 'busy' && busyPos) {
@@ -422,6 +526,39 @@ export function generateWeek(input: GenInput): GenResult {
         const order = [...(has('floater') ? (['floater'] as const) : []), ...(has('line_buster') ? (['line_buster'] as const) : []), firstHot, ...(has('middle') ? (['middle'] as const) : [])]
         for (let i = 0; i < pr.extraStaff; i++) singles.push({ date: day.date, start: ps, end: pe, position: order[i % order.length], kind: 'promo', note: `Promo: ${pr.name}`, optional: true })
       }
+    // Station caps (decided by Dustin, Dec 17, 2026): an extra person goes where there's room. Required slots first,
+    // then extras in fill order; one that would put too many on its station moves to the next spot with room
+    // (drink extras only to the other drink station; never to Window), or is left off: more people wouldn't help.
+    const planned = [
+      ...groups.filter((g) => g.date === day.date).flatMap((g) => g.positions.map((position) => ({ start: g.start, end: g.end, position }))),
+      ...input.keep.filter((s) => s.date === day.date).map((s) => ({ start: s.startMin, end: s.endMin, position: s.segments[0].position as ShiftPosition })),
+    ]
+    const caps = input.caps
+    const fits = (pos: ShiftPosition, start: number, end: number) => {
+      const cap = caps?.[POSITION_BASE[pos]]
+      return cap == null || peak([...planned, ...singles.filter((s) => s.date === day.date)], POSITION_BASE[pos], start, end) < cap
+    }
+    const drink = (p: ShiftPosition) => ['hot_bar', 'middle'].includes(POSITION_BASE[p])
+    const others = (p: ShiftPosition) =>
+      (drink(p) ? [firstHot, ...(has('middle') ? (['middle'] as const) : [])] : [...(has('line_buster') ? (['line_buster'] as const) : []), ...(has('middle') ? (['middle'] as const) : []), firstHot, ...(has('floater') ? (['floater'] as const) : [])]).filter(
+        (x) => POSITION_BASE[x] !== POSITION_BASE[p],
+      )
+    if (caps) {
+      const fillRank: SlotKind[] = ['promo', 'rush', 'busy', 'midday']
+      const daySingles = singles.splice(firstSingle).sort((a, b) => Number(a.optional) - Number(b.optional) || fillRank.indexOf(a.kind) - fillRank.indexOf(b.kind))
+      for (const s of daySingles) {
+        const pos = [s.position, ...others(s.position)].find((p) => fits(p, s.start, s.end))
+        if (pos) singles.push(pos === s.position ? s : { ...s, position: pos, note: s.kind === 'midday' ? `${SLOT_NOTE.midday} (${POSITION_LABEL[POSITION_BASE[s.position]]} is full then)` : s.note })
+        else if (!s.optional) singles.push(s)
+      }
+    }
+    // Staff by the hour: extra Hot Bar or Middle where Station workload needs more people than everything above.
+    if (rules.workloadOn && day.need?.length) {
+      for (const x of workloadSlots(day.need, [...planned, ...singles.filter((s) => s.date === day.date)], { dayStart, dayEnd, max: rules.workloadMax, hasMiddle: has('middle') })) {
+        const position = x.station === 'middle' ? 'middle' : firstHot
+        if (fits(position, x.start, x.end)) singles.push({ date: day.date, start: x.start, end: x.end, position, kind: 'workload', note: `Extra ${POSITION_LABEL[x.station]} (${SLOT_NOTE.workload})`, optional: true })
+      }
+    }
   }
 
   // ---- Eligibility ----
@@ -495,7 +632,7 @@ export function generateWeek(input: GenInput): GenResult {
 
   function score(p: GenPerson, date: string, start: number, end: number, pos: ShiftPosition, leadSlot: boolean, kind?: SlotKind): number {
     const base = POSITION_BASE[pos]
-    let s = p.role === 'trainee' ? W.skillFallbackTrainee : W.skillFallback
+    let s = skillScore(p, base)
     if (rules.aimRequestedHours) {
       const target = p.availability?.weekMinutes || W.defaultWeekMinutes
       const have = weekMinutes(p.id)
@@ -707,8 +844,9 @@ export function generateWeek(input: GenInput): GenResult {
     }
   }
   // Minimum crews (and the morning-rush rule's shifts) first; then extras in this order, each only while the week
-  // stays at or under the labor target: promo help, morning rush, busy-day Floaters, midday (first to go).
-  const order: SlotKind[] = ['promo', 'rush', 'busy', 'midday']
+  // stays at or under the labor target: promo help, morning rush, station workload, busy-day Floaters, midday
+  // (first to go).
+  const order: SlotKind[] = ['promo', 'rush', 'workload', 'busy', 'midday']
   const SHORT_EXTRA = 4 * 60
   let shortened = 0
   let fitted = 0
@@ -719,7 +857,7 @@ export function generateWeek(input: GenInput): GenResult {
   function tryFill(s: Slot): 'whole' | 'short' | 'fit' | null {
     if (fillOne(s.date, s.start, s.end, s.position, s.kind, s.note)) return 'whole'
     // A rush or midday extra nobody can work is retried as 4 hours from the same start (decided by Dustin, Dec 15, 2026).
-    if ((s.kind === 'rush' || s.kind === 'midday') && s.end - s.start > SHORT_EXTRA && fillOne(s.date, s.start, s.start + SHORT_EXTRA, s.position, s.kind, `${s.note} · shortened to 4 h`)) return 'short'
+    if ((s.kind === 'rush' || s.kind === 'midday' || s.kind === 'workload') && s.end - s.start > SHORT_EXTRA && fillOne(s.date, s.start, s.start + SHORT_EXTRA, s.position, s.kind, `${s.note} · shortened to 4 h`)) return 'short'
     // Then the biggest piece (3 hours or more) that fits inside someone's availability, e.g. a student free until 10a.
     const fit = pickFit(s.date, s.start, s.end, s.position, s.kind, 'any')
     if (fit) {

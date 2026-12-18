@@ -92,6 +92,17 @@ describe('workload by weekday and hour', () => {
     expect(busierStation(null, 0, 6, 9)).toBeNull()
   })
 
+  it('caps people at what a station can use and marks the hour over capacity', () => {
+    const mon7 = w.cells.find((c) => c.weekday === 0 && c.hour === 7)!
+    const capped = workload(sales, pulls, DEFAULT_TIMING, 5, imported, { hotBar: 2, middle: 4 })! // 5 min per person: lots of people
+    const c = capped.cells.find((x) => x.weekday === 0 && x.hour === 7)!
+    expect(peopleNeeded(mon7.hotBarMinutes, 5)).toBeGreaterThan(2)
+    expect(c.hotBarPeople).toBe(2)
+    expect(c.hotBarOver).toBe(true)
+    expect(mon7.hotBarOver).toBe(false) // no caps given: never over
+    expect(capped.busiest.find((b) => b.station === 'Hot Bar')).toMatchObject({ people: 2, over: true })
+  })
+
   it('needs drink mix and sales', () => {
     expect(workload([], pulls, DEFAULT_TIMING, 45, imported)).toBeNull()
     expect(workload(sales, [], DEFAULT_TIMING, 45, imported)).toBeNull()

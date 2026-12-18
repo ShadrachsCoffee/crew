@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { PersonPrintPage, StoreDataPrintPage } from './pages/Print'
 import { PersonPage } from './pages/Person'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ACCESS_LABEL } from '../../shared/constants'
@@ -14,18 +15,17 @@ import { TimesheetsPage } from './pages/Timesheets'
 import { TeamPage } from './pages/Team'
 import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
+import { OwnerReportPage } from './pages/OwnerReport'
+import { ReportsPage } from './pages/Reports'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
-import { ManagerReportPage } from './pages/ManagerReport'
-import { ShopReportPage } from './pages/ShopReport'
-import { OrderReportPage, PlaceOrderPage, ProductsPage, WarehousePage } from './pages/Orders'
+import { PlaceOrderPage, ProductsPage, WarehousePage } from './pages/Orders'
 import { TransferPricingPage, TransfersPage } from './pages/Transfers'
 import { AttendancePage } from './pages/Attendance'
 import { AdminTimePage } from './pages/AdminTime'
 import { MyAvailabilityPage } from './pages/Availability'
-import { TouchpointPage } from './pages/Touchpoint'
-import { WorkloadPage } from './pages/Workload'
+import { StoreDataPage } from './pages/StoreData'
 import { StoreCalendarPage } from './pages/Calendar'
 
 // ---------------------------------------------------------------------------
@@ -102,6 +102,20 @@ function Authed() {
   }
   if (!ctx) return <div className="p-8 text-muted">Couldn’t load Crew. Refresh to try again.</div>
   if (location === '/login') return <Redirect to="/" />
+  // Printouts open without the menu; the API checks who may see them.
+  if (location.startsWith('/print/'))
+    return (
+      <Ctx.Provider value={ctx}>
+        <Switch>
+          <Route path="/print/person/:id" component={PersonPrintPage} />
+          {ctx.isManager || ctx.isOverseer ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
+          {ctx.isOverseer ? <Route path="/print/owner-report">{() => <OwnerReportPage />}</Route> : null}
+          <Route>
+            <Redirect to="/" />
+          </Route>
+        </Switch>
+      </Ctx.Provider>
+    )
   return (
     <Ctx.Provider value={ctx}>
       <Shell>
@@ -111,10 +125,13 @@ function Authed() {
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
-          {(ctx.isOverseer || ctx.me.hq.approver) && <Route path="/payroll-report" component={PayrollReportPage} />}
-          {ctx.isOverseer && <Route path="/manager-report" component={ManagerReportPage} />}
-          {ctx.isOverseer && <Route path="/shop-report" component={ShopReportPage} />}
-          {ctx.isOverseer && <Route path="/orders/report" component={OrderReportPage} />}
+          {/* Reports (one menu item with tabs) for regionals and admins; the old links land on the right tab. */}
+          {ctx.isOverseer && <Route path="/reports/:tab?" component={ReportsPage} />}
+          {ctx.isOverseer && <Route path="/payroll-report">{() => <Redirect to="/reports/payroll" replace />}</Route>}
+          {ctx.isOverseer && <Route path="/manager-report">{() => <Redirect to="/reports/managers" replace />}</Route>}
+          {ctx.isOverseer && <Route path="/shop-report">{() => <Redirect to="/reports/shops" replace />}</Route>}
+          {ctx.isOverseer && <Route path="/orders/report">{() => <Redirect to="/reports/orders" replace />}</Route>}
+          {ctx.me.hq.approver && <Route path="/payroll-report" component={() => <PayrollReportPage />} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/products" component={ProductsPage} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/warehouse" component={WarehousePage} />}
           {ctx.me.user.access === 'admin' && <Route path="/transfers/pricing" component={TransferPricingPage} />}
@@ -136,8 +153,9 @@ function Authed() {
           {ctx.isManager && (
             <>
               <Route path="/calendar" component={StoreCalendarPage} />
-              <Route path="/touchpoint" component={TouchpointPage} />
-              <Route path="/workload" component={WorkloadPage} />
+              <Route path="/touchpoint">{() => <Redirect to="/store-data" replace />}</Route>
+              <Route path="/store-data" component={StoreDataPage} />
+              <Route path="/workload">{() => <Redirect to="/store-data" />}</Route>
               <Route path="/team" component={TeamPage} />
               <Route path="/team/:id" component={PersonPage} />
               <Route path="/settings" component={SettingsPage} />
@@ -146,7 +164,7 @@ function Authed() {
           {ctx.isOverseer && (
             <>
               <Route path="/regional" component={RegionalPage} />
-              <Route path="/approvals" component={ApprovalsPage} />
+              <Route path="/approvals/:tab?" component={ApprovalsPage} />
             </>
           )}
           <Route>
@@ -174,28 +192,28 @@ interface NavItem {
   external?: boolean // another Shadrach's app: a plain link, same window
 }
 
-function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
+function useNav(): { sections: { title?: string; picker?: boolean; items: NavItem[] }[] } {
   const { me, isManager, isOverseer, store, covering, canWork } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
   const adminTime = useApi<{ toApprove: number }>(isOverseer ? '/admin-time/review' : null)
   const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(canWork && store ? `/dashboard?storeId=${store.id}` : null)
-  const sections: { title?: string; items: NavItem[] }[] = []
+  const sections: { title?: string; picker?: boolean; items: NavItem[] }[] = []
   if (isOverseer) {
     sections.push({
       title: me.user.access === 'admin' ? 'All stores' : 'My stores',
       items: [
-        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true, count: adminTime.data?.toApprove },
-        { href: '/approvals', label: 'Raise approvals', icon: 'trending', count: raises.data?.filter((r) => r.canDecide).length },
-        { href: '/payroll-report', label: 'Payroll report', icon: 'download' },
-        { href: '/shop-report', label: 'Shop report', icon: 'check' },
-        { href: '/orders/report', label: 'Order report', icon: 'package', count: me.transferIssues },
-        { href: '/manager-report', label: 'Manager report', icon: 'users' },
+        { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
+        { href: '/approvals', label: 'Approvals', icon: 'check', count: (raises.data?.filter((r) => r.canDecide).length ?? 0) + (adminTime.data?.toApprove ?? 0) },
+        { href: '/reports', label: 'Reports', icon: 'file', count: me.transferIssues },
+        // Holidays, special hours and promos are set for many stores at once, so they sit with the regional's pages.
+        { href: '/calendar', label: 'Hours & events', icon: 'calendar' },
       ],
     })
   }
   if (isManager) {
     sections.push({
       title: isOverseer ? store?.name : 'Store',
+      picker: me.managedStores.length > 1,
       items: [
         { href: '/dashboard', label: 'Dashboard', icon: 'home', mobile: !isOverseer },
         { href: '/schedule', label: 'Schedule', icon: 'calendar', mobile: true, count: me.swapsWaiting },
@@ -203,9 +221,8 @@ function useNav(): { sections: { title?: string; items: NavItem[] }[] } {
         { href: '/timesheets', label: 'Timesheets', icon: 'clock', count: dash.data?.missed.length, mobile: true },
         { href: '/attendance', label: 'Attendance', icon: 'alert', count: dash.data?.attendanceOpen },
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
-        { href: '/calendar', label: isOverseer ? 'Hours & events' : 'Store calendar', icon: 'calendar' },
-        { href: '/workload', label: 'Station workload', icon: 'chart' },
-        { href: '/touchpoint', label: 'Touchpoint data', icon: 'upload' },
+        ...(isOverseer ? [] : [{ href: '/calendar', label: 'Store calendar', icon: 'calendar' }]),
+        { href: '/store-data', label: 'Store data', icon: 'trending' },
       ],
     })
   }
@@ -344,20 +361,22 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
         {!menuOpen && <IconButton icon="chevronLeft" label="Collapse menu" onClick={() => setCollapsed(true)} />}
       </div>
-      {isManager && me.managedStores.length > 1 && (
-        <div className="px-1">
-          <Select aria-label="Store" value={store?.id ?? ''} onChange={(e) => setStoreId(Number(e.target.value))} className="h-8 text-[13px]">
-            {me.managedStores.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      )}
       {sections.map((sec, i) => (
         <div key={i} className="flex flex-col gap-0.5">
-          {sec.title && <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{sec.title}</div>}
+          {/* The store picker heads the store section: it changes only the pages under it, and keeps you on the same page. */}
+          {sec.picker ? (
+            <div className="px-1 pb-1">
+              <Select aria-label="Store" value={store?.id ?? ''} onChange={(e) => setStoreId(Number(e.target.value))} className="h-8 text-[13px] font-medium">
+                {me.managedStores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ) : (
+            sec.title && <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{sec.title}</div>
+          )}
           {sec.items.map((it) => {
             if (!it.children) return navLink(it)
             const inside = it.children.some((ch) => active(ch.href))
@@ -434,10 +453,10 @@ function Shell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <div className={cx('min-h-dvh', collapsed ? 'md:pl-16' : 'md:pl-[17rem]')}>
-      <aside className={cx('fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface md:block', collapsed ? 'w-16' : 'w-[17rem]')}>{collapsed ? rail : sidebar}</aside>
+    <div className={cx('min-h-dvh print:!pl-0', collapsed ? 'md:pl-16' : 'md:pl-[17rem]')}>
+      <aside className={cx('fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface md:block print:hidden', collapsed ? 'w-16' : 'w-[17rem]')}>{collapsed ? rail : sidebar}</aside>
       {/* Mobile header */}
-      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur md:hidden">
+      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-surface/95 px-4 backdrop-blur md:hidden print:hidden">
         <Logo className="h-6 w-6" />
         <span className="text-[15px] font-semibold tracking-[-0.02em]">Crew</span>
         {(isManager || covering) && store && <span className="truncate text-[12.5px] text-muted">· {store.name}</span>}
@@ -450,9 +469,9 @@ function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       )}
-      <main className={cx('mx-auto px-4 pb-24 pt-5 md:pb-10', wide ? 'md:px-5 md:pt-5' : 'max-w-[1400px] md:px-8 md:pt-8')}>{children}</main>
+      <main className={cx('mx-auto px-4 pb-24 pt-5 md:pb-10 print:!max-w-none print:!p-0', wide ? 'md:px-5 md:pt-5' : 'max-w-[1400px] md:px-8 md:pt-8')}>{children}</main>
       {/* Mobile tab bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden print:hidden">
         {mobileItems.map((it) => (
           <Link key={it.href} href={it.href} className={cx('relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]', active(it.href) ? 'font-medium text-accent' : 'text-muted')}>
             <Icon name={it.icon} className="h-[18px] w-[18px]" />

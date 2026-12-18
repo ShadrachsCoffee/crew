@@ -108,7 +108,7 @@ export function KioskPage() {
         <Logo className="h-16 w-16" />
         <div>
           <div className="text-[26px] font-semibold tracking-[-0.025em]">This tablet isn’t set up yet</div>
-          <p className="mx-auto mt-2 max-w-md text-[14.5px] text-muted">A store manager or admin signs in on this tablet, goes to Store settings → Time clock tablets, and registers it to the store. After that, this screen only shows clock-in.</p>
+          <p className="mx-auto mt-2 max-w-md text-[14.5px] text-muted">An admin signs in on this tablet, goes to Settings → Time clock tablets, and registers it to the store. After that, this screen only shows clock-in.</p>
         </div>
         <a href="/login" className="inline-flex h-12 items-center rounded-[10px] bg-accent px-6 text-[15px] font-semibold text-accent-fg hover:bg-accent-hover">
           Manager sign-in

@@ -51,7 +51,8 @@ async function requireStore(c: Ctx, storeId: number, work = false) {
 async function requireStoreSettings(c: Ctx, storeId: number) {
   await requireStore(c, storeId)
   const store = await c.get('db').query.stores.findFirst({ where: eq(schema.stores.id, storeId) })
-  if (store?.kind !== 'hq' && c.get('user').access === 'manager') fail(403, 'Only regional managers and admins can do that.')
+  // Shops' tablets and payroll export are admin setup (Dustin, Dec 17, 2026); HQ's own export is unchanged.
+  if (store?.kind !== 'hq' && c.get('user').access !== 'admin') fail(403, 'Only admins can do that.')
 }
 
 export const DEVICE_COOKIE = 'crew_device'

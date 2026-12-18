@@ -2,12 +2,11 @@
 // weekday and hour from Touchpoint Gross Revenue + All Options, and the store's measured pace from timecards.
 // Store managers (their store), regionals (their stores) and admins can see it and change their store's timing.
 import { Hono } from 'hono'
-import { and, asc, desc, eq, gte, isNotNull, lte } from 'drizzle-orm'
+import { and, eq, gte, isNotNull, lte } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { auditRow, body, fail, intParam, requireManager, storeById, type AppEnv, type DB } from '../lib/core'
+import { auditRow, body, fail, intParam, loadSettings, requireManager, storeById, type AppEnv } from '../lib/core'
 import { addDays, utcToZoned, zonedToUtc } from '../../../shared/dates'
 import { canOverseeStore } from '../../../shared/rules'
-import { emptyCounts, type DrinkCounts } from '../../../shared/touchpointReports'
 import {
   DEFAULT_CAPACITY,
   DEFAULT_TIMING,
@@ -17,23 +16,15 @@ import {
   MIN_SECONDS,
   TIMING_STEPS,
   measuredPace,
-  timingWith,
   workload,
   type ClockShift,
-  type MixPull,
   type StationTiming,
 } from '../../../shared/workload'
 
+import { timingFor, workloadCaps, workloadInputs } from '../lib/workload'
+
 export const workloadRoutes = new Hono<AppEnv>()
 
-const PACE_DAYS = 12 * 7 // measured pace looks at up to 12 weeks of timecards and sales
-
-async function timingFor(db: DB, storeId: number): Promise<{ timing: StationTiming; capacity: number; custom: boolean }> {
-  const [rows, cap] = await Promise.all([db.select().from(schema.stationTiming).where(eq(schema.stationTiming.storeId, storeId)), db.select().from(schema.storeCapacity).where(eq(schema.storeCapacity.storeId, storeId))])
-  const timing = timingWith(Object.fromEntries(rows.map((r) => [r.step, r.seconds])))
-  const capacity = cap[0]?.minutesPerHour ?? DEFAULT_CAPACITY
-  return { timing, capacity, custom: rows.length > 0 || cap.length > 0 }
-}
 
 workloadRoutes.get('/', async (c) => {
   const db = c.get('db')
@@ -44,23 +35,7 @@ workloadRoutes.get('/', async (c) => {
   if (store.kind !== 'store') fail(422, 'Pick a store.')
   const { timing, capacity, custom } = await timingFor(db, storeId)
 
-  const mixRows = await db.select().from(schema.touchpointDrinkMix).where(eq(schema.touchpointDrinkMix.storeId, storeId)).orderBy(asc(schema.touchpointDrinkMix.fromDate))
-  const pulls: MixPull[] = mixRows.map((m) => ({ id: m.id, from: m.fromDate, to: m.toDate, hourFrom: m.hourFrom, hourTo: m.hourTo, counts: { ...emptyCounts(), ...((m.detail as { counts?: DrinkCounts }).counts ?? {}) }, total: m.total }))
-
-  const S = schema.touchpointHourlySales
-  const [latest] = await db.select({ d: S.businessDate }).from(S).where(eq(S.storeId, storeId)).orderBy(desc(S.businessDate)).limit(1)
-  const first = latest ? addDays(latest.d, -(PACE_DAYS - 1)) : null
-  const sales = latest
-    ? (await db.select().from(S).where(and(eq(S.storeId, storeId), gte(S.businessDate, first!), lte(S.businessDate, latest.d)))).map((r) => ({ date: r.businessDate, hour: r.hour, cents: r.salesCents }))
-    : []
-
-  // Weeks with a Gross Revenue import: a day there with no sales was closed.
-  const grossImports = await db
-    .select({ from: schema.touchpointImports.fromDate, to: schema.touchpointImports.toDate })
-    .from(schema.touchpointImports)
-    .where(and(eq(schema.touchpointImports.storeId, storeId), eq(schema.touchpointImports.kind, 'gross')))
-  const importedDates = new Set<string>()
-  for (const g of grossImports) for (let d = g.from; d <= g.to; d = addDays(d, 1)) importedDates.add(d)
+  const { mixRows, fromFeed, pulls, sales, latest, first, importedDates } = await workloadInputs(db, storeId)
 
   // Touchpoint shifts (clock-in to clock-out) on the same dates, for measured pace.
   const shifts: ClockShift[] = []
@@ -92,9 +67,13 @@ workloadRoutes.get('/', async (c) => {
     capacity,
     defaultCapacity: DEFAULT_CAPACITY,
     custom,
-    workload: workload(sales, pulls, timing, capacity, importedDates),
+    workload: workload(sales, pulls, timing, capacity, importedDates, workloadCaps(store.layout, (await loadSettings(db)).stationCaps)),
     pace: measuredPace(sales, pulls, timing, shifts, importedDates),
-    pulls: mixRows.map((m) => ({ id: m.id, from: m.fromDate, to: m.toDate, hourFrom: m.hourFrom, hourTo: m.hourTo, hotBar: m.hotBar, middle: m.middle, both: m.both, total: m.total })).reverse(),
+    feedMix: (() => {
+      const days = mixRows.filter((m) => fromFeed(m) && m.hourFrom == null)
+      return days.length ? { days: days.length, from: days[0].fromDate, to: days[days.length - 1].toDate, hourly: mixRows.some((m) => fromFeed(m) && m.hourFrom != null) } : null
+    })(),
+    pulls: mixRows.filter((m) => !fromFeed(m)).map((m) => ({ id: m.id, from: m.fromDate, to: m.toDate, hourFrom: m.hourFrom, hourTo: m.hourTo, hotBar: m.hotBar, middle: m.middle, both: m.both, total: m.total })).reverse(),
     salesFrom: sales.length ? sales.reduce((a, s) => (s.date < a ? s.date : a), sales[0].date) : null,
     salesTo: latest?.d ?? null,
   })

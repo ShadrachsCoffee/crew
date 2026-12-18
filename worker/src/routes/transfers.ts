@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
 import { and, desc, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { allStores, audit, body, displayName, fail, intParam, requireAccess, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { allStores, audit, body, displayName, fail, intParam, pickStores, requireAccess, usersByIds, type AppEnv, type CurrentUser, type DB } from '../lib/core'
+import { reportPeriods } from '../lib/reportPeriods'
+import type { DateRange } from '../../../shared/reportRange'
 import { addDays, isValidDate, todayIn } from '../../../shared/dates'
 import { canOverseeStore } from '../../../shared/rules'
 import { MAX_ORDER_QTY } from '../../../shared/orders'
@@ -260,10 +262,11 @@ transferRoutes.post('/:id{[0-9]+}/price', async (c) => {
 
 // ---- Report (Regional Managers: their stores; Admins: all). All shops, or one shop. ----
 
-async function reportData(db: DB, user: CurrentUser, weeks: number, storeId: number | null) {
-  const today = todayIn(TZ)
-  const from = addDays(today, -weeks * 7)
-  let stores = (await tradingStores(db)).filter((s) => canOverseeStore(user, s.id))
+async function reportData(db: DB, user: CurrentUser, weeks: number, storeId: number | null, picked?: string, range?: DateRange) {
+  // A chosen period (Reports dates) or the last few weeks. Open transfers show whenever they were recorded.
+  const today = range?.to ?? todayIn(TZ)
+  const from = range?.from ?? addDays(today, -weeks * 7)
+  let stores = pickStores((await tradingStores(db)).filter((s) => canOverseeStore(user, s.id)), picked)
   const all = stores
   if (storeId != null) {
     stores = stores.filter((s) => s.id === storeId)
@@ -286,16 +289,16 @@ transferRoutes.get('/report', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   requireAccess(user, 'admin', 'regional')
-  const { weeks, from, today, all, stores, full } = await reportData(db, user, reportWeeks(c.req.query('weeks')), reportStore(c.req.query('storeId')))
+  const { weeks, from, today, all, stores, full } = await reportData(db, user, reportWeeks(c.req.query('weeks')), reportStore(c.req.query('storeId')), c.req.query('storeIds'), reportPeriods((k) => c.req.query(k)).range)
   const facts = full.map((t) => ({ fromStoreId: t.fromStoreId, toStoreId: t.toStoreId, status: t.status as TransferStatus, transferDate: t.transferDate, units: t.items.reduce((a, i) => a + (i.receivedQuantity ?? i.quantity), 0), valueCents: t.valueCents }))
   const rows = stores.map((s) => ({ storeId: s.id, store: s.name, ...transferStats(s.id, facts, today) }))
   rows.sort((a, b) => b.open - a.open || b.overdue - a.overdue || a.store.localeCompare(b.store))
-  const inPeriod = full.filter((t) => t.transferDate >= from && t.status !== 'cancelled')
+  const inPeriod = full.filter((t) => t.transferDate >= from && t.transferDate <= today && t.status !== 'cancelled')
   // Totals between shops count each transfer once (a transfer between two of the viewer's shops is out for one and in
   // for the other).
   const totals = {
     transfers: inPeriod.length,
-    units: facts.filter((f, i) => full[i].transferDate >= from && f.status !== 'cancelled').reduce((a, f) => a + f.units, 0),
+    units: facts.filter((f, i) => full[i].transferDate >= from && full[i].transferDate <= today && f.status !== 'cancelled').reduce((a, f) => a + f.units, 0),
     valueCents: inPeriod.reduce((a, t) => a + (t.valueCents ?? 0), 0),
     unpriced: inPeriod.filter((t) => t.valueCents == null).length,
     waiting: full.filter((t) => t.status === 'sent').length,
@@ -319,7 +322,7 @@ transferRoutes.get('/report.csv', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   requireAccess(user, 'admin', 'regional')
-  const { from, today, stores, full } = await reportData(db, user, reportWeeks(c.req.query('weeks')), reportStore(c.req.query('storeId')))
+  const { from, today, stores, full } = await reportData(db, user, reportWeeks(c.req.query('weeks')), reportStore(c.req.query('storeId')), c.req.query('storeIds'), reportPeriods((k) => c.req.query(k)).range)
   const name = stores.length === 1 ? stores[0].name.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'all-shops'
   const csv = transfersCsv(full.filter((t) => t.transferDate >= from && t.transferDate <= today && t.status !== 'cancelled').map((t) => ({ ...t, status: t.status as TransferStatus })))
   return new Response(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="transfers-${name}-${from}-to-${today}.csv"`, 'Cache-Control': 'no-store' } })

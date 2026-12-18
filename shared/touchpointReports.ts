@@ -404,6 +404,24 @@ export function analyzeOptionGroups(g: Map<string, Map<string, number>>, oldMenu
   return { counts, ...stationTotals(counts), shots, toppings, size32: get('NM - Sizes', '32oz'), oldMenuDrinks, unknownGroups }
 }
 
+/** The current menu's drink groups, for reading hourly drink options from the shared database. */
+export const NEW_MENU_GROUP_NAMES = [...new Set(NEW_MENU_GROUPS.map((x) => x.group))]
+
+/**
+ * Drink mix for each hour of a day from option rows (current menu groups only), for the feed's hourly mix.
+ * Hours with no drinks are left out.
+ */
+export function hourlyMixes(rows: { hour: number; group: string; choice: string; count: number }[]): { hour: number; mix: DrinkMix }[] {
+  const byHour = new Map<number, typeof rows>()
+  for (const r of rows) byHour.set(r.hour, [...(byHour.get(r.hour) ?? []), r])
+  const out: { hour: number; mix: DrinkMix }[] = []
+  for (const [hour, rs] of [...byHour].sort((a, b) => a[0] - b[0])) {
+    const mix = analyzeOptionGroups(groupsFrom(rs), {})
+    if (!('error' in mix) && mix.total > 0) out.push({ hour, mix })
+  }
+  return out
+}
+
 /** Checks All Options dates and the optional hour window (whole hours, `hourTo` exclusive). */
 export function optionsRangeProblem(r: { from: string; to: string; hourFrom: number | null; hourTo: number | null }, today: string): string | null {
   if (!isValidDate(r.from) || !isValidDate(r.to) || r.to < r.from) return 'Set the first and last day this All Options report covers.'
