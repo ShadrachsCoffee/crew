@@ -4,7 +4,9 @@
   // Robby@shadrachscoffee.com's Account (the Shadrach's account).
   "account_id": "184ea4b73dd31e4c28ddd5bdcdf28529",
   "main": "worker/src/index.ts",
-  "workers_dev": true,
+  "workers_dev": true, // the old crew.robby-184.workers.dev address keeps working
+  // Crew's own address. Listed here so every deploy keeps it attached (Robby added it Dec 17, 2026).
+  "routes": [{ "pattern": "crew.shadrachscoffee.com", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
@@ -13,9 +15,11 @@
   },
   "d1_databases": [
     {
+      // Real people and data from go-live (docs/go-live.md). The demo database it replaced, "crew-db"
+      // (e27c1c55-8290-48d0-9547-d11f3434a0da), is kept untouched as a backup and isn't served.
       "binding": "DB",
-      "database_name": "crew-db",
-      "database_id": "e27c1c55-8290-48d0-9547-d11f3434a0da",
+      "database_name": "crew-live",
+      "database_id": "1e9fd85b-53e9-42e5-bf63-4f1255cae8d4",
       "migrations_dir": "migrations"
     },
     {
@@ -27,10 +31,10 @@
     }
   ],
   "vars": {
-    // "demo": codes are shown on screen (no texts sent). "twilio": real texts via Twilio Verify.
-    // Switch to "twilio" after setting TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_VERIFY_SID,
-    // TWILIO_FROM_NUMBER with `wrangler secret put`.
-    "AUTH_MODE": "demo"
+    // "twilio": sign-in codes are texted through Twilio Verify (secrets TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
+    // TWILIO_VERIFY_SID; notification texts also need TWILIO_FROM_NUMBER). "demo": codes are shown on screen and
+    // nothing is texted: local development sets AUTH_MODE=demo in .dev.vars, and branch previews below use it.
+    "AUTH_MODE": "twilio"
   },
   "triggers": { "crons": ["15 * * * *"] },
   "observability": { "enabled": true },

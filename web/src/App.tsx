@@ -189,6 +189,7 @@ interface NavItem {
   count?: number
   mobile?: boolean
   children?: NavItem[] // a drop-down group (Orders); href is only its key
+  external?: boolean // another Shadrach's app: a plain link, same window
 }
 
 function useNav(): { sections: { title?: string; picker?: boolean; items: NavItem[] }[] } {
@@ -277,6 +278,8 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
     })
   }
   if (isManager) sections.push({ items: [{ href: '/settings', label: me.user.access === 'admin' ? 'Settings' : 'Store settings', icon: 'settings' }] })
+  // The Furnace, Shadrach's other app: admins only (Robby, Dec 17, 2026).
+  if (me.user.access === 'admin') sections.push({ items: [{ href: 'https://furnace.shadrachscoffee.com', label: 'The Furnace', icon: 'flame', external: true }] })
   return { sections }
 }
 
@@ -307,7 +310,14 @@ function Shell({ children }: { children: ReactNode }) {
     setGroupsOpen(next)
     localStorage.setItem('crew.nav.groups', JSON.stringify(next))
   }
-  const navLink = (it: NavItem, indent = false) => (
+  const navLink = (it: NavItem, indent = false) =>
+    it.external ? (
+      <a key={it.href} href={it.href} className={cx('flex h-9 items-center gap-2.5 rounded-lg px-3 text-[13.5px] text-muted transition-[background-color,color] duration-150 hover:bg-hover hover:text-ink', indent && 'pl-9')}>
+        <Icon name={it.icon} className="h-[18px] w-[18px]" />
+        {it.label}
+        <Icon name="external" className="ml-auto h-3.5 w-3.5 text-faint" />
+      </a>
+    ) : (
     <Link
       key={it.href}
       href={it.href}
@@ -324,7 +334,7 @@ function Shell({ children }: { children: ReactNode }) {
       {it.label}
       <CountBadge n={it.count ?? 0} />
     </Link>
-  )
+    )
   // The schedule builder needs the whole screen: full width, and the side menu starts collapsed there.
   const wide = location === '/schedule'
   // Anyone can collapse or expand the side menu. Remembered on this device, separately for the
@@ -412,7 +422,12 @@ function Shell({ children }: { children: ReactNode }) {
       </button>
       {sections.map((sec, i) => (
         <div key={i} className="flex flex-col items-center gap-0.5 border-t border-line pt-1.5">
-          {sec.items.flatMap((it) => it.children ?? [it]).map((it) => (
+          {sec.items.flatMap((it) => it.children ?? [it]).map((it) =>
+            it.external ? (
+              <a key={it.href} href={it.href} title={it.label} aria-label={it.label} className="flex h-9 w-10 items-center justify-center rounded-lg text-muted transition-[background-color,color] duration-150 hover:bg-hover hover:text-ink">
+                <Icon name={it.icon} className="h-[18px] w-[18px]" />
+              </a>
+            ) : (
             <Link
               key={it.href}
               href={it.href}
@@ -427,7 +442,8 @@ function Shell({ children }: { children: ReactNode }) {
               <Icon name={it.icon} className="h-[18px] w-[18px]" />
               {!!it.count && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" />}
             </Link>
-          ))}
+            ),
+          )}
         </div>
       ))}
       <div className="mt-auto border-t border-line pt-2">
