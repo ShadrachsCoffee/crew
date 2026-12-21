@@ -3,8 +3,8 @@ import { POSITION_BASE, type Role, type ShiftPosition } from '../shared/constant
 import { dayHours } from '../shared/calendar'
 import { addDays, weekDays } from '../shared/dates'
 import type { Availability } from '../shared/availability'
-import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
-import { DEFAULT_SHOP_LAYOUT, layoutPositions } from '../shared/shopLayout'
+import { autoRules, crewPositions, DEFAULT_AUTO_RULES, generateWeek, workloadSlots, skillScore, isLeader, rulesSummary, validateRules, type GenInput, type GenPerson, type GenShift } from '../shared/autoSchedule'
+import { DEFAULT_SHOP_LAYOUT, layoutPositions, stationCaps } from '../shared/shopLayout'
 
 const WEEK = '2026-12-14' // Monday
 const days = weekDays(WEEK)
@@ -45,7 +45,7 @@ describe('auto-schedule rules', () => {
   })
 
   it('summarizes the active rules in one line', () => {
-    expect(rulesSummary(DEFAULT_AUTO_RULES)).toBe('no 3 days in a row in one position · no 3 Saturdays in a row · max 2 managers/AMs at once · preferences on · 30 min prep and cleanup')
+    expect(rulesSummary(DEFAULT_AUTO_RULES)).toBe('no 3 days in a row in one position · no 3 Saturdays in a row · max 2 managers/AMs at once · up to 2 station shifts a day by workload · preferences on · 30 min prep and cleanup')
   })
 
   it('orders crew positions from the shop layout', () => {
@@ -345,5 +345,119 @@ describe('generating a week', () => {
     const r = generateWeek(input())
     expect(r.summary.laborCents).toBeGreaterThan(0)
     expect(r.summary.leaders.map((l) => l.userId).sort()).toEqual([1, 2])
+  })
+})
+
+describe('midday station from Station workload', () => {
+  const midday = (r: ReturnType<typeof generateWeek>, date: string) => r.shifts.filter((s) => s.date === date && s.note?.startsWith('Midday'))
+  it('puts the midday shift at Middle when Middle has more drink work then', () => {
+    const r = generateWeek(input({ days: days.map((date, i) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: i === 0 ? 'middle' : 'hot_bar' })) }))
+    const mon = midday(r, days[0])
+    expect(mon.length).toBe(1)
+    expect(mon[0].segments[0].position).toBe('middle')
+    expect(mon[0].note).toBe('Midday (Middle is busier then)')
+    expect(midday(r, days[1])[0].segments[0].position).toBe('hot_bar')
+    expect(midday(r, days[1])[0].note).toBe('Midday (Hot Bar is busier then)')
+  })
+  it('stays at Hot Bar without drink data, or when the shop has no Middle', () => {
+    const plain = generateWeek(input())
+    expect(midday(plain, days[0])[0]).toMatchObject({ note: 'Midday' })
+    expect(midday(plain, days[0])[0].segments[0].position).toBe('hot_bar')
+    const noMiddle = layoutPositions(DEFAULT_SHOP_LAYOUT).filter((p) => p !== 'middle')
+    const r = generateWeek(input({ positions: noMiddle, days: days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: 'middle' })) }))
+    expect(midday(r, days[0])[0]).toMatchObject({ note: 'Midday' })
+    expect(midday(r, days[0])[0].segments[0].position).toBe('hot_bar')
+  })
+})
+
+describe('staff by the hour (Station workload)', () => {
+  const need = (rows: [number, number, number][]) => rows.map(([hour, hotBar, middle]) => ({ hour, hotBar, middle }))
+  const day = { dayStart: 5 * 60 + 30, dayEnd: 18 * 60 + 30, max: 2, hasMiddle: true }
+  const crew = [
+    { start: 5 * 60 + 30, end: 13 * 60 + 30, position: 'hot_bar' as const },
+    { start: 5 * 60 + 30, end: 13 * 60 + 30, position: 'middle' as const },
+    { start: 10 * 60 + 30, end: 18 * 60 + 30, position: 'hot_bar' as const },
+    { start: 10 * 60 + 30, end: 18 * 60 + 30, position: 'middle' as const },
+  ]
+  it('adds a shift where a station needs more people than planned', () => {
+    const out = workloadSlots(need([[6, 1, 1], [7, 2, 1], [8, 3, 1], [9, 2, 1], [10, 1, 1], [12, 1, 1]]), crew, day)
+    expect(out[0]).toMatchObject({ station: 'hot_bar', start: 7 * 60, end: 10 * 60 })
+    // 8 AM still needs one more after the first extra.
+    expect(out[1]).toMatchObject({ station: 'hot_bar' })
+    expect(out[1].start).toBeLessThanOrEqual(8 * 60)
+    expect(out[1].end - out[1].start).toBeGreaterThanOrEqual(3 * 60)
+  })
+  it('counts Floaters toward the bigger gap, and stops at the day limit', () => {
+    const floater = [...crew, { start: 6 * 60, end: 12 * 60, position: 'floater' as const }]
+    expect(workloadSlots(need([[7, 2, 1], [8, 2, 1]]), floater, day)).toEqual([])
+    expect(workloadSlots(need([[7, 5, 4], [8, 5, 4]]), crew, { ...day, max: 2 })).toHaveLength(2)
+  })
+  it('puts Middle work on Hot Bar at a shop without Middle, and adds nothing when covered', () => {
+    const hotOnly = crew.filter((s) => s.position === 'hot_bar')
+    const out = workloadSlots(need([[8, 1, 1]]), hotOnly, { ...day, hasMiddle: false })
+    expect(out).toHaveLength(1)
+    expect(out[0].station).toBe('hot_bar')
+    expect(workloadSlots(need([[8, 1, 1], [14, 1, 1]]), crew, day)).toEqual([])
+  })
+  it('adds the shifts to a generated week, and not when the rule is off', () => {
+    const busy = need([[6, 1, 1], [7, 3, 2], [8, 3, 2], [9, 3, 2], [10, 1, 1]])
+    const days2 = days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], need: busy }))
+    const extra = (r: ReturnType<typeof generateWeek>) => r.shifts.filter((s) => s.note?.includes('(Station workload)'))
+    const on = generateWeek(input({ days: days2 }))
+    expect(extra(on).length).toBeGreaterThan(0)
+    expect(extra(on).every((s) => ['hot_bar', 'middle'].includes(s.segments[0].position))).toBe(true)
+    expect(extra(generateWeek(input({ days: days2, rules: { ...DEFAULT_AUTO_RULES, workloadOn: false } })))).toEqual([])
+  })
+})
+
+describe('skill from rush-hour pace', () => {
+  it('scores 75 plus pace, the fallback under 3 hours, and caps pace at ±20', () => {
+    expect(skillScore({ role: 'barista' }, 'hot_bar')).toBe(68)
+    expect(skillScore({ role: 'trainee' }, 'hot_bar')).toBe(55)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 120, pace: 0.3 } } }, 'hot_bar')).toBe(68)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 600, pace: null } } }, 'hot_bar')).toBe(75)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 600, pace: 0.06 } } }, 'hot_bar')).toBe(81)
+    expect(skillScore({ role: 'barista', skills: { hot_bar: { minutes: 600, pace: -0.5 } } }, 'hot_bar')).toBe(55)
+    expect(skillScore({ role: 'trainee', skills: { middle: { minutes: 600, pace: 0.1 } } }, 'middle')).toBe(85)
+  })
+  it('picks the faster person for a station when everything else is equal', () => {
+    // Two baristas, same everything; one is 15% faster at Middle. Across seeds, they win the midday Middle more often.
+    let fast = 0
+    for (let seed = 1; seed <= 20; seed++) {
+      const people = team().map((p) => (p.id === 6 ? { ...p, skills: { middle: { minutes: 3000, pace: 0.15 } } } : p.id === 7 ? { ...p, skills: { middle: { minutes: 3000, pace: -0.15 } } } : p))
+      const r = generateWeek(input({ people, seed, days: days.map((date) => ({ date, hours: dayHours(date, regular, []), promos: [], middayStation: 'middle' as const })) }))
+      const mid = r.shifts.filter((s) => s.segments[0].position === 'middle')
+      fast += mid.filter((s) => s.userId === 6).length - mid.filter((s) => s.userId === 7).length
+    }
+    expect(fast).toBeGreaterThan(0)
+  })
+})
+
+describe('station caps (2 per Hot Bar, 4 Middle, 1 per Window, 1 Floater, 4 Line Buster)', () => {
+  const caps = stationCaps(DEFAULT_SHOP_LAYOUT)
+  const atOnce = (r: ReturnType<typeof generateWeek>, date: string, base: string, t: number) => r.shifts.filter((s) => s.date === date && POSITION_BASE[s.segments[0].position as ShiftPosition] === base && s.startMin <= t && t < s.endMin).length
+  it('never puts a 3rd person on one hot bar or a 2nd Floater on as an extra', () => {
+    const rushy = { ...DEFAULT_AUTO_RULES, rushOn: true, rushPeople: 9 }
+    const r = generateWeek(input({ caps, rules: rushy }))
+    for (const date of days)
+      for (let t = 5 * 60; t < 19 * 60; t += 30) {
+        expect(atOnce(r, date, 'hot_bar', t)).toBeLessThanOrEqual(2)
+        expect(atOnce(r, date, 'floater', t)).toBeLessThanOrEqual(1)
+      }
+  })
+  it('moves a midday shift off a full hot bar to Middle', () => {
+    const r = generateWeek(input({ caps }))
+    const mid = r.shifts.filter((s) => s.date === days[0] && s.note?.startsWith('Midday'))
+    expect(mid[0].segments[0].position).toBe('middle')
+    expect(mid[0].note).toBe('Midday (Hot Bar is full then)')
+  })
+  it('caps by how many hot bars a shop has', () => {
+    expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, hotBars: 2, windows: 2 })).toMatchObject({ hot_bar: 4, window: 2, middle: 4, floater: 1, line_buster: 4 })
+    expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, middle: false }).middle).toBe(0)
+  })
+  it("uses the admins' caps when set, kept between 1 and 10", () => {
+    expect(stationCaps(DEFAULT_SHOP_LAYOUT, { hot_bar: 3, floater: 2 })).toMatchObject({ hot_bar: 3, floater: 2, middle: 4 })
+    expect(stationCaps({ ...DEFAULT_SHOP_LAYOUT, hotBars: 2 }, { hot_bar: 3 }).hot_bar).toBe(6)
+    expect(stationCaps(DEFAULT_SHOP_LAYOUT, { middle: 0, line_buster: 50 })).toMatchObject({ middle: 1, line_buster: 10 })
   })
 })

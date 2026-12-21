@@ -3,8 +3,9 @@
  * Pure: the API loads daily sales totals and store hours and passes them in.
  *
  * A day's projection is the average of the same weekday's sales over the last 4 weeks that have data (up to 12
- * weeks back). Closed days are 0. Special-hours days are scaled by how much shorter they are than the regular day.
- * Promo-day bumps aren't included yet.
+ * weeks back), leaving out earlier holidays, special-hours days and promo days so they don't pull a normal day
+ * up or down (Dec 17, 2026). Closed days are 0. Special-hours days are scaled by how much shorter they are than the
+ * regular day. Promo days get the shop's own promo lift: how much its past promo days sold above a normal day.
  */
 import { addDays, weekdayIndex } from './dates'
 import type { DayHours, RegularDay } from './calendar'
@@ -16,6 +17,12 @@ export const BUSY_ABOVE = 0.08
 /** A day this much below the week's average drops the closing Middle (when openers/closers isn't set). */
 export const SLOW_BELOW = 0.1
 
+/** Promo lift needs this many past promo days with sales; it's capped so one huge day can't run away. */
+export const PROMO_LIFT_MIN_DAYS = 2
+export const PROMO_LIFT_MAX = 1.6
+/** Promo days are looked for this far back. */
+export const PROMO_LOOKBACK_WEEKS = 26
+
 export type DayLevel = 'busy' | 'slow' | null
 
 export interface DayProjection {
@@ -24,6 +31,8 @@ export interface DayProjection {
   /** How many earlier same weekdays the projection is based on (0 = no data). */
   weeks: number
   level: DayLevel
+  /** The promo lift used for this day (e.g. 1.18), or null. */
+  lift?: number | null
 }
 
 /** Daily totals in cents, by date, from hourly rows. */
@@ -33,13 +42,21 @@ export function dailyTotals(rows: { date: string; cents: number }[]): Map<string
   return m
 }
 
-export function projectDay(date: string, hours: DayHours, regular: RegularDay[], totals: Map<string, number>, weeks = PROJECTION_WEEKS): Omit<DayProjection, 'level'> {
-  if (hours.closed || hours.open == null || hours.close == null) return { date, cents: 0, weeks: 0 }
+/** Average of the same weekday's sales over up to `weeks` earlier normal weeks (dates in `skip` left out). */
+function sameWeekday(date: string, totals: Map<string, number>, weeks: number, skip?: Set<string>) {
   const same: number[] = []
   for (let k = 1; k <= PROJECTION_LOOKBACK_WEEKS && same.length < weeks; k++) {
-    const t = totals.get(addDays(date, -7 * k))
+    const d = addDays(date, -7 * k)
+    if (skip?.has(d)) continue
+    const t = totals.get(d)
     if (t && t > 0) same.push(t)
   }
+  return same
+}
+
+export function projectDay(date: string, hours: DayHours, regular: RegularDay[], totals: Map<string, number>, weeks = PROJECTION_WEEKS, skip?: Set<string>): Omit<DayProjection, 'level'> {
+  if (hours.closed || hours.open == null || hours.close == null) return { date, cents: 0, weeks: 0 }
+  const same = sameWeekday(date, totals, weeks, skip)
   if (!same.length) return { date, cents: 0, weeks: 0 }
   let cents = same.reduce((a, b) => a + b, 0) / same.length
   const r = regular[weekdayIndex(date)]
@@ -47,21 +64,60 @@ export function projectDay(date: string, hours: DayHours, regular: RegularDay[],
   return { date, cents: Math.round(cents), weeks: same.length }
 }
 
-/** Projections for a week, with busy and slow days marked against the average of the week's regular open days. */
-export function projectWeek(days: DayHours[], regular: RegularDay[], totals: Map<string, number>): { days: DayProjection[]; weekCents: number | null } {
-  const proj = days.map((h) => projectDay(h.date, h, regular, totals))
-  const base = proj.filter((p, i) => p.weeks > 0 && days[i].kind === 'regular')
-  const avg = base.length ? base.reduce((a, p) => a + p.cents, 0) / base.length : 0
+/**
+ * How much more the shop sells on a promo day than on a normal one: the median, over its past promo days with
+ * sales, of that day ÷ the same weekday's normal average before it. Null with fewer than 2 such days, or when
+ * promos didn't sell more (a promo never lowers a projection). Capped at PROMO_LIFT_MAX.
+ */
+export function promoLift(totals: Map<string, number>, promoDates: Iterable<string>, skip?: Set<string>): number | null {
+  const ratios: number[] = []
+  for (const d of promoDates) {
+    const t = totals.get(d)
+    if (!t || t <= 0) continue
+    const same = sameWeekday(d, totals, PROJECTION_WEEKS, skip)
+    if (same.length < 2) continue
+    ratios.push(t / (same.reduce((a, b) => a + b, 0) / same.length))
+  }
+  if (ratios.length < PROMO_LIFT_MIN_DAYS) return null
+  const s = ratios.sort((a, b) => a - b)
+  const m = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2
+  return m > 1.02 ? Math.round(Math.min(PROMO_LIFT_MAX, m) * 100) / 100 : null
+}
+
+/**
+ * Projections for a week. `skip`: earlier dates left out of the history (holidays, special hours, promos).
+ * Promo days in `promoDays` get `lift`. Busy and slow days are marked against the shop's normal week (the
+ * average of its regular open weekdays' projections), so a holiday or promo week doesn't move the bar.
+ */
+export function projectWeek(
+  days: DayHours[],
+  regular: RegularDay[],
+  totals: Map<string, number>,
+  o: { skip?: Set<string>; promoDays?: Set<string>; lift?: number | null } = {},
+): { days: DayProjection[]; weekCents: number | null; lift: number | null } {
+  const proj = days.map((h) => projectDay(h.date, h, regular, totals, PROJECTION_WEEKS, o.skip))
+  // The shop's normal week: each weekday as if it had regular hours and no promo.
+  const normal = days
+    .map((h) => {
+      const r = regular[weekdayIndex(h.date)]
+      if (!r?.isOpen) return null
+      const p = projectDay(h.date, { date: h.date, closed: false, open: r.openMin, close: r.closeMin, kind: 'regular', name: null, note: null }, regular, totals, PROJECTION_WEEKS, o.skip)
+      return p.weeks > 0 ? p.cents : null
+    })
+    .filter((c): c is number => c != null)
+  const avg = normal.length ? normal.reduce((a, b) => a + b, 0) / normal.length : 0
   const out = proj.map((p, i): DayProjection => {
+    const promo = !!o.lift && p.weeks > 0 && !!o.promoDays?.has(p.date)
+    const cents = promo ? Math.round(p.cents * o.lift!) : p.cents
     let level: DayLevel = null
     if (avg > 0 && p.weeks > 0 && days[i].kind === 'regular') {
-      if (p.cents >= avg * (1 + BUSY_ABOVE)) level = 'busy'
-      else if (p.cents <= avg * (1 - SLOW_BELOW)) level = 'slow'
+      if (cents >= avg * (1 + BUSY_ABOVE)) level = 'busy'
+      else if (cents <= avg * (1 - SLOW_BELOW)) level = 'slow'
     }
-    return { ...p, level }
+    return { ...p, cents, level, lift: promo ? o.lift! : null }
   })
   const anyData = proj.some((p) => p.weeks > 0)
-  return { days: out, weekCents: anyData ? out.reduce((a, p) => a + p.cents, 0) : null }
+  return { days: out, weekCents: anyData ? out.reduce((a, p) => a + p.cents, 0) : null, lift: o.lift ?? null }
 }
 
 /** Labor % of projected sales, one decimal; null without sales. */

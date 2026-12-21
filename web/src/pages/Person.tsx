@@ -1,4 +1,5 @@
 import { TrainingPanel } from './Training'
+import { ScorecardPanel } from './Scorecard'
 // The person page (docs/team-records.md §4): everything about one team member, plus reviews and coaching notes.
 import { birthdayText } from '../../../shared/birthdays'
 import { useEffect, useState } from 'react'
@@ -266,6 +267,11 @@ export function PersonPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>
+            {p.active && (
+              <Button icon="print" onClick={() => navigate(`/print/person/${p.id}`)}>
+                Check-in sheet
+              </Button>
+            )}
             <Button onClick={() => setCoaching('new')}>Coaching note</Button>
             <Button variant="primary" onClick={() => setReview('new')}>
               Write review
@@ -393,6 +399,8 @@ export function PersonPage() {
               </div>
             </Panel>
           )}
+
+          <ScorecardPanel userId={p.id} />
 
           {ins.data && <TrendsPanel t={ins.data.trends} positions={ins.data.shopPositions} />}
 

@@ -5,6 +5,9 @@ import { fmtDateLong } from '../../../shared/dates'
 import type { ManagerRow } from '../../../shared/managerStats'
 import { useApi } from '../lib/api'
 import { cx, Empty, Eyebrow, Loading, Modal, PageHeader, Panel, Pill, Segmented } from '../ui/kit'
+import { RecsPanel, Was, type ReportDatesValue } from './ReportDates'
+import { Note, Table } from './LaborReport'
+import type { FollowThrough } from '../../../shared/reportRecs'
 
 interface Report {
   months: number
@@ -29,6 +32,11 @@ interface Report {
     retakes: number
   }
   noManager: string[]
+  /** Follow-through in the period, per shop (counts only). */
+  followThrough?: { now: FollowThrough[]; before: FollowThrough[] | null }
+  recs?: { store: string; text: string }[]
+  /** The compare period (Reports dates): its averages and By store rows. */
+  compare?: { from: string; to: string; averages: Report['averages']; stores: Row[] } | null
 }
 type Row = ManagerRow & { store: string }
 
@@ -43,14 +51,17 @@ const reasons = (r: ManagerRow['turnover']['byReason']) =>
 /** Above the average by this much is worth a look. */
 const worse = (v: number | null, avg: number | null, margin: number) => v != null && avg != null && v > avg * margin
 
-export function ManagerReportPage() {
+export function ManagerReportPage({ storeIds = [], dates }: { storeIds?: number[]; dates?: ReportDatesValue }) {
   const [months, setMonths] = useState<'3' | '6' | '12'>('12')
   const [by, setBy] = useState<'store' | 'manager'>('store')
-  const q = useApi<Report>(`/reports/managers?months=${months}`)
+  // Reports dates (Dec 17, 2026) replace the 3/6/12-month choice and add the compare period.
+  const q = useApi<Report>(`/reports/managers?months=${months}${storeIds.length ? `&storeIds=${storeIds.join(',')}` : ''}${dates ? `&${dates.query}` : ''}`)
   const [open, setOpen] = useState<Row | null>(null)
   const d = q.data
   const rows = d ? (by === 'store' ? d.stores : d.rows) : []
   const a = d?.averages
+  const ca = d?.compare?.averages
+  const cs = (r: Row) => (by === 'store' ? d?.compare?.stores.find((x) => x.storeId === r.storeId) : undefined)
   const name = (r: Row) =>
     by === 'store' ? (
       <>
@@ -81,7 +92,7 @@ export function ManagerReportPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Manager report"
-        subtitle="How fast people grow, and how many stay, at each store"
+        subtitle={`How fast people grow, and how many stay, at each store${dates ? ` · ${dates.names.now}, compared with ${dates.names.before}` : ''}`}
         actions={
           <div className="flex flex-wrap gap-2">
             <Segmented
@@ -92,7 +103,7 @@ export function ManagerReportPage() {
                 { value: 'manager', label: 'By manager' },
               ]}
             />
-            <Segmented
+            {!dates && <Segmented
               value={months}
               onChange={setMonths}
               options={[
@@ -100,7 +111,7 @@ export function ManagerReportPage() {
                 { value: '6', label: '6 months' },
                 { value: '12', label: '12 months' },
               ]}
-            />
+            />}
           </div>
         }
       />
@@ -111,11 +122,13 @@ export function ManagerReportPage() {
       ) : (
         <div className="flex flex-col gap-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Tile label="Trainee → Barista" value={days(a.traineeMedianDays)} sub={`median · ${a.graduated} promoted · average ${days(a.traineeAvgDays)}`} />
-            <Tile label="Barista → Animal" value={days(a.toAnimalMedianDays)} sub={`median · ${a.toAnimal} promoted`} />
-            <Tile label="Turnover, per year" value={pct(a.annualRate)} sub={`${a.left} left of ~${Math.round(a.avgTeam)} people`} />
-            <Tile label="New hires lost in 90 days" value={pct(ratio(a.hiresLeftEarly, a.hiresCounted))} sub={`${a.hiresLeftEarly} of ${a.hiresCounted} hired at least 90 days ago`} />
+            <Tile label="Trainee → Barista" value={days(a.traineeMedianDays)} sub={`median · ${a.graduated} promoted · average ${days(a.traineeAvgDays)}`} was={ca && `${days(ca.traineeMedianDays)} (${ca.graduated} promoted)`} />
+            <Tile label="Barista → Animal" value={days(a.toAnimalMedianDays)} sub={`median · ${a.toAnimal} promoted`} was={ca && `${days(ca.toAnimalMedianDays)} (${ca.toAnimal} promoted)`} />
+            <Tile label="Turnover, per year" value={pct(a.annualRate)} sub={`${a.left} left of ~${Math.round(a.avgTeam)} people`} was={ca && `${pct(ca.annualRate)} (${ca.left} left)`} />
+            <Tile label="New hires lost in 90 days" value={pct(ratio(a.hiresLeftEarly, a.hiresCounted))} sub={`${a.hiresLeftEarly} of ${a.hiresCounted} hired at least 90 days ago`} was={ca && `${pct(ratio(ca.hiresLeftEarly, ca.hiresCounted))} (${ca.hiresLeftEarly} of ${ca.hiresCounted})`} />
           </div>
+          {d.recs && <RecsPanel recs={d.recs} period={dates?.names.now ?? `the last ${months} months`} />}
+          {d.followThrough && d.followThrough.now.length > 0 && <FollowThroughPanel f={d.followThrough} />}
 
           <Panel title="Growing people" pad={false}>
             <div className="overflow-x-auto">
@@ -128,10 +141,12 @@ export function ManagerReportPage() {
                       <td className={cx('px-3 py-3', worse(r.trainee.medianDays, a.traineeMedianDays, 1.25) && 'font-medium text-accent')}>
                         {days(r.trainee.medianDays)}
                         {r.trainee.graduated > 0 && <span className="text-xs text-ink-muted"> · {r.trainee.graduated}</span>}
+                        {cs(r) && <Was v={days(cs(r)!.trainee.medianDays)} />}
                       </td>
                       <td className={cx('px-3 py-3', worse(r.growth.toAnimalMedianDays, a.toAnimalMedianDays, 1.25) && 'font-medium text-accent')}>
                         {days(r.growth.toAnimalMedianDays)}
                         {r.growth.toAnimal > 0 && <span className="text-xs text-ink-muted"> · {r.growth.toAnimal}</span>}
+                        {cs(r) && <Was v={days(cs(r)!.growth.toAnimalMedianDays)} />}
                       </td>
                       <td className="px-3 py-3">
                         {r.growth.phase1MedianDays == null && r.growth.phase2MedianDays == null ? '—' : `${days(r.growth.phase1MedianDays)} · ${days(r.growth.phase2MedianDays)}`}
@@ -173,11 +188,16 @@ export function ManagerReportPage() {
                       <td className="px-3 py-3">
                         {r.turnover.left}
                         <span className="text-xs text-ink-muted"> of ~{Math.round(r.turnover.avgTeam)}</span>
+                        {cs(r) && <Was v={String(cs(r)!.turnover.left)} />}
                       </td>
                       <td className={cx('px-3 py-3', worse(ratio(r.growth.hiresLeftEarly, r.growth.hiresCounted), ratio(a.hiresLeftEarly, a.hiresCounted), 1.25) && 'font-medium text-accent')}>
                         {r.growth.hiresCounted ? `${r.growth.hiresLeftEarly} of ${r.growth.hiresCounted} (${pct(ratio(r.growth.hiresLeftEarly, r.growth.hiresCounted))})` : '—'}
+                        {cs(r) && <Was v={cs(r)!.growth.hiresCounted ? `${cs(r)!.growth.hiresLeftEarly} of ${cs(r)!.growth.hiresCounted}` : '—'} />}
                       </td>
-                      <td className={cx('px-3 py-3', worse(r.turnover.annualRate, a.annualRate, 1.25) && 'font-medium text-accent')}>{pct(r.turnover.annualRate)}</td>
+                      <td className={cx('px-3 py-3', worse(r.turnover.annualRate, a.annualRate, 1.25) && 'font-medium text-accent')}>
+                        {pct(r.turnover.annualRate)}
+                        {cs(r) && <Was v={pct(cs(r)!.turnover.annualRate)} />}
+                      </td>
                     </tr>
                   ))}
                   <tr className="bg-sunken text-ink-muted">
@@ -204,12 +224,13 @@ export function ManagerReportPage() {
   )
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Tile({ label, value, sub, was }: { label: string; value: string; sub: string; was?: string | null }) {
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="text-xs text-ink-muted">{label}</div>
       <div className="mt-1 text-2xl font-semibold">{value}</div>
       <div className="mt-0.5 text-xs text-ink-muted">{sub}</div>
+      {was && <div className="mt-0.5 text-xs text-ink-muted">was {was}</div>}
     </div>
   )
 }
@@ -284,5 +305,32 @@ function ManagerDetail({ row: r, title, onClose }: { row: Row; title: string; on
         </section>
       </div>
     </Modal>
+  )
+}
+
+/** Follow-through over the period (Dec 17, 2026): counts only, never what was written. */
+function FollowThroughPanel({ f }: { f: { now: FollowThrough[]; before: FollowThrough[] | null } }) {
+  const was = (store: string, k: (x: FollowThrough) => string) => {
+    const b = f.before?.find((x) => x.store === store)
+    return b ? <Was v={k(b)} /> : null
+  }
+  const onTime = (x: FollowThrough) => (x.followUpsDone ? `${Math.round((x.followUpsOnTime / x.followUpsDone) * 100)}%` : '—')
+  const checks = (x: FollowThrough) => (x.raiseDecided + x.raiseWaited ? `${x.raiseDecided} decided · ${x.raiseWaited} waited` : '—')
+  return (
+    <Panel title="Follow-through" pad={false}>
+      <Table
+        head={['Shop', 'Reviews written', 'Raise checks', 'Coaching notes', 'Warnings', 'Follow-ups done', 'On time']}
+        rows={f.now.map((x) => [
+          x.store,
+          <span>{x.reviews}{was(x.store, (b) => String(b.reviews))}</span>,
+          <span className={cx(x.raiseWaited >= 3 && x.raiseWaited > x.raiseDecided && 'font-medium text-accent')}>{checks(x)}{was(x.store, checks)}</span>,
+          <span>{x.coaching}{was(x.store, (b) => String(b.coaching))}</span>,
+          <span>{x.warnings}{was(x.store, (b) => String(b.warnings))}</span>,
+          <span>{x.followUpsDone}{was(x.store, (b) => String(b.followUpsDone))}</span>,
+          <span className={cx(x.followUpsDone >= 5 && x.followUpsOnTime / x.followUpsDone < 0.6 && 'font-medium text-accent')}>{onTime(x)}{was(x.store, onTime)}</span>,
+        ])}
+      />
+      <Note>Counts only; what was written stays on each person's page. Raise checks: decided (recommended, raised, promoted or ready) or put off with Wait. On time: done by the due date. The store manager's own follow-ups only, not the regional's.</Note>
+    </Panel>
   )
 }

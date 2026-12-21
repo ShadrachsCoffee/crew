@@ -431,6 +431,7 @@ touchpointRoutes.put('/feed/service', async (c) => {
     db.update(schema.stores).set({ touchpointServiceId: serviceId }).where(eq(schema.stores.id, store.id)),
     // A different Touchpoint store: read every day again.
     db.delete(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id)),
+    db.delete(schema.touchpointCashierDays).where(eq(schema.touchpointCashierDays.storeId, store.id)),
     db.insert(schema.auditLog).values(auditRow(user, { action: 'touchpoint.feed_store', entity: 'store', entityId: store.id, storeId: store.id, before: { serviceId: store.touchpointServiceId }, after: { serviceId } })),
   ])
   return c.json({ ok: true })

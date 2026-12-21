@@ -63,7 +63,7 @@ const exceptionHours = (e: StoreException) => (e.type === 'closed' ? 'Closed all
 // ---------------------------------------------------------------------------
 
 export function StoreCalendarPage() {
-  const { store, isOverseer } = useApp()
+  const { store, isOverseer, me, setStoreId } = useApp()
   const q = useApi<StoreCalendar>(store ? `/calendar?storeId=${store.id}` : null)
   const manage = useApi<Manage>(isOverseer ? '/calendar/manage' : null)
   const [adding, setAdding] = useState(false)
@@ -75,12 +75,27 @@ export function StoreCalendarPage() {
     <div className="animate-fade-in">
       <PageHeader
         title={d.canEdit ? 'Hours & events' : 'Store calendar'}
-        subtitle={d.canEdit ? `${store.name} · regular hours, holidays, special hours and promo days` : `${store.name} · set by your regional manager`}
+        subtitle={d.canEdit ? 'Regular hours, holidays, special hours and promo days for your stores' : `${store.name} · set by your regional manager`}
         actions={d.canEdit ? <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add holiday or special hours</Button> : undefined}
       />
       <div className="flex flex-col gap-5">
         <AffectedPanel affected={d.affected} />
-        <Panel title="Regular hours">{d.canEdit ? <RegularHoursForm key={store.id} storeId={store.id} initial={d.regular} myStores={manage.data?.stores ?? []} /> : <RegularHoursTable regular={d.regular} />}</Panel>
+        <Panel
+          title="Regular hours"
+          actions={
+            // Hours & events covers all the regional's stores; regular hours are one store's, picked here.
+            isOverseer && me.managedStores.length > 1 ? (
+              <Select aria-label="Store for regular hours" value={store.id} onChange={(e) => setStoreId(Number(e.target.value))} className="h-8 w-auto text-[13px]">
+                {me.managedStores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            ) : undefined
+          }
+        >
+          {d.canEdit ? <RegularHoursForm key={store.id} storeId={store.id} initial={d.regular} myStores={manage.data?.stores ?? []} /> : <RegularHoursTable regular={d.regular} />}</Panel>
         {d.canEdit && manage.data ? (
           <ManageExceptions data={manage.data} />
         ) : (

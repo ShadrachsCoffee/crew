@@ -450,6 +450,11 @@ function RulesModal({ storeId, state, onClose }: { storeId: number; state: AutoS
             to
             <Input type="time" step={900} className="w-32" value={toTimeInput(r.rushEndMin)} onChange={(e) => set({ rushEndMin: fromTimeInput(e.target.value) })} />
           </RuleRow>
+          <RuleRow checked={r.workloadOn} onChange={(v) => set({ workloadOn: v })} hint="From Station workload on Store data: where Hot Bar or Middle needs more people than the plan has, a 3 to 6 hour shift there. Needs Touchpoint drink mix.">
+            Add Hot Bar and Middle shifts where the drink work needs them, up to
+            <NumberRule value={r.workloadMax} min={1} max={6} onChange={(v) => set({ workloadMax: v })} />
+            a day
+          </RuleRow>
           <RuleRow checked={r.promoExtra} onChange={(v) => set({ promoExtra: v })} hint="Uses the promo's extra-staff number and rush window.">
             Add extra people on promo days
           </RuleRow>

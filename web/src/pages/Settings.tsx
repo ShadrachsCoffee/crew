@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { standardText } from '../../../shared/deadlines'
 import { addDays, fmtDate, fmtDateLong, fmtMoney, fmtPhone, fmtTimeIn, fmtWeek, mondayOf, utcToZoned } from '../../../shared/dates'
-import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
+import { POSITION_LABEL, POSITIONS, ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Settings, type Store } from '../lib/api'
 import { downloadUrl, localToday } from '../lib/util'
 import { ShopLayoutPanel } from './ShopLayout'
 import { CoveringPanel } from './Covering'
 import { WeeklyVersesPanel } from './Verses'
+import { AREA_LABEL, AREAS, MEASURES, type BandKey, type ShopGradeSettings } from '../../../shared/shopGrades'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
 type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'verse' | 'audit' | 'texts'
@@ -15,16 +16,22 @@ type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
   const admin = me.user.access === 'admin'
-  // Store managers only set their Shop layout; everything else here is for Regional Managers and Admins.
+  // Store managers and regionals: Shop layout and Covering (regionals also the Audit log). The setup tabs are admin-only
+  // (Dustin, Dec 17, 2026): they're set up and changed by admins, and only confused regionals.
   const tabs: { value: Tab; label: string }[] = [
     ...(store?.kind !== 'hq' ? [{ value: 'layout' as Tab, label: 'Shop layout' }, { value: 'covering' as Tab, label: 'Covering' }] : []),
     ...(isOverseer
       ? [
-          { value: 'tablets' as Tab, label: 'Time clock tablets' },
-          { value: 'payroll' as Tab, label: 'Payroll export' },
-          { value: 'import' as Tab, label: 'Import' },
-          { value: 'rules' as Tab, label: 'Rules' },
-          ...(admin ? [{ value: 'stores' as Tab, label: 'Stores' }, { value: 'verse' as Tab, label: 'Weekly verse' }] : []),
+          ...(admin
+            ? [
+                { value: 'tablets' as Tab, label: 'Time clock tablets' },
+                { value: 'payroll' as Tab, label: 'Payroll export' },
+                { value: 'import' as Tab, label: 'Import' },
+                { value: 'rules' as Tab, label: 'Rules' },
+                { value: 'stores' as Tab, label: 'Stores' },
+                { value: 'verse' as Tab, label: 'Weekly verse' },
+              ]
+            : []),
           { value: 'audit' as Tab, label: 'Audit log' },
           ...(admin ? [{ value: 'texts' as Tab, label: 'Text log' }] : []),
         ]
@@ -46,10 +53,10 @@ export function SettingsPage() {
       )}
       {tab === 'layout' && store.kind !== 'hq' && <ShopLayoutPanel store={store} />}
       {tab === 'covering' && store.kind !== 'hq' && <CoveringPanel store={store} />}
-      {tab === 'tablets' && isOverseer && <Tablets store={store} />}
-      {tab === 'payroll' && isOverseer && <Payroll store={store} />}
-      {tab === 'import' && isOverseer && <ImportTeam store={store} />}
-      {tab === 'rules' && isOverseer && <Rules editable={admin} />}
+      {tab === 'tablets' && admin && <Tablets store={store} />}
+      {tab === 'payroll' && admin && <Payroll store={store} />}
+      {tab === 'import' && admin && <ImportTeam store={store} />}
+      {tab === 'rules' && admin && <Rules editable />}
       {tab === 'stores' && admin && <Stores />}
       {tab === 'verse' && admin && <WeeklyVersesPanel />}
       {tab === 'audit' && isOverseer && <Audit storeId={admin ? null : store.id} />}
@@ -344,6 +351,73 @@ function NumField({ label, value, onChange, disabled, hint, unit, nullable, tbd 
   )
 }
 
+/** Shop grades (docs/shop-grades.md): area weights and each target's full-marks and failing points. Admins only. */
+function ShopGradeRules({ g, set, ro }: { g: ShopGradeSettings; set: (patch: Partial<ShopGradeSettings>) => void; ro: boolean }) {
+  const total = AREAS.reduce((a, x) => a + (g.weights[x] ?? 0), 0)
+  const banded = MEASURES.filter((m) => m.band)
+  const unit = (u: string) => (u === 'pct' ? '%' : u === 'pts' ? 'points' : u === 'days' ? 'days' : '')
+  return (
+    <Panel title="Shop grades">
+      <p className="max-w-2xl text-[12.5px] text-muted">
+        Weights for each area of a shop's grade (decided by Dustin, Dec 17, 2026), and the targets each number is scored against: full marks at or better than the first number, failing at or worse than the second. Targets are placeholders to tune from real data. Numbers without a target (ticket, add-ons, ring time, sales per labor hour, growth, leaders) are scored against the other shops.
+      </p>
+      <div className="mt-3 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        {AREAS.map((a) => (
+          <NumField key={a} label={AREA_LABEL[a]} unit="%" value={g.weights[a]} onChange={(v) => set({ weights: { ...g.weights, [a]: Math.max(0, Math.round(v ?? 0)) } })} disabled={ro} />
+        ))}
+      </div>
+      <p className={cx('mt-1 text-[12px]', total === 100 ? 'text-faint' : 'text-accent')}>Total {total}%{total === 100 ? '' : '. Weights are shared out in proportion, but 100 is easier to read.'}</p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[520px] text-[13px]">
+          <thead>
+            <tr className="text-left text-muted">
+              <th className="py-1.5 pr-3 font-medium">Number</th>
+              <th className="py-1.5 pr-3 font-medium">Full marks</th>
+              <th className="py-1.5 pr-3 font-medium">Failing</th>
+            </tr>
+          </thead>
+          <tbody>
+            {banded.map((m) => {
+              const k = m.band as BandKey
+              const b = g[k]
+              const put = (i: 0 | 1, v: string) => {
+                const n = Math.max(0, Number(v) || 0)
+                set({ [k]: (i === 0 ? [n, b[1]] : [b[0], n]) as [number, number] } as Partial<ShopGradeSettings>)
+              }
+              return (
+                <tr key={m.key} className="border-t border-line">
+                  <td className="py-1.5 pr-3">
+                    {m.label} <span className="text-faint">· {AREA_LABEL[m.area]}</span>
+                  </td>
+                  {([0, 1] as const).map((i) => (
+                    <td key={i} className="py-1.5 pr-3">
+                      <div className="flex items-center gap-1.5">
+                        <Input type="number" min={0} step="any" className="w-24" disabled={ro} value={b[i]} onChange={(e) => put(i, e.target.value)} />
+                        <span className="text-[12px] text-muted">{unit(m.unit)}</span>
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+            <tr className="border-t border-line">
+              <td className="py-1.5 pr-3">
+                Labor target when a shop has none set <span className="text-faint">· Cost control</span>
+              </td>
+              <td className="py-1.5 pr-3" colSpan={2}>
+                <div className="flex items-center gap-1.5">
+                  <Input type="number" min={0} step="any" className="w-24" disabled={ro} value={g.laborTargetPct} onChange={(e) => set({ laborTargetPct: Math.max(0, Number(e.target.value) || 0) })} />
+                  <span className="text-[12px] text-muted">% of sales</span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  )
+}
+
 function Rules({ editable }: { editable: boolean }) {
   const q = useApi<{ settings: Settings }>('/admin/settings')
   const [s, setS] = useState<Settings | null>(null)
@@ -499,6 +573,17 @@ function Rules({ editable }: { editable: boolean }) {
           <Checkbox checked={s.permissions.crewSeeReportCards} onChange={(v) => !ro && set('permissions', { crewSeeReportCards: v })} label="Crew can see their own report cards" />
         </div>
       </Panel>
+      <Panel title="Most people at each position">
+        <p className="max-w-2xl text-[12.5px] text-muted">
+          How many people can usefully work a position at the same time (decided by Dustin, Dec 17, 2026). Window and Hot Bar are per window and per hot bar, so a two-lane shop gets twice as many. Station workload never asks for more than this at Hot Bar or Middle and marks the hour over capacity; auto-schedule moves or leaves off an extra person who'd go over.
+        </p>
+        <div className="mt-3 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {POSITIONS.map((p) => (
+            <NumField key={p} label={p === 'window' ? 'Window, per window' : p === 'hot_bar' ? 'Hot Bar, per hot bar' : POSITION_LABEL[p]} value={s.stationCaps[p]} onChange={(v) => set('stationCaps', { [p]: Math.max(1, Math.min(10, Math.round(v ?? 1))) })} disabled={ro} />
+          ))}
+        </div>
+      </Panel>
+      <ShopGradeRules g={s.shopGrades} set={(patch) => set('shopGrades', patch)} ro={ro} />
       {editable && (
         <div className="flex items-center gap-3">
           <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(undefined, { onSuccess: () => toast('Rules saved.') })}>

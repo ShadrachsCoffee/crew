@@ -62,7 +62,7 @@ Sales by employee and generic time punches are still recognized by loose column 
 
 ## 3. Station workload model
 
-Used by the auto-scheduler (`docs/auto-schedule.md`) and the report card / heat map (feature 8).
+Used by the auto-scheduler (`docs/auto-schedule.md`) and the report card / heat map (feature 8). *Since Dec 17, 2026:* the people-needed grids are a section of **Store data** (`docs/store-data.md` §2), and the timing, capacity, measured pace and drink mix on file are in **Station workload setup** at the bottom of Store data (regionals and admins). There's no separate Station workload page or menu item.
 
 **Seconds of hands-on work per drink** (defaults; adjustable per store, with "reset to defaults"):
 
@@ -103,12 +103,13 @@ imports                   id, user_id, kind, stores, from_date, to_date, rows, c
 
 Touchpoint data now comes in by itself. The shadrachs-insights sync is the **only** caller of the Touchpoint API at Shadrach's (one request at a time is allowed) and writes a shared D1 database, `touchpoint`. Crew binds it as `TP_DB` and only reads it (`worker/src/lib/touchpointFeed.ts`, rules in `shared/touchpointFeed.ts`):
 
-- **Which shop is which:** each Crew shop picks its Touchpoint store (service ID, e.g. Nettleton Ave = sc003) on the Touchpoint data page. Regionals (their stores) and admins. Audited.
+- **Which shop is which:** each Crew shop picks its Touchpoint store (service ID, e.g. Nettleton Ave = sc003) in Automatic feed on Store data. Regionals (their stores) and admins. Audited. *(The Touchpoint data page and its file uploads were removed from the app Dec 17, 2026; the upload API remains.)*
 - **When:** the hourly cron and **Update now** (at most once a minute per shop). Each run reads today, the last 3 days, and any day in the last 8 weeks not read yet or read before insights' nightly run finished it, up to 14 days. A day is only rewritten when its data changed. Days with nothing in the feed are left alone, so uploaded files for older days are kept.
 - **Timecards** (`tp_timecards`, `tp_employees`) become Touchpoint punches, replacing that day's Touchpoint punches. Same rules as the Timecard Audit Log: under 15 minutes is a duplicate; over 16 hours or ending another day is a missed clock-out (left open, flagged). Then attendance and auto follow-ups run. The feed has no edit history, so "entered later" and "edited" flags still need the Audit Log file.
 - **People** match by the remembered Touchpoint employee ID (`users.touchpoint_employee_id`), else by name when exactly one person has it (then remembered). The rest are listed for matching by hand (audited); matching re-reads every day.
 - **Sales by hour** = insights' `orders.net_sales_cents` (paid orders, after discounts, no gift or VIP cards), which matches Touchpoint Peak's Net Sales exactly. Gross Revenue uploads were before discounts, so feed days read a little lower.
 - **Drink mix** per day from `order_line_options` (sale lines, comps included), counted with the same groups as All Options.
+- **Drink mix per hour** *(Dec 17, 2026)*: the same count for each hour (the order's hour), current-menu "NM -" drink groups only, saved as one-hour rows next to the day's row. Station workload uses each hour's own mix, so the morning's hot-heavy mix and the afternoon's iced and blended mix are counted separately (across all shops in early December: about 40% hot drinks before 9 AM, about 30% from 11 AM). Hourly rows older than 12 weeks aren't read. Uploaded All Options files are kept and still used where the feed has nothing. No All Options uploads are needed while the feed runs.
 - Off while Crew uses demo sign-in (`TOUCHPOINT_FEED_ALLOW_DEMO=yes` in `.dev.vars` for local testing with made-up data).
 
 ## Open questions

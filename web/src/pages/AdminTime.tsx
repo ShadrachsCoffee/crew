@@ -295,7 +295,7 @@ export function AdminTimePanel() {
   const rows = (showAll ? q.data.rows : q.data.rows.filter((r) => r.status !== 'approved')).slice().sort((a, b) => ORDER[a.status] - ORDER[b.status])
   return (
     <Panel
-      className="mt-5"
+      className=""
       title={
         <span className="flex items-center gap-2">
           Manager admin time {q.data.toApprove > 0 && <Pill status="pending">{q.data.toApprove} to approve</Pill>}

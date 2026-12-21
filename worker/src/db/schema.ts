@@ -998,9 +998,36 @@ export const touchpointFeedDays = sqliteTable(
     timecards: integer('timecards').notNull().default(0),
     salesCents: integer('sales_cents').notNull().default(0),
     drinks: integer('drinks').notNull().default(0),
+    cashiersHash: text('cashiers_hash'), // null = cashier totals not read yet (backfills days already done)
+    // Comps: unpaid orders, valued at their menu price; discounts on paid orders (shop grades, Dec 17, 2026).
+    compOrders: integer('comp_orders').notNull().default(0),
+    compCents: integer('comp_cents').notNull().default(0),
+    discountCents: integer('discount_cents').notNull().default(0),
     syncedAt: integer('synced_at').notNull(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.date] })],
+)
+
+/** Orders rung per cashier per day, from the shared database's orders (docs/store-data.md §1). */
+export const touchpointCashierDays = sqliteTable(
+  'touchpoint_cashier_days',
+  {
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    date: text('date').notNull(),
+    employeeId: text('employee_id').notNull(), // Touchpoint employee (cashier) ID
+    userId: integer('user_id').references(() => users.id), // matched Crew person, if any
+    orders: integer('orders').notNull(), // traffic: paid orders with sale items
+    salesCents: integer('sales_cents').notNull(),
+    items: integer('items').notNull(),
+    drinks: integer('drinks').notNull(),
+    addonDrinks: integer('addon_drinks').notNull(), // drinks with a paid add-on
+    foodOrders: integer('food_orders').notNull(),
+    ringOrders: integer('ring_orders').notNull(), // orders timed (5 s – 10 min)
+    ringSecs: integer('ring_secs').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.date, t.employeeId] }), index('touchpoint_cashier_days_user').on(t.userId, t.date)],
 )
 
 /** The last feed run per store, shown on the Touchpoint data page. */

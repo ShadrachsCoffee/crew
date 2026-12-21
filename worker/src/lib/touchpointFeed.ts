@@ -4,13 +4,14 @@
 // payroll, attendance), timecard problems, hourly sales and the daily drink mix (Station workload).
 // Shared tables read: tp_timecards, tp_employees, sync_state, stores, orders, order_lines, order_line_options
 // (the contract is in shadrachs-insights CLAUDE.md §4a).
+import { cashierDays, RING_MAX_SECS, RING_MIN_SECS, type CashierDrinkRow, type CashierOrderRow } from '../../../shared/storeData'
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { auditRow, loadSettings, type DB, type Env } from './core'
 import { checkAttendance } from './attendance'
 import { syncAutoFollowUps } from './followups'
 import { addDays, todayIn, zonedToUtc } from '../../../shared/dates'
-import { analyzeOptionGroups, groupsFrom } from '../../../shared/touchpointReports'
+import { analyzeOptionGroups, groupsFrom, hourlyMixes, NEW_MENU_GROUP_NAMES } from '../../../shared/touchpointReports'
 import { feedDates, feedShifts, hashOf, matchEmployees, type FeedEmployee, type FeedTimecard } from '../../../shared/touchpointFeed'
 
 type Stmt = Parameters<DB['batch']>[0][number]
@@ -78,13 +79,13 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
     const [state] = await all<{ last_synced_ts: number | null; last_full_day: string | null }>(tp, 'SELECT last_synced_ts, last_full_day FROM sync_state WHERE service_id = ?', serviceId)
     const lastFullDay = state?.last_full_day ?? null
     const done = await db.select().from(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id))
-    const dates = feedDates(today, lastFullDay, done.map((d) => ({ date: d.date, salesComplete: d.salesComplete })))
+    const dates = feedDates(today, lastFullDay, done.map((d) => ({ date: d.date, salesComplete: d.salesComplete, cashiers: d.cashiersHash != null })))
     result.days = dates.length
     if (!dates.length) return await finish()
     const from = dates[dates.length - 1]
     const to = dates[0]
 
-    const [cards, employees, sales, options, people, settings] = await Promise.all([
+    const [cards, employees, sales, options, people, settings, cashierOrders, cashierDrinks, hourOptions, comps] = await Promise.all([
       all<{ timecard_id: string; employee_id: string | null; role: string | null; business_date: string; clock_in_ts: number; clock_out_ts: number | null }>(
         tp,
         'SELECT timecard_id, employee_id, role, business_date, clock_in_ts, clock_out_ts FROM tp_timecards WHERE service_id = ? AND business_date BETWEEN ? AND ?',
@@ -115,6 +116,56 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
       ),
       db.select().from(schema.users).where(eq(schema.users.storeId, store.id)),
       loadSettings(db),
+      // Orders per cashier (docs/store-data.md §1): traffic orders, sales after discounts, items, food, ring time.
+      all<CashierOrderRow>(
+        tp,
+        `SELECT business_date, cashier_id, COUNT(*) n, SUM(net_sales_cents) cents, SUM(item_count) items, SUM(has_food) food,
+                SUM(CASE WHEN end_ts - start_ts BETWEEN ${RING_MIN_SECS} AND ${RING_MAX_SECS} THEN 1 ELSE 0 END) ring_n,
+                SUM(CASE WHEN end_ts - start_ts BETWEEN ${RING_MIN_SECS} AND ${RING_MAX_SECS} THEN end_ts - start_ts ELSE 0 END) ring_s
+           FROM orders
+          WHERE service_id = ? AND business_date BETWEEN ? AND ? AND cashier_id IS NOT NULL AND is_unpaid = 0
+            AND subtotal_cents - COALESCE(giftcard_cents, 0) > 0
+          GROUP BY business_date, cashier_id`,
+        serviceId,
+        from,
+        to,
+      ),
+      all<CashierDrinkRow>(
+        tp,
+        `SELECT o.business_date, o.cashier_id, SUM(l.quantity) drinks, SUM(CASE WHEN l.has_paid_addon = 1 THEN l.quantity ELSE 0 END) addon
+           FROM order_lines l JOIN orders o ON o.service_id = l.service_id AND o.id = l.order_id
+          WHERE l.service_id = ? AND l.business_date BETWEEN ? AND ? AND l.is_drink = 1 AND l.kind = 'sale'
+            AND o.is_unpaid = 0 AND o.cashier_id IS NOT NULL
+          GROUP BY o.business_date, o.cashier_id`,
+        serviceId,
+        from,
+        to,
+      ),
+      // Drinks by hour (current menu groups only), so Station workload sees how the mix changes through the day.
+      all<{ business_date: string; hour: number; group_name: string; choice_name: string; n: number }>(
+        tp,
+        `SELECT x.business_date, o.hour, x.group_name, x.choice_name, SUM(x.quantity * l.quantity) n
+           FROM order_line_options x
+           JOIN order_lines l ON l.service_id = x.service_id AND l.order_id = x.order_id AND l.line_no = x.line_no
+           JOIN orders o ON o.service_id = x.service_id AND o.id = x.order_id
+          WHERE x.service_id = ? AND x.business_date BETWEEN ? AND ? AND l.kind = 'sale'
+            AND x.group_name IN (${NEW_MENU_GROUP_NAMES.map(() => '?').join(', ')})
+          GROUP BY x.business_date, o.hour, x.group_name, x.choice_name`,
+        serviceId,
+        from,
+        to,
+        ...NEW_MENU_GROUP_NAMES,
+      ),
+      // Comps (unpaid orders, at their menu price) and discounts on paid orders, per day, for shop grades.
+      all<{ business_date: string; comp_orders: number; comp_cents: number; discount_cents: number }>(
+        tp,
+        `SELECT business_date, SUM(is_unpaid) comp_orders, SUM(CASE WHEN is_unpaid = 1 THEN line_sales_cents ELSE 0 END) comp_cents,
+                SUM(CASE WHEN is_unpaid = 0 THEN discount_cents ELSE 0 END) discount_cents
+           FROM orders WHERE service_id = ? AND business_date BETWEEN ? AND ? GROUP BY business_date`,
+        serviceId,
+        from,
+        to,
+      ),
     ])
 
     const feedCards: FeedTimecard[] = cards.map((c) => ({ timecardId: String(c.timecard_id), employeeId: c.employee_id, role: c.role, businessDate: c.business_date, clockIn: c.clock_in_ts, clockOut: c.clock_out_ts }))
@@ -140,20 +191,26 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
       const tHash = hashOf(mapped.map((s) => [s.timecardId, s.userId, s.inMs, s.outMs, s.role]))
       const daySales = sales.filter((s) => s.business_date === date)
       const mix = analyzeOptionGroups(groupsFrom(options.filter((o) => o.business_date === date).map((o) => ({ group: o.group_name, choice: o.choice_name, count: Number(o.n) }))), settings.touchpoint.oldMenuGroups)
+      const hourMix = hourlyMixes(hourOptions.filter((o) => o.business_date === date).map((o) => ({ hour: Number(o.hour), group: o.group_name, choice: o.choice_name, count: Number(o.n) })))
       const complete = lastFullDay != null && date <= lastFullDay
-      const sHash = hashOf([daySales.map((s) => [s.hour, s.cents]).sort((a, b) => a[0] - b[0]), 'error' in mix ? 0 : mix.counts])
+      const c = comps.find((x) => x.business_date === date)
+      const dayComps = { compOrders: Number(c?.comp_orders ?? 0), compCents: Number(c?.comp_cents ?? 0), discountCents: Number(c?.discount_cents ?? 0) }
+      const sHash = hashOf([daySales.map((s) => [s.hour, s.cents]).sort((a, b) => a[0] - b[0]), 'error' in mix ? 0 : mix.counts, hourMix.map((h) => [h.hour, h.mix.counts]), dayComps])
       const prev = stateByDate.get(date)
       const complete0 = lastFullDay != null && date <= lastFullDay
       if (!dayCards.length && !daySales.length) {
         // Nothing in the shared database for this day (closed, or before its history): leave Crew's data alone,
         // so files uploaded by hand for days the feed doesn't have are kept.
-        const empty = { storeId: store.id, date, timecardsHash: 'empty', salesHash: 'empty', salesComplete: complete0, timecards: 0, salesCents: 0, drinks: 0, syncedAt: now }
+        const empty = { storeId: store.id, date, timecardsHash: 'empty', salesHash: 'empty', cashiersHash: 'empty', salesComplete: complete0, timecards: 0, salesCents: 0, drinks: 0, syncedAt: now }
         stmts.push(db.insert(schema.touchpointFeedDays).values(empty).onConflictDoUpdate({ target: [schema.touchpointFeedDays.storeId, schema.touchpointFeedDays.date], set: empty }))
         continue
       }
+      const dayCashiers = cashierDays(cashierOrders.filter((r) => r.business_date === date), cashierDrinks.filter((r) => r.business_date === date))
+      const cHash = hashOf([dayCashiers.map((x) => [x.employeeId, m.match.get(x.employeeId) ?? null, x.orders, x.salesCents, x.items, x.drinks, x.addonDrinks, x.foodOrders, x.ringOrders, x.ringSecs])])
       const timecardsChanged = opts.force || prev?.timecardsHash !== tHash
       const salesChanged = opts.force || prev?.salesHash !== sHash || prev?.salesComplete !== complete
-      if (!timecardsChanged && !salesChanged) continue
+      const cashiersChanged = opts.force || prev?.cashiersHash !== cHash
+      if (!timecardsChanged && !salesChanged && !cashiersChanged) continue
       result.changed.push(date)
       const imp = await ensureImport()
       const startMs = zonedToUtc(date, 0, tz)
@@ -190,6 +247,17 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
           const { counts, shots, toppings, size32, oldMenuDrinks } = mix
           stmts.push(db.insert(X).values({ storeId: store.id, importId: imp, fromDate: date, toDate: date, hotBar: mix.hotBar, middle: mix.middle, both: mix.both, total: mix.total, detail: { counts, shots, toppings, size32, oldMenuDrinks, source: 'feed' }, createdAt: now }))
         }
+        // The day's hourly mixes from the feed (one row per hour). Hour-window rows from uploaded All Options
+        // reports are kept: only rows from feed imports are replaced.
+        const feedImports = db.select({ id: schema.touchpointImports.id }).from(schema.touchpointImports).where(and(eq(schema.touchpointImports.storeId, store.id), eq(schema.touchpointImports.kind, 'feed')))
+        stmts.push(db.delete(X).where(and(eq(X.storeId, store.id), eq(X.fromDate, date), eq(X.toDate, date), sql`${X.hourFrom} IS NOT NULL`, inArray(X.importId, feedImports))))
+        for (const h of hourMix)
+          stmts.push(db.insert(X).values({ storeId: store.id, importId: imp, fromDate: date, toDate: date, hourFrom: h.hour, hourTo: h.hour + 1, hotBar: h.mix.hotBar, middle: h.mix.middle, both: h.mix.both, total: h.mix.total, detail: { counts: h.mix.counts, source: 'feed' }, createdAt: now }))
+      }
+      if (cashiersChanged) {
+        const K = schema.touchpointCashierDays
+        stmts.push(db.delete(K).where(and(eq(K.storeId, store.id), eq(K.date, date))))
+        for (const x of dayCashiers) stmts.push(db.insert(K).values({ storeId: store.id, date, ...x, userId: m.match.get(x.employeeId) ?? null }))
       }
       rows += mapped.length + daySales.length
       const day = {
@@ -201,6 +269,8 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
         timecards: dayCards.length,
         salesCents: daySales.reduce((a, s) => a + s.cents, 0),
         drinks: 'error' in mix ? 0 : mix.total,
+        cashiersHash: cHash,
+        ...dayComps,
         syncedAt: now,
       }
       stmts.push(db.insert(schema.touchpointFeedDays).values(day).onConflictDoUpdate({ target: [schema.touchpointFeedDays.storeId, schema.touchpointFeedDays.date], set: day }))

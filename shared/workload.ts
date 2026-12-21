@@ -156,6 +156,9 @@ export interface WorkloadCell {
   middlePeople: number
   hotBarBusy: number // work as a % of one person's hour (35 = 35%, 120 = one person would fall behind)
   middleBusy: number
+  /** More drink work than the station's most people (stationCaps) can keep up with: people is capped there. */
+  hotBarOver?: boolean
+  middleOver?: boolean
 }
 
 export interface Workload {
@@ -165,15 +168,17 @@ export interface Workload {
   salesPerDrinkCents: number // whole-day median, shown in the note
   hours: number[]
   cells: WorkloadCell[]
-  busiest: { weekday: number; hour: number; station: 'Hot Bar' | 'Middle'; minutes: number; people: number; busy: number }[]
-  hourWindowPulls: number
+  busiest: { weekday: number; hour: number; station: 'Hot Bar' | 'Middle'; minutes: number; people: number; busy: number; over: boolean }[]
+  hourWindowPulls: number // hour-window rows (uploaded pulls and the feed's hourly mix)
+  /** Most people at Hot Bar (all of the shop's hot bars) and Middle at once; null = no limit. */
+  caps: { hotBar: number; middle: number } | null
 }
 
 /**
  * Workload by weekday and hour, from the last 4 weeks of hourly sales: sales ÷ sales per drink = drinks,
  * × the mix's seconds per drink = minutes at Hot Bar and Middle, averaged over the weekdays with sales.
  */
-export function workload(sales: SalesHour[], pulls: MixPull[], t: StationTiming, capacity: number, importedDates: Set<string>): Workload | null {
+export function workload(sales: SalesHour[], pulls: MixPull[], t: StationTiming, capacity: number, importedDates: Set<string>, caps?: { hotBar: number; middle: number }): Workload | null {
   if (!sales.length || !pulls.length) return null
   const last = sales.reduce((a, s) => (s.date > a ? s.date : a), sales[0].date)
   const first = addDays(last, -27)
@@ -203,13 +208,29 @@ export function workload(sales: SalesHour[], pulls: MixPull[], t: StationTiming,
     const n = daysByWeekday.get(weekday)!.size
     const hb = a.hb / n
     const mid = a.mid / n
-    return { weekday, hour, drinks: a.dr / n, hotBarMinutes: hb, middleMinutes: mid, hotBarPeople: peopleNeeded(hb, capacity), middlePeople: peopleNeeded(mid, capacity), hotBarBusy: busyPercent(hb, capacity), middleBusy: busyPercent(mid, capacity) }
+    const hbPeople = peopleNeeded(hb, capacity)
+    const midPeople = peopleNeeded(mid, capacity)
+    const hbCap = caps?.hotBar || Infinity
+    const midCap = caps?.middle || Infinity
+    return {
+      weekday,
+      hour,
+      drinks: a.dr / n,
+      hotBarMinutes: hb,
+      middleMinutes: mid,
+      hotBarPeople: Math.min(hbPeople, hbCap),
+      middlePeople: Math.min(midPeople, midCap),
+      hotBarBusy: busyPercent(hb, capacity),
+      middleBusy: busyPercent(mid, capacity),
+      hotBarOver: hbPeople > hbCap,
+      middleOver: midPeople > midCap,
+    }
   })
   cells.sort((a, b) => a.weekday - b.weekday || a.hour - b.hour)
   const busiest = cells
     .flatMap((c) => [
-      { weekday: c.weekday, hour: c.hour, station: 'Hot Bar' as const, minutes: c.hotBarMinutes, people: c.hotBarPeople, busy: c.hotBarBusy },
-      { weekday: c.weekday, hour: c.hour, station: 'Middle' as const, minutes: c.middleMinutes, people: c.middlePeople, busy: c.middleBusy },
+      { weekday: c.weekday, hour: c.hour, station: 'Hot Bar' as const, minutes: c.hotBarMinutes, people: c.hotBarPeople, busy: c.hotBarBusy, over: !!c.hotBarOver },
+      { weekday: c.weekday, hour: c.hour, station: 'Middle' as const, minutes: c.middleMinutes, people: c.middlePeople, busy: c.middleBusy, over: !!c.middleOver },
     ])
     .sort((a, b) => b.minutes - a.minutes)
     .slice(0, 8)
@@ -223,6 +244,7 @@ export function workload(sales: SalesHour[], pulls: MixPull[], t: StationTiming,
     cells,
     busiest,
     hourWindowPulls: pulls.filter((m) => m.hourFrom != null).length,
+    caps: caps ?? null,
   }
 }
 

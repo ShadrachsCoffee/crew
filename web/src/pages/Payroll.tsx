@@ -71,9 +71,10 @@ function openText(l: Loc) {
 }
 
 /** All locations' timesheets for a pay period. Corey (accountant) and admins see every location and can export; regionals see theirs. */
-export function PayrollReportPage() {
+export function PayrollReportPage({ storeIds = [] }: { storeIds?: number[] }) {
   const [payday, setPayday] = useState<string>('')
-  const q = useApi<PayReport>(`/pay-periods/report${payday ? `?payday=${payday}` : ''}`)
+  const qs = [payday && `payday=${payday}`, storeIds.length && `storeIds=${storeIds.join(',')}`].filter(Boolean).join('&')
+  const q = useApi<PayReport>(`/pay-periods/report${qs ? `?${qs}` : ''}`)
   const [open, setOpen] = useState<number | null>(null)
   const d = q.data
   if (q.isLoading || !d) return <Loading />

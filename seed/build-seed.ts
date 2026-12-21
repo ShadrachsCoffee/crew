@@ -13,7 +13,7 @@ import { deadlinePhase, lastEndedPeriod } from '../shared/payroll'
 import { promoAlertText, type PromoInput } from '../shared/promos'
 import { DEFAULT_ORDER_SETTINGS, isDeliveryDay, orderDeadline } from '../shared/orders'
 import { PRODUCTS } from '../shared/productList'
-import { sampleSalesSql } from './sampleSales'
+import { sampleCashierSql, sampleDailySales, sampleSalesSql } from './sampleSales'
 import { storesFromDoc } from './storesDoc'
 
 const TZ = 'America/Chicago'
@@ -24,7 +24,7 @@ const sql: string[] = []
 const q = (v: unknown) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? '1' : '0') : `'${String(v).replace(/'/g, "''")}'`)
 const insert = (table: string, row: Record<string, unknown>) => sql.push(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(q).join(', ')});`)
 
-for (const t of ['training_entries', 'daily_verses', 'covers', 'suggestion_dismissals', 'coaching_notes', 'reviews', 'shift_requests', 'shift_templates', 'transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_feed_days', 'touchpoint_feed_state', 'station_timing', 'store_capacity', 'touchpoint_drink_mix', 'touchpoint_hourly_sales', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
+for (const t of ['touchpoint_cashier_days', 'training_entries', 'daily_verses', 'covers', 'suggestion_dismissals', 'coaching_notes', 'reviews', 'shift_requests', 'shift_templates', 'transfer_items', 'transfers', 'delivery_changes', 'order_items', 'orders', 'products', 'auto_schedule_runs', 'auto_schedule_settings', 'schedule_notices', 'role_changes', 'admin_time_weeks', 'admin_time', 'store_managers', 'attendance_log', 'attendance_flags', 'touchpoint_feed_days', 'touchpoint_feed_state', 'station_timing', 'store_capacity', 'touchpoint_drink_mix', 'touchpoint_hourly_sales', 'touchpoint_flags', 'touchpoint_imports', 'promo_stores', 'promos', 'store_alerts', 'store_exception_stores', 'store_exceptions', 'store_hours', 'availability_requests', 'availability', 'preferences', 'pay_period_notices', 'day_notes', 'notifications', 'audit_log', 'settings', 'follow_ups', 'raise_requests', 'timesheet_approvals', 'punches', 'time_off', 'shifts', 'weeks', 'devices', 'login_codes', 'sessions', 'regional_stores', 'users', 'stores'])
   sql.push(`DELETE FROM ${t};`)
 sql.push(`DELETE FROM sqlite_sequence;`)
 
@@ -650,6 +650,13 @@ for (const [name, start, end, position] of [['Opener', 330, 810, 'window'], ['Ru
 
 // ---- Sample Touchpoint sales: 6 weeks per shop (made-up; labor target and busy days) ----
 sql.push(...sampleSalesSql(stores, today, now, String(regionalId)))
+// Sample register data: the sample sales split among whoever was scheduled on Window (Store data).
+sql.push(
+  ...sampleCashierSql(
+    sampleDailySales(stores, today),
+    shifts.filter((sh) => sh.date < today).map((sh) => ({ storeId: sh.storeId, userId: sh.userId, date: sh.date, windowMinutes: sh.segments.filter((g) => g.position.startsWith('window')).reduce((a, g) => a + g.minutes, 0) })),
+  ),
+)
 
 writeFileSync(new URL('./seed.sql', import.meta.url), sql.join('\n') + '\n')
 console.log(`seed.sql: ${stores.length} stores, ${people.length} people, ${shifts.length} shifts. Today is ${today}.`)

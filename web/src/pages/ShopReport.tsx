@@ -1,12 +1,15 @@
 // Shop report (regional managers and admins): how each store manager is keeping up, how schedules are built,
 // and how each store is trending. docs/shop-report.md.
+import { CalloutsPanel } from './Callouts'
+import { GradesPanel, HowGradesWork, LetterBadge, Trend, useGrades, type GradesReport } from './ShopGrades'
+import { AREA_SHORT } from '../../../shared/shopGrades'
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { fmtDate, fmtWeek } from '../../../shared/dates'
 import { RATING_LABEL, RATING_MARK, SECTION_LABEL, type AttentionItem, type Check, type Rating, type Section, type StoreFacts, type StoreScore } from '../../../shared/shopReport'
 import { useApp } from '../App'
 import { useApi } from '../lib/api'
-import { Button, cx, Empty, Eyebrow, Loading, PageHeader, Panel, Pill, toast, type Status } from '../ui/kit'
+import { Button, cx, Empty, Eyebrow, Loading, Modal, PageHeader, Panel, Pill, toast, type Status } from '../ui/kit'
 
 interface StoreRow {
   id: number
@@ -67,11 +70,25 @@ function Cell({ c, children }: { c: Check; children: React.ReactNode }) {
   )
 }
 
-export function ShopReportPage() {
-  const q = useApi<Report>('/reports/shops')
+function GradeCell({ g }: { g: GradesReport['shops'][number] | undefined }) {
+  if (!g) return <span className="text-[12px] text-faint">…</span>
+  if (g.isNew) return <span className="text-[12px] text-muted">New</span>
+  return (
+    <span className="inline-flex items-center gap-1.5" title={g.areas.map((a) => `${AREA_SHORT[a.area]} ${a.letter ?? '—'}`).join(' · ') + '. Details in Shop grades below.'}>
+      <LetterBadge letter={g.letter} />
+      <Trend t={g.trend} />
+    </span>
+  )
+}
+
+export function ShopReportPage({ storeIds = [], dates }: { storeIds?: number[]; dates?: { query: string; names: { now: string; before: string } } }) {
+  const q = useApi<Report>(`/reports/shops${storeIds.length ? `?storeIds=${storeIds.join(',')}` : ''}`)
+  const grades = useGrades()
   const { setStoreId } = useApp()
   const [, navigate] = useLocation()
   const [selected, setSelected] = useState<number | null>(null)
+  // Shown only if the browser won't copy: the same text, to select by hand.
+  const [showSummary, setShowSummary] = useState(false)
   if (q.isLoading || !q.data) return <Loading />
   const d = q.data
   if (!d.stores.length) return <Empty title="No stores assigned" icon="store">An admin assigns stores to regional managers.</Empty>
@@ -85,7 +102,7 @@ export function ShopReportPage() {
       await navigator.clipboard.writeText(d.summary)
       toast('Summary copied. Paste it into an email or text.')
     } catch {
-      toast("Couldn't copy. Select the text in the summary box instead.")
+      setShowSummary(true)
     }
   }
 
@@ -107,6 +124,7 @@ export function ShopReportPage() {
               <thead>
                 <tr className="border-b border-line text-[11px] font-medium uppercase tracking-wide text-faint">
                   <th className="px-3 py-2.5">Store</th>
+                  <th className="px-3 py-2.5" title="Shop grade, last 13 weeks (docs/shop-grades.md). Details in Shop grades below.">Grade</th>
                   <th className="px-3 py-2.5">On track</th>
                   <th className="px-3 py-2.5" title="Sales (4 weeks), sales per labor hour and labor cost %">Sales</th>
                   <th className="px-3 py-2.5">Published on time</th>
@@ -124,6 +142,9 @@ export function ShopReportPage() {
                       <td className="px-3 py-2.5">
                         <div className="text-[14px] font-medium">{s.name}</div>
                         <div className="text-[12px] text-muted">{s.manager ?? 'No manager'}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <GradeCell g={grades.data?.shops.find((x) => x.storeId === s.id)} />
                       </td>
                       <td className="px-3 py-2.5">
                         {s.facts.newToCrew ? (
@@ -182,14 +203,17 @@ export function ShopReportPage() {
           )}
         </Panel>
 
-        <Panel title="Summary to paste" actions={<Button size="sm" icon="copy" onClick={copy}>Copy</Button>}>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-[12.5px] text-muted">{d.summary}</pre>
-        </Panel>
-
         <p className="text-[12px] text-muted">
           ✓ On track · ! Watch · ✕ Behind · – No data. Response times count days from when an item reaches the manager to when they act on it, including items still waiting, and are rated once a store has a few. Counts that depend on store size are rated per team member or per punch. Weeks with a holiday, special hours or a promo aren't compared with typical weeks. Stores new to Crew show New for their first weeks. Thresholds are starting points an admin can change in settings.
         </p>
+        <GradesPanel storeIds={storeIds} query={dates?.query} />
+        <CalloutsPanel storeIds={storeIds} query={dates?.query} />
+        <HowGradesWork />
       </div>
+      <Modal open={showSummary} onClose={() => setShowSummary(false)} title="Copy the summary">
+        <p className="mb-2 text-[13px] text-muted">Your browser didn't let Crew copy it. Select the text below and copy it.</p>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-sunken p-3 text-[12.5px]">{d.summary}</pre>
+      </Modal>
     </div>
   )
 }
