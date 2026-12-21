@@ -4,6 +4,8 @@ import { EvaluationPrintPage } from './pages/EvaluationPrint'
 import { BonusPage, BonusShopPage } from './pages/Bonus'
 import { EvaluationFormPage, EvaluationPage, EvaluationsPage } from './pages/Evaluations'
 import { PersonPage } from './pages/Person'
+import { MyProfilePage } from './pages/Profile'
+import { Avatar } from './ui/Avatar'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ACCESS_LABEL } from '../../shared/constants'
 import { fmtDate } from '../../shared/dates'
@@ -130,6 +132,7 @@ function Authed() {
         <Switch>
           <Route path="/">{ctx.isOwner ? <Redirect to="/owner" /> : ctx.isOverseer ? <Redirect to="/regional" /> : ctx.canWork ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
           {!ctx.me.hq.member && ctx.me.user.storeId != null && <Route path="/my/availability" component={MyAvailabilityPage} />}
+          <Route path="/my/profile" component={MyProfilePage} />
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
@@ -288,7 +291,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
     sections.push({
       title: 'Headquarters',
       items: [
-        ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }, { href: '/hq/time-off', label: 'Time off', icon: 'plane', mobile: true }] : []),
+        ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }, { href: '/hq/time-off', label: 'Time off', icon: 'plane', mobile: true }, { href: '/my/profile', label: 'My profile', icon: 'user' }] : []),
         ...(me.hq.canSeeTimesheets ? [{ href: '/hq/timesheets', label: 'HQ timesheets', icon: 'file' }] : []),
         ...(me.hq.approver && !isOverseer ? [{ href: '/payroll-report', label: 'Payroll report', icon: 'download' }] : []),
       ],
@@ -319,6 +322,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         ...(me.adminTime ? [{ href: '/admin-time', label: 'Admin time', icon: 'clock' }] : []),
         { href: '/my/availability', label: 'Availability', icon: 'clock' },
         { href: '/my/hours', label: 'My hours', icon: 'clock', mobile: !canWork },
+        { href: '/my/profile', label: 'My profile', icon: 'user' },
       ],
     })
   }
@@ -448,12 +452,15 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
       ))}
       <div className="mt-auto flex items-center gap-2 border-t border-line px-2 pt-3">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] font-medium">
-            {me.user.firstName} {me.user.lastName}
+        <Link href="/my/profile" title="My profile" className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 hover:text-ink">
+          <Avatar id={me.user.id} name={`${me.user.firstName} ${me.user.lastName}`} size="sm" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[13px] font-medium">
+              {me.user.firstName} {me.user.lastName}
+            </div>
+            <div className="truncate text-[12px] text-faint">{ACCESS_LABEL[me.user.access]}</div>
           </div>
-          <div className="truncate text-[12px] text-faint">{ACCESS_LABEL[me.user.access]}</div>
-        </div>
+        </Link>
         <IconButton icon={theme === 'dark' ? 'sun' : 'moon'} label="Switch theme" onClick={toggle} />
         <IconButton icon="logout" label="Sign out" onClick={logout} />
       </div>

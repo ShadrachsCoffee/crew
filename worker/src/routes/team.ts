@@ -59,6 +59,8 @@ export function publicPerson(u: UserRow, viewer: CurrentUser, today: string, set
     storeId: u.storeId,
     hireDate: u.hireDate,
     birthday: u.birthday,
+    bio: u.bio,
+    photoAt: u.photoAt,
     lastReviewDate: u.lastReviewDate,
     lastRaiseDate: wages ? u.lastRaiseDate : null,
     wageCents: wages ? u.wageCents : null,

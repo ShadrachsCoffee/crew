@@ -63,6 +63,10 @@ export const users = sqliteTable(
     benchNote: text('bench_note'),
     // Birthday, month and day only ('MM-DD', no year): shown on the shop's schedules that day (shared/birthdays.ts).
     birthday: text('birthday'),
+    // Profile (Dustin, Dec 21, 2026; docs/profiles.md): a short bio in their own words, and when the photo last changed
+    // (null = no photo; the photo itself is in user_photos). Seen by the person and the leaders who can open their page.
+    bio: text('bio'),
+    photoAt: integer('photo_at'),
     // Hides the daily Bible verse on their own screens (shared/verses.ts).
     hideVerse: integer('hide_verse', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull(),
@@ -1163,3 +1167,14 @@ export const shopBonusGrades = sqliteTable(
   },
   (t) => [uniqueIndex('shop_bonus_grades_unique').on(t.storeId, t.month, t.category)],
 )
+
+// Profile photos (docs/profiles.md): one small square JPEG per person, resized in the browser (about 400 px, under
+// 200 KB), kept as base64 in D1 so no file bucket is needed. Served only to the person and the leaders over them.
+export const userPhotos = sqliteTable('user_photos', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  data: text('data').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  updatedBy: integer('updated_by').references(() => users.id),
+})

@@ -1,4 +1,6 @@
 import { VerseCard } from './Verses'
+import { PersonIntro } from './Profile'
+import { Avatar } from '../ui/Avatar'
 import { GradeBreakdown, LetterBadge, Trend, useGrades } from './ShopGrades'
 import { useState } from 'react'
 import { ReviewBody } from './Person'
@@ -248,6 +250,7 @@ export function BenchPanel() {
                   <Row
                     key={r.id}
                     onClick={() => navigate(`/team/${r.id}`)}
+                    lead={<Avatar id={r.id} name={r.name} />}
                     title={`${r.name} · ${ROLE_LABEL[r.role]} → ${r.readyFor ? ROLE_LABEL[r.readyFor] : '?'}`}
                     meta={[r.since ? `Ready since ${fmtDate(r.since)}` : null, r.readyFor ? `${r.holdingTarget} ${ROLE_LABEL[r.readyFor]}${r.holdingTarget === 1 ? '' : 's'} at this shop now` : null].filter(Boolean).join(' · ')}
                   >
@@ -308,6 +311,7 @@ function RaiseApprovals() {
                   key={r.id}
                   attention={r.canDecide}
                   onClick={() => setOpen(r)}
+                  lead={<Avatar id={r.userId} name={r.name} />}
                   title={`${r.name} · ${r.storeName ?? ''}`}
                   meta={changeSummary(r, percentChange(r.fromWageCents, r.toWageCents))}
                   actions={
@@ -390,6 +394,7 @@ function ReviewModal({ req: r, onClose }: { req: RaiseRequest; onClose: () => vo
       }
     >
       <div className="flex flex-col gap-5">
+        <PersonIntro id={r.userId} name={r.name} sub={r.storeName ?? undefined} />
         <div className="grid gap-3 text-[13px] sm:grid-cols-2">
           <Detail label="Store" value={r.storeName ?? '—'} />
           <Detail label="Hired" value={r.hireDate ? fmtDate(r.hireDate) : '—'} />

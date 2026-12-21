@@ -300,15 +300,17 @@ export function Stat({ label, value, sub, onClick, attention }: { label: string;
   )
 }
 
-export function Row({ stripe, title, meta, children, actions, attention, onClick }: { stripe?: string; title: ReactNode; meta?: ReactNode; children?: ReactNode; actions?: ReactNode; attention?: boolean; onClick?: () => void }) {
+export function Row({ stripe, lead, title, meta, children, actions, attention, onClick }: { stripe?: string; lead?: ReactNode; title: ReactNode; meta?: ReactNode; children?: ReactNode; actions?: ReactNode; attention?: boolean; onClick?: () => void }) {
   return (
     <div
       className="group relative flex flex-wrap items-stretch overflow-hidden rounded-xl border bg-surface transition-colors"
       style={attention ? { background: 'var(--accent-wash)', borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' } : undefined}
     >
       {stripe && <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: stripe }} />}
+      {/* A person's photo (docs/profiles.md), beside the text. */}
+      {lead && <div className={cx('flex shrink-0 items-start pt-3 pl-3.5', stripe && 'pl-[17px]', onClick && 'cursor-pointer')} onClick={onClick}>{lead}</div>}
       {/* On a phone, buttons that don't fit beside the text drop below it instead of squeezing it. */}
-      <div className={cx('flex min-w-[11rem] flex-1 basis-0 flex-col gap-0.5 px-3.5 py-3', stripe && 'pl-[17px]', onClick && 'cursor-pointer')} onClick={onClick}>
+      <div className={cx('flex min-w-[11rem] flex-1 basis-0 flex-col gap-0.5 px-3.5 py-3', stripe && !lead && 'pl-[17px]', !!lead && 'pl-3', onClick && 'cursor-pointer')} onClick={onClick}>
         <div className="flex min-w-0 items-center gap-2">
           <div className="truncate text-[14.5px] font-medium tracking-[-0.01em]">{title}</div>
         </div>

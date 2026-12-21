@@ -3,6 +3,8 @@
 // evaluations, the Shop Bonus Program and the leadership bench. No schedules, time off or timesheets (the server
 // keeps him off those too: worker/src/lib/owner.ts). He can do shop evaluations, change the bonus rules and choose
 // the weekly verse, and every page prints.
+import { Avatar, WithPhoto } from '../ui/Avatar'
+import { PersonIntro } from './Profile'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { useApp } from '../App'
@@ -102,13 +104,16 @@ export function PersonSearch() {
                 key={r.id}
                 type="button"
                 onClick={() => navigate(`/team/${r.id}`)}
-                className="flex w-full cursor-pointer flex-col items-start border-b border-line px-3 py-2 text-left last:border-0 hover:bg-hover"
+                className="flex w-full cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 text-left last:border-0 hover:bg-hover"
               >
-                <span className="text-[13.5px] font-medium">
-                  {r.name}
-                  {!r.active && <span className="ml-1.5 text-[12px] font-normal text-muted">(left)</span>}
+                <Avatar id={r.id} name={r.name} />
+                <span className="flex min-w-0 flex-col items-start">
+                  <span className="text-[13.5px] font-medium">
+                    {r.name}
+                    {!r.active && <span className="ml-1.5 text-[12px] font-normal text-muted">(left)</span>}
+                  </span>
+                  <span className="text-[12px] text-muted">{[r.role, r.storeName].filter(Boolean).join(' · ')}</span>
                 </span>
-                <span className="text-[12px] text-muted">{[r.role, r.storeName].filter(Boolean).join(' · ')}</span>
               </button>
             ))
           ) : (
@@ -522,7 +527,9 @@ export function OwnerShopPage({ params }: { params: { id: string } }) {
                     onClick={() => navigate(`/team/${p.id}`)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-line px-4 py-2 text-left last:border-0 hover:bg-hover"
                   >
-                    <span className="text-[13.5px] font-medium">{p.name}</span>
+                    <span className="text-[13.5px] font-medium">
+                      <WithPhoto id={p.id} name={p.name} size="xs" />
+                    </span>
                     <span className="text-[12px] text-muted">
                       {p.role ? ROLE_LABEL[p.role] : ''}
                       {p.hireDate ? ` · since ${fmtDate(p.hireDate, true)}` : ''}
@@ -613,12 +620,17 @@ function ThanksPanel() {
       ) : rows.length ? (
         <div className="flex flex-col gap-2">
           {(all ? rows : rows.slice(0, 6)).map((p) => (
-            <div key={p.id}>
-              <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpenId(p.id)}>
-                {p.name}
+            <div key={p.id} className="flex items-start gap-2.5">
+              <button type="button" className="cursor-pointer" onClick={() => setOpenId(p.id)} aria-label={`Thank ${p.name}`}>
+                <Avatar id={p.id} name={p.name} />
               </button>
-              <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
-              <div className="text-[12.5px] text-muted">{p.reasons.join(' · ')}</div>
+              <div className="min-w-0">
+                <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpenId(p.id)}>
+                  {p.name}
+                </button>
+                <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
+                <div className="text-[12.5px] text-muted">{p.reasons.join(' · ')}</div>
+              </div>
             </div>
           ))}
           {rows.length > 6 && (
@@ -689,7 +701,7 @@ function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks']
       }
     >
       <div className="flex flex-col gap-4 text-[13.5px]">
-        <div className="text-muted">{[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(' · ')}</div>
+        <PersonIntro id={p.id} name={p.name} sub={[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(' · ')} />
         <div>
           <Eyebrow className="mb-1">Why thank {p.firstName}</Eyebrow>
           <ul className="ml-5 list-disc">
@@ -759,7 +771,7 @@ function SuccessionPanel() {
                       {x.manager ? (
                         <>
                           <Link href={`/team/${x.manager.id}`} className="hover:underline">
-                            {x.manager.name}
+                            <WithPhoto id={x.manager.id} name={x.manager.name} size="xs" />
                           </Link>
                           {x.manager.months != null && <div className="text-[12px] text-muted">{x.manager.months < 12 ? `${x.manager.months} months` : `${Math.floor(x.manager.months / 12)}+ years`} as manager</div>}
                         </>
@@ -772,7 +784,7 @@ function SuccessionPanel() {
                         ? x.assistants.map((a) => (
                             <div key={a.id}>
                               <Link href={`/team/${a.id}`} className="hover:underline">
-                                {a.name}
+                                <WithPhoto id={a.id} name={a.name} size="xs" />
                               </Link>
                               {a.ready && <span className="ml-1 text-[12px] text-[var(--status-success)]">ready</span>}
                             </div>
@@ -833,9 +845,10 @@ function AtRiskPanel() {
           </div>
           <div className="flex flex-col gap-2">
             {(all ? rows : rows.slice(0, 8)).map((r) => (
-              <div key={r.id} className="flex items-start gap-2">
-                <Pill status={r.level === 'at_risk' ? 'accent' : 'warning'}>{r.level === 'at_risk' ? 'At risk' : 'Watch'}</Pill>
+              <div key={r.id} className="flex items-start gap-2.5">
+                <Avatar id={r.id} name={r.name} />
                 <div className="min-w-0">
+                  <Pill status={r.level === 'at_risk' ? 'accent' : 'warning'}>{r.level === 'at_risk' ? 'At risk' : 'Watch'}</Pill>{' '}
                   <Link href={`/team/${r.id}`} className="text-[13.5px] font-medium hover:underline">
                     {r.name}
                   </Link>

@@ -26,6 +26,7 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 
 ### 1. This branch
 - [x] Pushed `dustin-1221` and merged it (PR #18, Dec 21; Robby's update is the PR description) (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording, HQ payroll). Migrations 0029 and 0030 applied by the deploy
+- [ ] Push `dustin-1221b` and merge it (the HQ guide, day notes as "What I worked on", profiles with a photo and bio). Migration 0031 applies with the deploy
 
 ### Go-live plan *(Dustin, Dec 21, 2026)*
 Headquarters first, then one shop for a month, then every shop.
@@ -201,12 +202,18 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Owner insights (Dec 21, `owner.md` §5): monthly letter, where to drop in, people to thank, who could step in, at risk of leaving, evaluator agreement, yearly targets (the owner sets them), evaluation heat map, pay cost in the letter, bonus payout estimates once amounts are set, and thank-you texts sent from Crew's number (one-way; thanked people leave the list for 30 days). Owner to review
 - [x] Regional manager report (Dec 21, `owner.md` §4): Reports → Regional managers and the top of Leaders, admins and the owner only; shop grade, evaluations, raise and admin-time turnaround, late schedules and payroll, hired and left, bench, with What to do
 
+### On `dustin-1221b` (Dec 21, 2026; not merged yet)
+- [x] HQ guide (`docs/guides/headquarters.md`) and its printable PDF (kept out of the repo)
+- [x] HQ day notes are a short record of what someone worked on ("+ What I worked on"), not a note to Corey
+- [x] Profiles (Dec 21, `profiles.md`): a photo and a bio on My profile; seen by the person, their store manager, regional, admins and the owner (never coworkers); shown on the person page, Team, the leadership bench, raise approvals and raise checks, and the owner's pages. Photos kept small in D1 (`user_photos`, migration 0031), no R2 needed
+
 ---
 
 ## Decisions log
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 21, 2026 | Profiles: everyone can add a photo and a bio; the leaders over them (store manager, regional, admins) see and can change them, the owner sees everyone's; coworkers don't. HQ day notes are what someone worked on, not a note to Corey | Dustin | profiles.md, CLAUDE.md |
 | Dec 21, 2026 | Corey (accountant) is the final approver for every HQ timesheet, her own included; HQ staff finish their own clock-ins and clock-outs by the payroll deadline (Tuesday 12 PM); lunch is a clock-out and a clock-in. Go-live: HQ Jan 4–17, then one shop for a month, then every shop | Dustin | CLAUDE.md, ROADMAP Go-live plan |
 | Dec 21, 2026 | Dustin merges to `main` himself, without waiting for Robby's approval; Robby gets an update for each branch (what's new, live-site changes, what needs his eye) | Dustin | ROADMAP How we work |
 | Dec 21, 2026 | Weekly verse names no translation (the King James Version label removed); other translations may be used | Dustin | CLAUDE.md feature 3 |

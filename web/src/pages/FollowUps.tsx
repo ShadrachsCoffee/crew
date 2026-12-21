@@ -1,4 +1,5 @@
 import { PromoteNow, useRoleWages, wageForRole } from './Promote'
+import { PersonIntro } from './Profile'
 import { ScorecardCompact } from './Scorecard'
 import { directPromotionTo } from '../../../shared/promotions'
 // Team → Follow-ups: automatic follow-ups (check-ins, late clock-ins, raise checks) plus the
@@ -192,6 +193,7 @@ export function FollowUpModal({ id, onClose }: { id: number; onClose: () => void
         <Loading />
       ) : (
         <div className="flex flex-col gap-5 text-sm">
+          <PersonIntro id={s.person.id} name={s.person.name} sub={[s.person.role ? ROLE_LABEL[s.person.role] : null, s.person.hireDate ? `hired ${fmtDate(s.person.hireDate)}` : null].filter(Boolean).join(' · ')} />
           <div className="rounded-lg border border-line bg-sunken p-3">
             <div className="mb-1 flex flex-wrap items-center gap-2">
               <KindPill kind={s.followUp.kind} />
