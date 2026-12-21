@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { addDays, fmtDate, fmtDuration, fmtTimeIn } from '../../../shared/dates'
+import { addDays, fmtDate, fmtDuration, fmtMinutesOfDay, fmtTimeIn } from '../../../shared/dates'
+import { Link } from 'wouter'
 import { api, useAction, useApi } from '../lib/api'
 import { fromTimeInput, localToday, useWeekParam } from '../lib/util'
-import { Button, cx, Empty, ErrorNote, Field, IconButton, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Textarea, toast } from '../ui/kit'
+import { Button, cx, Empty, ErrorNote, Eyebrow, Field, IconButton, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Textarea, toast, type Status } from '../ui/kit'
+import type { HqPersonStatus, PayPeriod } from '../../../shared/payroll'
 import { WeekPicker } from '../ui/WeekPicker'
 
 interface Loc {
@@ -37,6 +39,7 @@ interface HqWeek {
   overtimeThreshold: number
   overtime: '' | 'near' | 'over'
   approved: boolean
+  payroll: { window: 'open' | 'past'; start: string; end: string; payday: string; deadlineDate: string; deadlineMinutes: number; approverName: string | null; isApprover: boolean } | null
 }
 
 const range = (a: string, b: string) => (a === b ? fmtDate(a, true) : `${fmtDate(a, true)} – ${fmtDate(b, true)}`)
@@ -91,6 +94,7 @@ export function HqWeekPage() {
       />
 
       <div className="mb-4 flex flex-col gap-2">
+        {d.payroll && <PayrollNotice p={d.payroll} missing={d.forgotten.length > 0} />}
         {d.overtime && (
           <Notice tone={d.overtime === 'over' ? 'accent' : 'warning'}>
             {d.overtime === 'over'
@@ -135,10 +139,37 @@ export function HqWeekPage() {
         ))}
       </div>
 
+      <p className="mt-3 text-[12.5px] text-muted">Taking lunch? Clock out when you leave and clock back in when you're back.</p>
+
       {adding && <AddTimeModal date={adding} onClose={() => setAdding(null)} />}
       {closing && <CloseModal session={closing} tz={tz} onClose={() => setClosing(null)} />}
       {loggingOff && <TimeOffModal onClose={() => setLoggingOff(false)} />}
     </div>
+  )
+}
+
+/** Payroll (Dec 21, 2026): HQ staff finish their own time by the deadline (Tuesday 12 PM); the HQ approver approves it after. */
+function PayrollNotice({ p, missing }: { p: NonNullable<HqWeek['payroll']>; missing: boolean }) {
+  const due = `${fmtDate(p.deadlineDate, true)} at ${fmtMinutesOfDay(p.deadlineMinutes)}`
+  const period = range(p.start, p.end)
+  const who = p.approverName ?? 'The HQ approver'
+  if (p.window === 'past' && !missing && !p.isApprover) return null
+  const approverLink = p.isApprover ? (
+    <Link href="/hq/timesheets">
+      <Button size="sm">HQ timesheets</Button>
+    </Link>
+  ) : undefined
+  if (p.window === 'past')
+    return (
+      <Notice tone={missing ? 'accent' : 'info'} action={approverLink}>
+        {missing ? `The payroll deadline (${due}) has passed. Add your missing clock-out now so your time for ${period} can be approved.` : `Staff time for ${period} is due. Approve Headquarters timesheets for payday ${fmtDate(p.payday, true)}.`}
+      </Notice>
+    )
+  return (
+    <Notice tone={missing ? 'warning' : 'info'} action={approverLink}>
+      Payroll: finish your clock-ins and clock-outs for {period} by {due}
+      {missing ? ' (you have a missing clock-out)' : ''}. {p.isApprover ? 'Then you approve Headquarters timesheets.' : `${who} approves them after.`}
+    </Notice>
   )
 }
 
@@ -493,6 +524,8 @@ export function HqTimesheetsPage() {
           </div>
         }
       />
+      <PayPeriodPanel storeId={d.store.id} onWeek={setWeek} />
+      <Eyebrow className="mb-2 mt-5">Week of {fmtDate(week, true)}</Eyebrow>
       {d.rows.length === 0 ? (
         <Empty title="Nobody at Headquarters yet" icon="users" />
       ) : (
@@ -536,8 +569,14 @@ export function HqTimesheetsPage() {
               </div>
               {r.sessions.length > 0 && (
                 <div className="mt-3 flex flex-col gap-1 text-[12.5px]">
-                  {r.sessions.map((s) => (
+                  {r.sessions.map((s, i) => (
                     <div key={s.inId} className="flex flex-wrap items-center gap-x-2 tabular-nums text-muted">
+                      {(() => {
+                        // Lunch: a clock-out and a clock-in back the same day (Dec 21, 2026).
+                        const prev = r.sessions[i - 1]
+                        const gap = prev && prev.date === s.date && prev.outAt ? Math.round((s.inAt - prev.outAt) / 60_000) : 0
+                        return gap > 0 ? <span className="w-full pl-[5.5rem] text-[11.5px] text-faint">Out {fmtDuration(gap)} (lunch or a break)</span> : null
+                      })()}
                       <span className="w-20 text-ink">{fmtDate(s.date, true).split(',')[0]}</span>
                       <span>
                         {fmtTimeIn(s.inAt, tz)} – {s.outAt ? fmtTimeIn(s.outAt, tz) : s.missed ? 'no clock-out' : 'now'} · {fmtDuration(s.minutes)}
@@ -581,5 +620,134 @@ export function HqTimesheetsPage() {
       )}
       <ErrorNote error={approve.error} />
     </div>
+  )
+}
+
+interface HqPeriod {
+  period: PayPeriod
+  ended: boolean
+  deadlinePassed: boolean
+  late: boolean
+  canApprove: boolean
+  approverName: string | null
+  prevPayday: string
+  nextPayday: string | null
+  rows: { userId: number; name: string; weeks: { weekStart: string; workedMinutes: number; overtimeMinutes: number; approved: boolean; needsFix: boolean }[]; totalMinutes: number; overtimeMinutes: number; status: HqPersonStatus }[]
+}
+
+const PERSON_STATUS: Record<HqPersonStatus, { label: string; status: Status }> = {
+  missing: { label: 'Missing a clock-out', status: 'warning' },
+  ready: { label: 'Ready to approve', status: 'info' },
+  approved: { label: 'Approved', status: 'success' },
+  no_hours: { label: 'No hours', status: 'neutral' },
+}
+
+/**
+ * The HQ approver's pay period (Dec 21, 2026): staff finish their own clock-ins and clock-outs by the deadline (Tuesday
+ * 12 PM); the approver (Corey) approves everyone, herself included, as the final approver, and exports the period.
+ */
+function PayPeriodPanel({ storeId, onWeek }: { storeId: number; onWeek: (w: string) => void }) {
+  const [payday, setPayday] = useState<string | null>(null)
+  const q = useApi<HqPeriod>(`/hq/period${payday ? `?payday=${payday}` : ''}`)
+  const approve = useAction(async (rows: HqPeriod['rows']) => {
+    let n = 0
+    for (const week of q.data!.period.weeks) {
+      const ids = rows.filter((r) => r.weeks.some((w) => w.weekStart === week && w.workedMinutes > 0 && !w.approved)).map((r) => r.userId)
+      if (ids.length) n += (await api<{ approved?: number }>('/hq/timesheets/approve', { body: { week, userIds: ids } })).approved ?? 0
+    }
+    return n
+  })
+  const d = q.data
+  if (!d) return <Loading />
+  const p = d.period
+  const due = `${fmtDate(p.deadlineDate, true)} at ${fmtMinutesOfDay(p.deadlineMinutes)}`
+  const ready = d.rows.filter((r) => r.status === 'ready')
+  const missing = d.rows.filter((r) => r.status === 'missing')
+  const allApproved = d.rows.length > 0 && d.rows.every((r) => r.status === 'approved' || r.status === 'no_hours')
+  const summary = !d.ended
+    ? `In progress. Staff finish their time by ${due}.`
+    : missing.length
+      ? `${d.deadlinePassed ? 'Past the deadline' : `Due ${due}`}: waiting on ${missing.map((r) => r.name).join(', ')} to add a missing clock-out.`
+      : allApproved
+        ? 'Everyone is approved. Export it for payroll.'
+        : `Staff time is in${d.deadlinePassed ? '' : ` (due ${due})`}. ${d.canApprove ? 'Approve it as the final approver.' : `${d.approverName ?? 'The HQ approver'} approves it.`}`
+  return (
+    <Panel
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          Pay period {range(p.start, p.end)}
+          <span className="text-[13px] font-normal text-muted">payday {fmtDate(p.payday, true)}</span>
+          {d.late && <Pill status="accent">Late</Pill>}
+          {allApproved && d.ended && <Pill status="success">Approved</Pill>}
+        </span>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setPayday(d.prevPayday)}>
+            ← Earlier
+          </Button>
+          <Button size="sm" disabled={!d.nextPayday} onClick={() => d.nextPayday && setPayday(d.nextPayday)}>
+            Later →
+          </Button>
+        </div>
+      }
+      pad={false}
+    >
+      <div className="px-4 pt-3 text-[13px]">{summary}</div>
+      {d.rows.length === 0 ? (
+        <p className="px-4 py-3 text-[13px] text-muted">No hours at Headquarters in this pay period.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="mt-2 w-full min-w-[560px] border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-line text-left text-[11px] font-medium uppercase tracking-wide text-faint">
+                <th className="px-4 py-2">Person</th>
+                {p.weeks.map((w) => (
+                  <th key={w} className="px-2 py-2 text-right">
+                    <button type="button" className="cursor-pointer uppercase hover:underline" onClick={() => onWeek(w)}>
+                      Week of {fmtDate(w)}
+                    </button>
+                  </th>
+                ))}
+                <th className="px-2 py-2 text-right">Total</th>
+                <th className="px-2 py-2 text-right">Overtime</th>
+                <th className="px-4 py-2 text-right">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.rows.map((r) => (
+                <tr key={r.userId} className="border-b border-line last:border-0">
+                  <td className="px-4 py-2 font-medium">{r.name}</td>
+                  {r.weeks.map((w) => (
+                    <td key={w.weekStart} className="px-2 py-2 text-right tabular-nums">
+                      {w.workedMinutes ? fmtDuration(w.workedMinutes) : '—'}
+                      {w.needsFix && <span className="ml-1 text-[var(--status-warning)]" title="Missing a clock-out">•</span>}
+                      {w.approved && <span className="ml-1 text-[var(--status-success)]" title="Approved">✓</span>}
+                    </td>
+                  ))}
+                  <td className="px-2 py-2 text-right font-semibold tabular-nums">{fmtDuration(r.totalMinutes)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums">{r.overtimeMinutes ? fmtDuration(r.overtimeMinutes) : '—'}</td>
+                  <td className="px-4 py-2 text-right">
+                    <Pill status={PERSON_STATUS[r.status].status}>{PERSON_STATUS[r.status].label}</Pill>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3">
+        {d.canApprove && ready.length > 0 && (
+          <Button variant="primary" icon="check" loading={approve.isPending} onClick={() => approve.mutate(ready, { onSuccess: (n) => toast(`Approved ${n} timesheet${n === 1 ? '' : 's'}.`), onError: (e) => toast(e.message) })}>
+            Approve pay period ({ready.length} {ready.length === 1 ? 'person' : 'people'})
+          </Button>
+        )}
+        <a className="inline-flex" href={`/api/payroll/export?storeId=${storeId}&from=${p.start}&to=${p.end}`}>
+          <Button icon="download">Export pay period (approved hours)</Button>
+        </a>
+        <span className="text-[12px] text-muted">Overtime is over 40 hours in a Mon–Sun week. Pay estimates are on the Payroll report.</span>
+      </div>
+      <ErrorNote error={approve.error} />
+    </Panel>
   )
 }

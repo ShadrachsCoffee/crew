@@ -53,7 +53,7 @@ export function TeamPage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Team"
-        subtitle={scope === 'admins' ? 'Admins and regional managers' : `${store.name} · ${people.filter((p) => p.active).length} people · ${reviewsDue} reviews due · ${raisesDue} raise checks due`}
+        subtitle={scope === 'admins' ? 'Headquarters: admins, regional managers and HQ staff' : `${store.name} · ${people.filter((p) => p.active).length} people · ${reviewsDue} reviews due · ${raisesDue} raise checks due`}
         actions={
           <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>
             Add team member
@@ -76,7 +76,7 @@ export function TeamPage() {
             onChange={setScope}
             options={[
               { value: 'store', label: 'Store team' },
-              { value: 'admins', label: 'Admins & regionals' },
+              { value: 'admins', label: 'Headquarters' },
             ]}
           />
         )}
@@ -110,12 +110,12 @@ export function TeamPage() {
                     {!p.active && ' (former)'}
                   </span>
                 }
-                meta={[p.role ? ROLE_LABEL[p.role] : ACCESS_LABEL[p.access], p.hireDate ? `Hired ${fmtDate(p.hireDate)}` : null, p.wageCents != null ? `${fmtMoney(p.wageCents)}/hr` : null].filter(Boolean).join(' · ')}
+                meta={[p.role ? ROLE_LABEL[p.role] : scope === 'admins' && p.access === 'crew' ? 'Headquarters staff' : ACCESS_LABEL[p.access], p.hireDate ? `Hired ${fmtDate(p.hireDate)}` : null, p.wageCents != null ? `${fmtMoney(p.wageCents)}/hr` : null].filter(Boolean).join(' · ')}
               >
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   <DuePill label="Review" state={p.reviewDue} date={p.nextReview} />
                   <DuePill label="Raise check" state={p.raiseDue} date={p.nextRaise} />
-                  {p.storeId != null && !p.hasPin && <Pill status="neutral">No PIN</Pill>}
+                  {scope === 'store' && p.storeId != null && !p.hasPin && <Pill status="neutral">No PIN</Pill>}
                   {p.access === 'crew' && p.orders && <Pill status="info">Orders</Pill>}
                   {scope === 'store' && p.active && avail.data && !avail.data.availability[p.id] && p.access !== 'manager' && <Pill status="pending">Availability not set</Pill>}
                   {avail.data?.pendingUserIds.includes(p.id) && <Pill status="info">Availability change waiting</Pill>}
@@ -422,6 +422,8 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>('trainee')
   const [access, setAccess] = useState<Access>('crew')
   const [storeId, setStoreId] = useState<number>(store?.id ?? me.managedStores[0]?.id)
+  // Headquarters (Dec 21, 2026): admins and regional managers always; HQ staff when an admin picks it.
+  const [hqPicked, setHqPicked] = useState(false)
   const [wage, setWage] = useState('')
   const [wageTyped, setWageTyped] = useState(false)
   const roleWages = useRoleWages()
@@ -431,15 +433,17 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
   }, [role, roleWages[role], wageTyped])
   const [hireDate, setHire] = useState(localToday())
   const noStore = access === 'admin' || access === 'regional'
+  const atHq = noStore || (isAdmin && access === 'crew' && hqPicked)
   const add = useAction(() =>
     api('/team', {
       body: {
         firstName,
         lastName,
         phone,
-        role: noStore ? null : role,
-        storeId: noStore ? null : storeId,
-        wageCents: noStore ? null : dollarsToCents(wage),
+        role: atHq ? null : role,
+        storeId: atHq ? null : storeId,
+        atHq: atHq || undefined,
+        wageCents: noStore ? null : atHq ? (wage.trim() ? dollarsToCents(wage) : null) : dollarsToCents(wage),
         hireDate,
         access: isAdmin ? access : role === 'manager' ? 'manager' : 'crew',
       },
@@ -479,7 +483,7 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
               onChange={(e) => {
                 const a = e.target.value as Access
                 setAccess(a)
-                if (a === 'manager') setRole('manager')
+                if (a === 'manager') (setRole('manager'), setHqPicked(false))
               }}
             >
               {ACCESS.map((a) => (
@@ -490,7 +494,29 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
             </Select>
           </Field>
         )}
-        {!noStore && (
+        {isAdmin && (
+          <Field label="Location" hint={noStore ? 'Admins and regional managers are assigned to Headquarters.' : atHq ? 'Headquarters staff see My week (clock in and out) and Time off.' : undefined}>
+            <Select
+              value={atHq ? 'hq' : String(storeId)}
+              disabled={noStore}
+              onChange={(e) => (e.target.value === 'hq' ? (setHqPicked(true), setWage(''), setWageTyped(true)) : (setHqPicked(false), setWageTyped(false), setStoreId(Number(e.target.value))))}
+            >
+              {access !== 'manager' && <option value="hq">Headquarters</option>}
+              {!noStore &&
+                me.managedStores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+        )}
+        {atHq && !noStore && (
+          <Field label="Hourly wage ($/hr)" hint="Optional, for Headquarters payroll.">
+            <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => (setWage(e.target.value), setWageTyped(true))} />
+          </Field>
+        )}
+        {!atHq && (
           <>
             <Field label="Role">
               <Select value={role} onChange={(e) => setRole(e.target.value as Role)}>
@@ -501,7 +527,7 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
                 ))}
               </Select>
             </Field>
-            {me.managedStores.length > 1 && (
+            {!isAdmin && me.managedStores.length > 1 && (
               <Field label="Store">
                 <Select value={storeId} onChange={(e) => setStoreId(Number(e.target.value))}>
                   {me.managedStores.map((s) => (

@@ -91,3 +91,25 @@ export function estimatedPay(totalMinutes: number, overtimeMinutes: number, wage
   if (wageCents == null) return null
   return Math.round(((totalMinutes - overtimeMinutes) * wageCents + overtimeMinutes * wageCents * 1.5) / 60)
 }
+
+// ---------------------------------------------------------------------------
+// Headquarters payroll (Dustin, Dec 21, 2026): HQ staff finish their own clock-ins and clock-outs (lunch is a clock-out
+// and a clock-in) by the payroll deadline, Tuesday 12 PM; then the HQ timesheet approver (Corey, the accountant)
+// approves every HQ timesheet, her own included, as the final approver.
+// ---------------------------------------------------------------------------
+
+/** When HQ staff see "finish your time" on My week: from the Monday after the period ends until payday. */
+export function finishTimeWindow(p: PayPeriod, today: string, minutes: number, s: PayrollSettings): 'open' | 'past' | null {
+  if (today <= p.end || today > p.payday) return null
+  return deadlinePhase(p, today, minutes, s) === 'past' ? 'past' : 'open'
+}
+
+export type HqPersonStatus = 'missing' | 'ready' | 'approved' | 'no_hours'
+
+/** One HQ person's pay period for the approver: a missing clock-out first, then waiting for approval, then approved. */
+export function hqPersonStatus(weeks: { workedMinutes: number; approved: boolean; needsFix: boolean }[]): HqPersonStatus {
+  if (weeks.some((w) => w.needsFix)) return 'missing'
+  const worked = weeks.filter((w) => w.workedMinutes > 0)
+  if (!worked.length) return 'no_hours'
+  return worked.every((w) => w.approved) ? 'approved' : 'ready'
+}

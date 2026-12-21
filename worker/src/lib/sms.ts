@@ -44,7 +44,7 @@ export async function checkVerification(env: Env, phone: string, code: string): 
   return data.status === 'approved'
 }
 
-export type NotificationKind = 'schedule_published' | 'time_off_decision' | 'raise_request' | 'missed_punch' | 'payroll_deadline' | 'availability_decision' | 'store_calendar' | 'schedule_deadline' | 'shift_swap' | 'covering'
+export type NotificationKind = 'schedule_published' | 'time_off_decision' | 'raise_request' | 'missed_punch' | 'payroll_deadline' | 'availability_decision' | 'store_calendar' | 'schedule_deadline' | 'shift_swap' | 'covering' | 'thank_you'
 
 /**
  * Sends a text to each person. Without Twilio configured, the message is only logged
@@ -56,8 +56,8 @@ export async function notify(env: Env, db: DB, userIds: number[], kind: Notifica
   const people = await db.select().from(schema.users).where(inArray(schema.users.id, ids))
   const rows: (typeof schema.notifications.$inferInsert)[] = []
   for (const p of people) {
-    // Regional managers are never texted (decided by Dustin, Dec 10, 2026): everything for them is in Crew.
-    if (!p.active || p.access === 'regional') continue
+    // Regional managers (Dustin, Dec 10, 2026) and the owner (Dec 21, 2026) are never texted: everything for them is in Crew.
+    if (!p.active || p.access === 'regional' || p.access === 'owner') continue
     let status: 'sent' | 'logged' | 'failed' = 'logged'
     let error: string | null = null
     if (twilioReady(env) && env.TWILIO_FROM_NUMBER) {

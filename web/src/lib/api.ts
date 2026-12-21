@@ -67,6 +67,9 @@ export interface Me {
   homeStore: Store | null
   hq: { member: boolean; approver: boolean; canSeeTimesheets: boolean }
   canSeeReportCards: boolean
+  /** Regionals and admins: shops not evaluated yet this month (docs/shop-evaluations.md). */
+  evalsDue: number
+  openComplaints: number
   adminTime: boolean
   transfersWaiting: number
   swapsWaiting: number

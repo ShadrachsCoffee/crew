@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
 import { and, asc, eq, gte, inArray, isNull, lt, lte, ne } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { audit, auditRow, body, displayName, fail, intParam, loadSettings, usersByIds, type AppEnv, type Ctx, type DB } from '../lib/core'
+import { audit, auditRow, body, displayName, fail, intParam, loadSettings, requireAccess, usersByIds, type AppEnv, type Ctx, type DB } from '../lib/core'
+import { finishTimeWindow, hqPersonStatus, isPayday, lastEndedPeriod, periodContaining, periodForPayday } from '../../../shared/payroll'
+import { locationLines } from './payperiods'
 import { addDays, isValidDate, mondayOf, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 import { backOn, HQ_DAYS, hqSessions, overlapsSession, overtimeNotice, roundCoord, type HqSession } from '../../../shared/hq'
 import { canHavePaidTimeOff, validateTimeOff } from '../../../shared/rules'
@@ -111,7 +113,15 @@ hqRoutes.get('/week', async (c) => {
   ])
   const worked = sessions.reduce((a, s) => a + s.minutes, 0)
   const threshold = settings.scheduling.weeklyOvertimeMinutes
+  // Payroll: finish your time for the period that just ended by the deadline; the HQ approver approves it after.
+  const { date: today, minutes } = utcToZoned(now, hq.timezone)
+  const period = lastEndedPeriod(today, settings.payroll)
+  const window = finishTimeWindow(period, today, minutes, settings.payroll)
+  const approver = settings.hq.timesheetApproverId ? (await usersByIds(db, [settings.hq.timesheetApproverId]))[0] : null
   return c.json({
+    payroll: window
+      ? { window, start: period.start, end: period.end, payday: period.payday, deadlineDate: period.deadlineDate, deadlineMinutes: period.deadlineMinutes, approverName: approver ? approver.firstName : null, isApprover: approver?.id === user.id }
+      : null,
     store: { id: hq.id, name: hq.name, timezone: hq.timezone },
     week,
     days,
@@ -289,6 +299,77 @@ async function requireHqTimesheets(c: Ctx) {
   if (user.access !== 'admin' && (approverId == null || user.id !== approverId)) fail(403, 'Only admins and the HQ timesheet approver can see this.')
   return { db, user, hq, settings, canApprove: user.id === approverId, approverId }
 }
+
+// ---------------------------------------------------------------------------
+// The HQ timesheet approver (Corey, the accountant; Dustin, Dec 21, 2026). Admins choose her; she approves every HQ
+// timesheet, her own included, as the final approver.
+// ---------------------------------------------------------------------------
+
+hqRoutes.get('/approver', async (c) => {
+  const db = c.get('db')
+  requireAccess(c.get('user'), 'admin')
+  const hq = (await hqStore(db)) ?? fail(404, 'There is no Headquarters yet.')
+  const settings = await loadSettings(db)
+  const people = await db.select().from(schema.users).where(and(eq(schema.users.storeId, hq.id), eq(schema.users.active, true))).orderBy(asc(schema.users.firstName))
+  return c.json({
+    approverId: settings.hq.timesheetApproverId,
+    people: people.filter((p) => p.access !== 'owner').map((p) => ({ id: p.id, name: displayName(p) })),
+  })
+})
+
+hqRoutes.put('/approver', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  requireAccess(user, 'admin')
+  const hq = (await hqStore(db)) ?? fail(404, 'There is no Headquarters yet.')
+  const b = await body<{ userId: number | null }>(c)
+  const settings = await loadSettings(db)
+  let next: number | null = null
+  if (b.userId != null) {
+    const p = await db.query.users.findFirst({ where: eq(schema.users.id, Number(b.userId)) })
+    if (!p || !p.active || p.storeId !== hq.id || p.access === 'owner') fail(422, 'Pick someone active at Headquarters.')
+    next = p!.id
+  }
+  await db
+    .insert(schema.settings)
+    .values({ key: 'hq', value: { ...settings.hq, timesheetApproverId: next } })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value: { ...settings.hq, timesheetApproverId: next } } })
+  await audit(db, user, { action: 'update', entity: 'hq_approver', storeId: hq.id, before: { timesheetApproverId: settings.hq.timesheetApproverId }, after: { timesheetApproverId: next } })
+  return c.json({ ok: true })
+})
+
+/** One pay period at Headquarters for the approver: both weeks per person, overtime, and who still has a missing clock-out. */
+hqRoutes.get('/period', async (c) => {
+  const { db, hq, settings, canApprove, approverId } = await requireHqTimesheets(c)
+  const now = Date.now()
+  const { date: today } = utcToZoned(now, hq.timezone)
+  const q = c.req.query('payday')
+  const p = q && isValidDate(q) ? (isPayday(q, settings.payroll) ? periodForPayday(q, settings.payroll) : periodContaining(q, settings.payroll)) : lastEndedPeriod(today, settings.payroll)
+  const { people } = await locationLines(db, hq, p, settings)
+  const late = await db.query.payPeriodNotices.findFirst({ where: and(eq(schema.payPeriodNotices.storeId, hq.id), eq(schema.payPeriodNotices.payday, p.payday), eq(schema.payPeriodNotices.kind, 'late')) })
+  const deadlinePassed = now >= zonedToUtc(p.deadlineDate, p.deadlineMinutes, hq.timezone)
+  const approver = approverId ? (await usersByIds(db, [approverId]))[0] : null
+  // Hours only: wages for Headquarters are on the payroll report.
+  const rows = people.map((l) => ({
+    userId: l.userId,
+    name: l.name,
+    weeks: l.weeks.map((w) => ({ weekStart: w.weekStart, workedMinutes: w.workedMinutes, overtimeMinutes: w.overtimeMinutes, approved: w.approved, needsFix: w.needsFix })),
+    totalMinutes: l.totalMinutes,
+    overtimeMinutes: l.overtimeMinutes,
+    status: hqPersonStatus(l.weeks),
+  }))
+  return c.json({
+    period: p,
+    ended: today > p.end,
+    deadlinePassed,
+    late: !!late && JSON.parse(late.detail ?? '{}').finalized !== true,
+    canApprove,
+    approverName: approver ? displayName(approver) : null,
+    prevPayday: addDays(p.payday, -settings.payroll.periodDays),
+    nextPayday: addDays(p.payday, settings.payroll.periodDays) <= addDays(today, settings.payroll.periodDays) ? addDays(p.payday, settings.payroll.periodDays) : null,
+    rows,
+  })
+})
 
 export async function hqTimesheet(db: DB, hq: Store, week: string, missedAfterMs: number) {
   const now = Date.now()

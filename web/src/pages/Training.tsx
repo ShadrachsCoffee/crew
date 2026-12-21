@@ -14,6 +14,7 @@ import {
   type TrainingStatus,
 } from '../../../shared/training'
 import { api, useAction, useApi } from '../lib/api'
+import { useApp } from '../App'
 import { localToday } from '../lib/util'
 import { Button, cx, ErrorNote, Eyebrow, Field, Input, Modal, Panel, Pill, Select, Textarea, toast } from '../ui/kit'
 
@@ -53,6 +54,7 @@ export function phaseLine(s: TrainingStatus, today = localToday()): string {
 export function TrainingPanel({ userId, firstName }: { userId: number; firstName: string }) {
   const q = useApi<TrainingPayload>(`/training/person/${userId}`)
   const [recording, setRecording] = useState(false)
+  const { isOwner } = useApp()
   const remove = useAction((id: number) => api(`/training/entry/${id}`, { method: 'DELETE' }))
   if (!q.data?.tracked) return null
   const { status: s, entries } = q.data
@@ -61,7 +63,7 @@ export function TrainingPanel({ userId, firstName }: { userId: number; firstName
     <Panel
       title="Training"
       actions={
-        open ? (
+        open && !isOwner ? (
           <Button size="sm" variant="primary" onClick={() => setRecording(true)}>
             Record
           </Button>

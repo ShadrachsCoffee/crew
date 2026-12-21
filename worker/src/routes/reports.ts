@@ -15,7 +15,10 @@ import { callouts, followThroughRecs, managerRecs, worstDay, type FollowThrough 
 import { and, gte, lte, ne, eq } from 'drizzle-orm'
 import { loadShopData } from '../lib/storeData'
 import { localShifts } from '../../../shared/labor'
-import { utcToZoned, weekdayIndex, zonedToUtc } from '../../../shared/dates'
+import { daysBetween, mondayOf, utcToZoned, weekdayIndex, zonedToUtc } from '../../../shared/dates'
+import { regionalRecs, regionalRow } from '../../../shared/regionalStats'
+import { isPayday } from '../../../shared/payroll'
+import type { DateRange } from '../../../shared/reportRange'
 
 import { needsAttention, score, summaryText } from '../../../shared/shopReport'
 import { averages, managerRows, type StatPerson } from '../../../shared/managerStats'
@@ -267,13 +270,91 @@ reportRoutes.get('/callouts', async (c) => {
   return c.json({ range: p.range, names: p.names, shops })
 })
 
+/**
+ * Regional manager report (Dustin, Dec 21, 2026; docs/owner.md §4): per regional manager, their shops' grades,
+ * evaluations done, how fast they decide raises and approve admin time, late schedules and payroll at their shops,
+ * people hired and lost, and the bench. Admins and the owner only: regionals don't see the report about themselves.
+ */
+reportRoutes.get('/regionals', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin') fail(403, 'Admins and the owner only.')
+  const p = reportPeriodsOrUsual((k) => c.req.query(k))
+  const today = todayIn('America/Chicago')
+  const now = Date.now()
+  const settings = await loadSettings(db)
+  const stores = await allStores(db)
+  const regionals = (await db.select().from(schema.users).where(and(eq(schema.users.access, 'regional'), eq(schema.users.active, true)))).sort((a, b) => a.firstName.localeCompare(b.firstName))
+  const links = await db.select().from(schema.regionalStores)
+  const storeIds = new Set(stores.map((s) => s.id))
+  const shopsOf = new Map(regionals.map((r) => [r.id, links.filter((l) => l.userId === r.id && storeIds.has(l.storeId)).map((l) => l.storeId)]))
+  const covered = stores.filter((s) => [...shopsOf.values()].some((ids) => ids.includes(s.id)))
+  const [grades, evals, raises, adminWeeks, late, payLate, people] = await Promise.all([
+    covered.length ? shopGrades(db, covered, { range: p.range, compare: p.compare }) : { shops: [] },
+    db.select().from(schema.shopEvaluations).where(gte(schema.shopEvaluations.visitDate, `${(p.compare.from < p.range.from ? p.compare.from : p.range.from).slice(0, 7)}-01`)),
+    db.select().from(schema.raiseRequests),
+    db.select().from(schema.adminTimeWeeks),
+    db.select().from(schema.scheduleNotices).where(eq(schema.scheduleNotices.kind, 'late')),
+    db.select().from(schema.payPeriodNotices).where(eq(schema.payPeriodNotices.kind, 'late')),
+    db.select().from(schema.users),
+  ])
+  const ms = (d: string, end = false) => zonedToUtc(end ? addDays(d, 1) : d, 0, 'America/Chicago')
+  const mondays = (r: DateRange) => {
+    const out: string[] = []
+    for (let d = mondayOf(r.from) < r.from ? addDays(mondayOf(r.from), 7) : mondayOf(r.from); d <= r.to && d <= today; d = addDays(d, 7)) out.push(d)
+    return out
+  }
+  const paydays = (r: DateRange) => {
+    const out: string[] = []
+    for (let d = r.from; d <= r.to && d <= today; d = addDays(d, 1)) if (isPayday(d, settings.payroll)) out.push(d)
+    return out
+  }
+  const rowFor = (regionalId: number, ids: number[], r: DateRange, current: boolean) => {
+    const inShops = (sid: number | null) => sid != null && ids.includes(sid)
+    const from = ms(r.from)
+    const to = ms(r.to, true)
+    const weeks = mondays(r)
+    const days = paydays(r)
+    const shopPeople = people.filter((u) => inShops(u.storeId))
+    const left = shopPeople.filter((u) => u.leftDate && u.leftDate >= r.from && u.leftDate <= r.to)
+    return regionalRow(
+      {
+        shopIds: ids,
+        shopScores: ids.map((id) => {
+          const g = grades.shops.find((x) => x.storeId === id)
+          return g == null || g.isNew ? null : current ? g.score : g.prevScore
+        }),
+        evaluations: evals.filter((e) => inShops(e.storeId)).map((e) => ({ storeId: e.storeId, visitDate: e.visitDate, byThem: e.evaluatorId === regionalId })),
+        raises: raises.filter((x) => inShops(x.storeId) && ((x.decidedAt != null && x.decidedAt >= from && x.decidedAt < to) || (current && x.status === 'pending'))),
+        adminWeeks: adminWeeks.filter((w) => w.approvedBy === regionalId && w.approvedAt >= from && w.approvedAt < to),
+        scheduleWeeks: weeks.length * ids.length,
+        schedulesLate: late.filter((n) => inShops(n.storeId) && weeks.includes(n.weekStart)).length,
+        payPeriods: days.length * ids.length,
+        payrollLate: payLate.filter((n) => inShops(n.storeId) && days.includes(n.payday)).length,
+        hired: shopPeople.filter((u) => u.hireDate && u.hireDate >= r.from && u.hireDate <= r.to).length,
+        left: left.length,
+        leftEarly: left.filter((u) => u.hireDate && daysBetween(u.hireDate, u.leftDate!) < 90).length,
+        bench: current ? shopPeople.filter((u) => u.active && u.benchRole != null && u.benchRole === u.role).length : 0,
+      },
+      r,
+      today,
+      now,
+    )
+  }
+  const rows = regionals.map((u) => {
+    const ids = shopsOf.get(u.id) ?? []
+    return { id: u.id, name: displayName(u), shops: stores.filter((s) => ids.includes(s.id)).map((s) => s.name), now: rowFor(u.id, ids, p.range, true), before: rowFor(u.id, ids, p.compare, false) }
+  })
+  return c.json({ range: p.range, compare: p.compare, names: p.names, rows, recs: regionalRecs(rows.map((r) => ({ name: r.name, row: r.now }))) })
+})
+
 /** Printing a report tab (Shops, Managers, Payroll, Orders) is audit-logged, like the other printouts. */
 reportRoutes.post('/printed', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
   const b = (await c.req.json().catch(() => ({}))) as { report?: string; storeIds?: number[]; range?: { from?: string; to?: string }; compare?: { from?: string; to?: string } }
-  const report = ['shops', 'managers', 'payroll', 'orders', 'labor', 'events'].includes(b.report ?? '') ? b.report! : 'unknown'
+  const report = ['shops', 'managers', 'payroll', 'orders', 'labor', 'events', 'owner-overview', 'owner-shops', 'owner-shop', 'owner-leaders', 'owner-letter', 'regionals'].includes(b.report ?? '') ? b.report! : 'unknown'
   const mine = new Set(await myManagedStoreIds(db, user))
   const storeIds = (Array.isArray(b.storeIds) ? b.storeIds : []).filter((id) => mine.has(id))
   const r = (x: { from?: string; to?: string } | undefined) => (x && isValidDate(x.from) && isValidDate(x.to) ? { from: x.from, to: x.to } : null)

@@ -25,6 +25,7 @@ const KIND_STATUS: Record<FollowUpKind, Status> = {
   role_checkin: 'success',
   late: 'pending',
   raise_check: 'warning',
+  shop_eval: 'pending',
 }
 
 const DECISION_LABEL: Record<RaiseDecision, string> = { wait: 'Wait', recommended: 'Recommended', raised: 'Raised', ready: 'Ready, waiting for a spot' }

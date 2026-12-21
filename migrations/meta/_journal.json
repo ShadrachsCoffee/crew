@@ -204,6 +204,20 @@
       "when": 1797545155371,
       "tag": "0028_feed_comps",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797879755582,
+      "tag": "0029_shop_evaluations",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1797881374248,
+      "tag": "0030_shop_bonus",
+      "breakpoints": true
     }
   ]
 }

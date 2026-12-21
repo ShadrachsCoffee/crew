@@ -15,6 +15,7 @@ import { PayrollReportPage } from './Payroll'
 import { ShopReportPage } from './ShopReport'
 import { LaborReportPage } from './LaborReport'
 import { EventsReportPage } from './EventsReport'
+import { RegionalReportPage } from './RegionalReport'
 import { DatesButton, DatesPanel, useReportDates, type DatesChoice, type ReportDatesValue } from './ReportDates'
 
 type Pick = { storeIds: number[]; setStoreIds: (f: (p: number[]) => number[]) => void; dates: ReportDatesValue; datesChoice: DatesChoice; setDatesChoice: (c: DatesChoice) => void }
@@ -23,6 +24,8 @@ export const REPORT_TABS = [
   { key: 'shops', label: 'Shops', page: ShopReportPage },
   { key: 'owner', label: 'Owner report', page: (p: Pick) => <OwnerReportPage embedded storeIds={p.storeIds} setStoreIds={p.setStoreIds} datesChoice={p.datesChoice} setDatesChoice={p.setDatesChoice} /> },
   { key: 'managers', label: 'Managers', page: ManagerReportPage },
+  // Admins and the owner only (Dec 21, 2026): regionals don't see the report about themselves.
+  { key: 'regionals', label: 'Regional managers', page: RegionalReportPage },
   { key: 'labor', label: 'Labor', page: LaborReportPage },
   { key: 'events', label: 'Promos & hours', page: EventsReportPage },
   { key: 'payroll', label: 'Payroll', page: PayrollReportPage },
@@ -71,7 +74,9 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
   useEffect(() => sessionStorage.setItem(PICK_KEY, JSON.stringify(picked)), [picked])
   // The dates every tab runs on (Dec 17, 2026); Payroll stays by pay period.
   const dates = useReportDates()
-  const tab = REPORT_TABS.find((t) => t.key === params.tab)
+  // The owner (docs/owner.md) doesn't see payroll or warehouse orders.
+  const tabs = REPORT_TABS.filter((t) => (me.user.access !== 'owner' || (t.key !== 'payroll' && t.key !== 'orders')) && (t.key !== 'regionals' || me.user.access === 'admin' || me.user.access === 'owner'))
+  const tab = tabs.find((t) => t.key === params.tab)
   if (!tab) return <Redirect to="/reports/shops" replace />
   const Page = tab.page as (p: Pick) => React.ReactNode
   // The Owner report has its own printable page and shop picker; every other tab prints the page as it is on screen.
@@ -84,11 +89,11 @@ export function ReportsPage({ params }: { params: { tab?: string } }) {
   const setStoreIds = (f: (p: number[]) => number[]) => setPicked(f)
   const toggle = (id: number) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
   const names = shops.filter((s) => picked.includes(s.id)).map((s) => s.name)
-  const label = !picked.length ? `All my shops (${shops.length})` : names.length === 1 ? names[0] : `${names.length} shops`
+  const label = !picked.length ? `All ${me.user.access === 'owner' ? '' : 'my '}shops (${shops.length})` : names.length === 1 ? names[0] : `${names.length} shops`
   return (
     <div className={printable ? 'print-report' : undefined}>
       <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
-        <TabLinks label="Reports" current={`/reports/${tab.key}`} tabs={REPORT_TABS.map((t) => ({ href: `/reports/${t.key}`, label: t.label, count: t.key === 'orders' ? me.transferIssues : 0 }))} />
+        <TabLinks label="Reports" current={`/reports/${tab.key}`} tabs={tabs.map((t) => ({ href: `/reports/${t.key}`, label: t.label, count: t.key === 'orders' ? me.transferIssues : 0 }))} />
         {printable && (
           <div className="flex flex-wrap gap-2">
             {dated && <DatesButton choice={dates.choice} open={choosing === 'dates'} onToggle={() => setChoosing(choosing === 'dates' ? null : 'dates')} />}

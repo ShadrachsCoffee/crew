@@ -35,6 +35,8 @@ import { autoRules } from '../../../shared/autoSchedule'
 import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
+import { evalsDueCount } from './evaluations'
+import { openComplaintsCount } from './bonus'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
@@ -59,22 +61,25 @@ meRoutes.get('/', async (c) => {
   const settings = await loadSettings(db)
   const me = (await usersByIds(db, [user.id]))[0]
   const hq = await hqStore(db)
-  const atHq = !!hq && user.storeId === hq.id
+  // The owner works from Headquarters but doesn't clock in or request time off there (docs/owner.md).
+  const atHq = !!hq && user.storeId === hq.id && !user.owner
   return c.json({
-    user: { ...user, phone: me.phone, role: me.role, hasPin: !!me.pinHash },
+    user: { ...user, access: user.owner ? 'owner' : user.access, phone: me.phone, role: me.role, hasPin: !!me.pinHash },
     managedStores: stores.filter((s) => managed.includes(s.id)),
     homeStore: atHq ? hq : (stores.find((s) => s.id === user.storeId) ?? null),
-    hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && (user.access === 'admin' || settings.hq.timesheetApproverId === user.id) },
+    hq: { member: atHq, approver: !!hq && settings.hq.timesheetApproverId === user.id, canSeeTimesheets: !!hq && !user.owner && (user.access === 'admin' || settings.hq.timesheetApproverId === user.id) },
     canSeeReportCards: canSeeReportCards(user, settings),
     // Store managers log admin time (docs/manager-admin-time.md).
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
-    orderStoreIds: await orderStoreIds(db, user),
+    orderStoreIds: user.owner ? [] : await orderStoreIds(db, user),
     // Covering for the store manager today (docs/covering.md).
     covering: user.coverStoreId ? await coveringInfo(db, user.id, user.coverStoreId, stores) : null,
     // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
+    evalsDue: await evalsDueCount(db, user),
+    openComplaints: await openComplaintsCount(db, user),
     transfersToPrice: await transfersToPrice(db, user),
     swapsWaiting: await swapsWaiting(db, user),
     authMode: c.env.AUTH_MODE,
@@ -398,6 +403,7 @@ adminRoutes.put('/settings', async (c) => {
   const before = await loadSettings(db)
   for (const [key, val] of Object.entries(b)) {
     if (!(key in DEFAULT_SETTINGS) || typeof val !== 'object' || val === null) fail(422, `Unknown setting: ${key}`)
+    if (key === 'bonus') continue // saved through /bonus/settings (teams don't fit the checks below)
     const defaults = DEFAULT_SETTINGS[key as keyof typeof DEFAULT_SETTINGS] as Record<string, unknown>
     // Station caps (shared/shopLayout.ts): whole people, 1 to 10.
     if (key === 'stationCaps') for (const v of Object.values(val)) if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > STATION_CAP_MAX) fail(422, `Most people at a position must be 1 to ${STATION_CAP_MAX}.`)

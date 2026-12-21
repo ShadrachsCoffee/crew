@@ -49,8 +49,8 @@ Warehouse ordering as a % of sales is **not** used: it can't be measured accurat
 - Small numbers: turnover at a small team swings a lot; with fewer than 3 people leaving in 12 months, People shows its numbers with "few departures" next to the grade.
 - Every letter opens the numbers behind it. No texts, no automatic action: grades help the regional decide where to spend time.
 
-### Shop check-in (to build)
-Regionals and admins print a **shop evaluation**, walk the shop with the manager, and enter the results into Crew for that shop. Its contents are still to be written (with Robby). Once it exists it shows beside the grade with its date, and can become a sixth area with a weight admins set.
+### Shop check-in (built Dec 21, 2026 as monthly shop evaluations)
+Regionals and admins print a **shop evaluation**, walk the shop with the manager, and enter the results into Crew. See `shop-evaluations.md`. It isn't part of the A–F grade yet; it feeds the owner's monthly bonus score (to build).
 
 ## 2. Employee scorecards
 

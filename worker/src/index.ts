@@ -18,6 +18,8 @@ import { scheduleDeadlineJob } from './lib/deadlines'
 import { touchpointRoutes } from './routes/touchpoint'
 import { workloadRoutes } from './routes/workload'
 import { storeDataRoutes } from './routes/storeData'
+import { evaluationRoutes } from './routes/evaluations'
+import { bonusRoutes } from './routes/bonus'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
 import { orderDeliveredJob, orderRoutes } from './routes/orders'
@@ -32,6 +34,8 @@ import { transferRoutes } from './routes/transfers'
 import { adminTimeRoutes } from './routes/adminTime'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
+import { ownerGuard } from './lib/owner'
+import { ownerRoutes } from './routes/owner'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -57,6 +61,7 @@ app.use('*', async (c, next) => {
   c.set('user', user)
   await next()
 })
+app.use('*', ownerGuard)
 
 app.route('/me', meRoutes)
 app.route('/dashboard', dashboardRoutes)
@@ -90,6 +95,9 @@ app.route('/verses', verseRoutes)
 app.route('/training', trainingRoutes)
 app.route('/workload', workloadRoutes)
 app.route('/store-data', storeDataRoutes)
+app.route('/evaluations', evaluationRoutes)
+app.route('/bonus', bonusRoutes)
+app.route('/owner', ownerRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

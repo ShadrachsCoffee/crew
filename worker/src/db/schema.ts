@@ -32,7 +32,7 @@ export const users = sqliteTable(
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
     phone: text('phone').notNull(), // E.164, e.g. +18705551234
-    access: text('access', { enum: ['admin', 'regional', 'manager', 'crew'] }).notNull().default('crew'),
+    access: text('access', { enum: ['owner', 'admin', 'regional', 'manager', 'crew'] }).notNull().default('crew'),
     role: text('role', {
       enum: ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager', 'manager'],
     }),
@@ -362,7 +362,7 @@ export const followUps = sqliteTable('follow_ups', {
   userId: integer('user_id').notNull().references(() => users.id),
   storeId: integer('store_id').notNull().references(() => stores.id),
   // manual, or created automatically: new_hire_2w, new_hire_1m, trainee_checkin, role_checkin, late, raise_check (shared/followups.ts)
-  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late', 'raise_check'] }).notNull().default('manual'),
+  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late', 'raise_check', 'shop_eval'] }).notNull().default('manual'),
   // Who acts on it: the store manager, or the regional manager (raise checks for a store manager).
   audience: text('audience', { enum: ['manager', 'regional'] }).notNull().default('manager'),
   // Raise checks: how it was closed. wait = look again later (a new raise check is created); recommended = a raise
@@ -1074,4 +1074,92 @@ export const trainingEntries = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('training_entries_user').on(t.userId, t.date)],
+)
+
+/** Monthly shop evaluations (docs/shop-evaluations.md, Dec 21, 2026): a regional manager or admin walks the shop with
+ *  the printed sheet and enters the scores. Item scores, stars and notes are kept as entered; the grade is worked out
+ *  from them (shared/evaluations.ts) and stored so history doesn't change if the items do. Never deleted. */
+export const shopEvaluations = sqliteTable(
+  'shop_evaluations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    visitDate: text('visit_date').notNull(),
+    visitMin: integer('visit_min'), // minutes after midnight, store time
+    announced: integer('announced', { mode: 'boolean' }).notNull().default(false),
+    evaluatorId: integer('evaluator_id')
+      .notNull()
+      .references(() => users.id),
+    managerOnDutyId: integer('manager_on_duty_id').references(() => users.id),
+    managerOnDuty: text('manager_on_duty'), // free text when the person isn't in Crew
+    carsInLine: integer('cars_in_line'),
+    carSeconds: text('car_seconds', { mode: 'json' }).$type<number[]>().notNull(),
+    scores: text('scores', { mode: 'json' }).$type<Record<string, number | null>>().notNull(),
+    stars: text('stars', { mode: 'json' }).$type<string[]>().notNull(),
+    itemNotes: text('item_notes', { mode: 'json' }).$type<Record<string, string>>().notNull(),
+    fines: text('fines', { mode: 'json' }).$type<{ kind: string; count: number }[]>().notNull(),
+    doingWell: text('doing_well'),
+    mustImprove: text('must_improve'),
+    improveBy: text('improve_by'),
+    notes: text('notes'),
+    average: real('average'),
+    letter: text('letter'),
+    categories: text('categories', { mode: 'json' }).$type<{ key: string; average: number | null; grade: number | null }[]>().notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [index('shop_evaluations_store_date').on(t.storeId, t.visitDate)],
+)
+
+// Shop bonus (docs/shop-bonus.md, Dec 21, 2026): fines and customer complaints logged between evaluations. A phone or
+// dress code fine counts in its month; a complaint is a fine only when it isn't followed up and won back by its due
+// date (shared/bonus.ts complaintFined). Fines seen on an evaluation stay on the evaluation. Audit-logged.
+export const shopFines = sqliteTable(
+  'shop_fines',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    date: text('date').notNull(), // store date it happened
+    kind: text('kind', { enum: ['phone', 'dress', 'complaint'] }).notNull(),
+    note: text('note').notNull(),
+    // Complaints only: follow up by dueDate; outcome open → won_back / not_won_back.
+    dueDate: text('due_date'),
+    outcome: text('outcome', { enum: ['open', 'won_back', 'not_won_back'] }),
+    outcomeNote: text('outcome_note'),
+    outcomeBy: integer('outcome_by').references(() => users.id),
+    outcomeAt: integer('outcome_at'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    removedAt: integer('removed_at'), // removed by mistake: kept, never counted
+    removedBy: integer('removed_by').references(() => users.id),
+    removedReason: text('removed_reason'),
+  },
+  (t) => [index('shop_fines_store_date').on(t.storeId, t.date)],
+)
+
+// A labor rate grade set by a regional or admin for a shop's month, when timecards or sales are missing or wrong.
+// Replaces the grade worked out from Touchpoint; a note is required; audit-logged.
+export const shopBonusGrades = sqliteTable(
+  'shop_bonus_grades',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    month: text('month').notNull(), // YYYY-MM
+    category: text('category', { enum: ['labor'] }).notNull(),
+    grade: integer('grade').notNull(),
+    note: text('note').notNull(),
+    setBy: integer('set_by')
+      .notNull()
+      .references(() => users.id),
+    setAt: integer('set_at').notNull(),
+  },
+  (t) => [uniqueIndex('shop_bonus_grades_unique').on(t.storeId, t.month, t.category)],
 )
