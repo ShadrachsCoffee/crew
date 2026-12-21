@@ -664,7 +664,15 @@ function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks']
             <a href={`sms:${p.phone}`} className="inline-flex items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover">
               Text
             </a>
+            <button
+              type="button"
+              className="inline-flex cursor-pointer items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover"
+              onClick={() => navigator.clipboard.writeText(fmtPhone(p.phone)).then(() => toast('Number copied.'))}
+            >
+              Copy number
+            </button>
           </div>
+          <p className="mt-2 text-[12px] text-muted">Text opens Messages on a phone or a Mac; on another computer, copy the number.</p>
         </div>
       </div>
     </Modal>
