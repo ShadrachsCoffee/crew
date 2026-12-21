@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import {
   allStores,
@@ -94,7 +94,14 @@ teamRoutes.get('/', async (c) => {
   let rows: UserRow[]
   if (storeId === 'admins') {
     if (user.access !== 'admin') fail(403, 'Admins only.')
-    rows = await db.select().from(schema.users).where(inArray(schema.users.access, ['admin', 'regional'])).orderBy(asc(schema.users.firstName))
+    // Headquarters: admins, regional managers and HQ staff (Dec 21, 2026).
+    const hq = await hqStore(db)
+    const atHq = hq ? or(inArray(schema.users.access, ['admin', 'regional']), eq(schema.users.storeId, hq.id)) : inArray(schema.users.access, ['admin', 'regional'])
+    rows = await db
+      .select()
+      .from(schema.users)
+      .where(includeInactive ? atHq : and(atHq, eq(schema.users.active, true)))
+      .orderBy(asc(schema.users.firstName))
   } else {
     const sid = intParam(storeId, 'store')
     requireManager(user, sid)
@@ -125,17 +132,23 @@ teamRoutes.get('/', async (c) => {
 teamRoutes.post('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
-  const b = await body<{ firstName: string; lastName: string; phone: string; role: Role; storeId: number; wageCents?: number; hireDate?: string; access?: string }>(c)
+  const b = await body<{ firstName: string; lastName: string; phone: string; role: Role; storeId: number; atHq?: boolean; wageCents?: number; hireDate?: string; access?: string }>(c)
   const phone = normalizePhone(String(b.phone ?? ''))
   if (!b.firstName?.trim() || !b.lastName?.trim()) fail(422, 'Enter a first and last name.')
   if (!phone) fail(422, 'Enter a 10-digit phone number.')
   const access = (b.access ?? 'crew') as UserRow['access']
   if (!ACCESS.includes(access)) fail(422, 'Unknown access level.')
   if (access !== 'crew' && access !== 'manager' && user.access !== 'admin') fail(403, 'Only admins can add admins and regional managers.')
-  // Admins work at Headquarters; regionals have no home store.
-  const storeId = access === 'admin' ? ((await hqStore(db))?.id ?? null) : access === 'regional' ? null : intParam(String(b.storeId), 'store')
-  if (storeId != null) requireManager(user, storeId)
-  const role = b.role ?? null
+  // Headquarters (Dustin, Dec 21, 2026): admins, the owner, regional managers and HQ staff (the accountant and others)
+  // are assigned to Headquarters. Only admins add people there; HQ staff are Crew access with no shop role.
+  const hq = await hqStore(db)
+  const atHq = access === 'admin' || access === 'regional' || !!b.atHq
+  if (atHq && !hq) fail(422, 'There is no Headquarters location yet.')
+  if (b.atHq && user.access !== 'admin') fail(403, 'Only admins add people at Headquarters.')
+  if (b.atHq && access === 'manager') fail(422, "Headquarters isn't a shop, so it has no store manager.")
+  const storeId = atHq ? hq!.id : intParam(String(b.storeId), 'store')
+  if (!atHq) requireManager(user, storeId)
+  const role = atHq ? null : (b.role ?? null)
   if (role != null && !ROLES.includes(role)) fail(422, 'Unknown role.')
   // Store managers can add new hires but not other managers.
   if (user.access === 'manager' && (access !== 'crew' || role === 'manager' || role === 'assistant_manager'))
@@ -251,12 +264,19 @@ teamRoutes.patch('/:id', async (c) => {
       await closeRaiseCheck(db, u, user, 'raised', b.reason?.trim() || 'Role or wage changed.')
     }
   }
+  const hq = await hqStore(db)
   if (b.access !== undefined && b.access !== u.access) {
     if (user.access !== 'admin') fail(403, 'Only admins change access levels.')
     if (!ACCESS.includes(b.access)) fail(422, 'Unknown access level.')
     if (u.id === user.id) fail(422, "You can't change your own access.")
     patch.access = b.access
+    // Admins and regional managers belong to Headquarters (Dec 21, 2026).
+    if ((b.access === 'admin' || b.access === 'regional') && hq && u.storeId !== hq.id) {
+      b.storeId = hq.id
+    }
+    if (b.access === 'manager' && hq && (b.storeId ?? u.storeId) === hq.id) fail(422, 'Pick their shop: Headquarters has no store manager.')
   }
+  if (b.storeId != null && hq && b.storeId === hq.id && b.storeId !== u.storeId && user.access !== 'admin') fail(403, 'Only admins move people to Headquarters.')
   if (b.storeId !== undefined && b.storeId !== u.storeId) {
     if (b.storeId != null) {
       // Moving someone needs access to both stores.
