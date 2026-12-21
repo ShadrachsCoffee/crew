@@ -63,8 +63,8 @@ sign-in page goes away, and the automatic Touchpoint feed turns on.
 - **Touchpoint:** an admin picks each shop's Touchpoint store on Touchpoint data (Nettleton is already sc003). People
   match to their Touchpoint timecards by name; anyone left over is matched there by hand.
 - **Shop details:** store managers set their Shop layout in Store settings; regionals check store hours and holidays.
-- **HQ timesheet approver:** Corey approves HQ timesheets. Once Corey is added, that setting needs his account
-  (there's no screen for it yet).
+- **HQ timesheet approver:** once Corey is added, an admin chooses her in **Settings → Headquarters**. She approves
+  every HQ timesheet, her own included, after staff finish their time by Tuesday 12 PM.
 - **Local development** uses `crew-live`'s local copy with demo data (`npm run db:migrate:local`, then
   `npm run seed:build && npm run db:seed:local`) and `AUTH_MODE=demo` in `.dev.vars`. There's no command to seed the
   live database any more: it would replace everyone.

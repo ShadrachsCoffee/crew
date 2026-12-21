@@ -27,6 +27,31 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 ### 1. This branch
 - [ ] Push `dustin-1221`, open a pull request with Robby's update, and merge (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording). Migrations 0029 and 0030 apply with the deploy
 
+### Go-live plan *(Dustin, Dec 21, 2026)*
+Headquarters first, then one shop for a month, then every shop.
+
+**Phase 1: Headquarters, Mon Jan 4 – Sun Jan 17, 2027** (exactly one pay period: staff finish their time by **Tue Jan 19, 12 PM**; Corey approves; payday **Fri Jan 22**)
+- [x] HQ approver screen (Settings → Headquarters) and Corey's pay-period view (Dec 21)
+- [ ] Merge `dustin-1221` (placing people at Headquarters is on it)
+- [ ] Add people on live Crew: Larry, Nathan (tick his shops), Corey and Caroline (Location → Headquarters; hourly wage if their pay should show on the payroll report), the owner if he starts now; choose Corey in Settings → Headquarters
+- [ ] Decide who clocks in (hourly HQ staff; salaried admins probably not)
+- [ ] Everyone signs in on their own phone and adds Crew to their home screen (a sign-in lasts 30 days)
+- [ ] One-page guide: sign in, clock in and out (lunch: clock out and back in), day notes, time off; for Corey, approving and exporting
+- [ ] Keep today's timekeeping as a backup for the two weeks; on Jan 19 Corey compares Crew's export with it (this also settles the payroll export format)
+- [ ] Start Twilio business-texting registration (A2P 10DLC) now: 1–3 weeks; needed for the shop
+
+**Phase 2: one shop for a month** (from about Jan 18)
+- [ ] Pick the shop (Nettleton is already linked to Touchpoint sc003)
+- [ ] Texting approved and `TWILIO_FROM_NUMBER` set (schedule published, time off, swaps)
+- [ ] Touchpoint feed on for that shop: its Touchpoint store picked and people matched (timesheets, attendance and payroll depend on it)
+- [ ] Answers: break rules for its state, under-18s, overtime, paid time off
+- [ ] Role wages set; shop hours and holidays checked; shop layout set; the store manager and crew added; crew enter availability
+- [ ] Robby's call on the schedule on a phone; the kiosk hidden; whether the shop uses warehouse orders
+- [ ] Store manager and crew guides; When I Work kept running for at least the first two weeks
+- [ ] Weekly check: schedule on time, attendance flags, timesheets against Touchpoint, payroll on Tuesday, auto-schedule tuning
+
+**Phase 3: every shop** — fixes from the month, the walkthrough video, Nathan's shops, the rest of the team imported, When I Work switched off.
+
 ### 2. Waiting on the owner (Crew works with placeholders until then)
 - [ ] Shop evaluations: approve the items, the 1/3/5 descriptions, car-time cut-offs and fine points (`shop-evaluations.md`)
 - [ ] Shop bonus: labor cut-offs, points per fine, days to win back a complaint, bonus amounts per role and the winning team's extra (payout estimates show once amounts are in), the Animals' standard bonus, whether more shops join the teams (`shop-bonus.md` §4)
@@ -63,7 +88,6 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 - [ ] Warehouse orders: product costs and units (teas, bagels and sodas are "each" for now); verify shadrachscoffee.com with Resend, set `RESEND_API_KEY` and `EMAIL_FROM`, warehouse addresses and each shop's email on Products, and send a test order
 
 **Still to build:**
-- [ ] A screen to choose the HQ timesheet approver (`settings.hq.timesheetApproverId`)
 - [ ] Printable shop check-in for regionals and admins, entered in Crew per shop (contents to be written)
 - [ ] Fine-tune auto-schedule's rules and weights against real data (`auto-schedule.md`)
 
@@ -183,6 +207,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 21, 2026 | Corey (accountant) is the final approver for every HQ timesheet, her own included; HQ staff finish their own clock-ins and clock-outs by the payroll deadline (Tuesday 12 PM); lunch is a clock-out and a clock-in. Go-live: HQ Jan 4–17, then one shop for a month, then every shop | Dustin | CLAUDE.md, ROADMAP Go-live plan |
 | Dec 21, 2026 | Dustin merges to `main` himself, without waiting for Robby's approval; Robby gets an update for each branch (what's new, live-site changes, what needs his eye) | Dustin | ROADMAP How we work |
 | Dec 21, 2026 | Weekly verse names no translation (the King James Version label removed); other translations may be used | Dustin | CLAUDE.md feature 3 |
 | Dec 17, 2026 | Regional layout: Approvals combines raises and admin time; Hours & events moves to the regional's section; the store picker heads the store section; the Overview is Needs you plus a one-row-per-store list | Dustin | CLAUDE.md feature 9 |

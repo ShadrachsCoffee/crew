@@ -27,7 +27,7 @@ export interface PersonLine {
 }
 
 /** Hours for one location across the period, per person and week. */
-async function locationLines(db: DB, store: Store, p: PayPeriod, settings: Settings) {
+export async function locationLines(db: DB, store: Store, p: PayPeriod, settings: Settings) {
   type Week = PersonWeek & { overtimeMinutes: number; adminMinutes: number; adminWaitingMinutes: number }
   const byUser = new Map<number, { name: string; weeks: Map<string, Week> }>()
   const put = (userId: number, name: string, week: string, w: PersonWeek) => {

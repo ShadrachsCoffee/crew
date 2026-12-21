@@ -11,7 +11,7 @@ import { WeeklyVersesPanel } from './Verses'
 import { AREA_LABEL, AREAS, MEASURES, type BandKey, type ShopGradeSettings } from '../../../shared/shopGrades'
 import { Button, Checkbox, cx, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Row, Segmented, Select, Textarea, toast } from '../ui/kit'
 
-type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'import' | 'rules' | 'stores' | 'verse' | 'audit' | 'texts'
+type Tab = 'layout' | 'covering' | 'tablets' | 'payroll' | 'hq' | 'import' | 'rules' | 'stores' | 'verse' | 'audit' | 'texts'
 
 export function SettingsPage() {
   const { me, store, isOverseer } = useApp()
@@ -26,6 +26,7 @@ export function SettingsPage() {
             ? [
                 { value: 'tablets' as Tab, label: 'Time clock tablets' },
                 { value: 'payroll' as Tab, label: 'Payroll export' },
+                { value: 'hq' as Tab, label: 'Headquarters' },
                 { value: 'import' as Tab, label: 'Import' },
                 { value: 'rules' as Tab, label: 'Rules' },
                 { value: 'stores' as Tab, label: 'Stores' },
@@ -61,6 +62,7 @@ export function SettingsPage() {
       {tab === 'verse' && admin && <WeeklyVersesPanel />}
       {tab === 'audit' && isOverseer && <Audit storeId={admin ? null : store.id} />}
       {tab === 'texts' && admin && <TextLog />}
+      {tab === 'hq' && admin && <HqApprover />}
     </div>
   )
 }
@@ -772,5 +774,50 @@ function TextLog() {
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * The HQ timesheet approver (Dustin, Dec 21, 2026): the accountant (Corey). Headquarters staff finish their own
+ * clock-ins and clock-outs by the payroll deadline (Tuesday 12 PM; lunch is a clock-out and a clock-in), then she
+ * approves every HQ timesheet, her own included, as the final approver. Admins can look but not approve.
+ */
+function HqApprover() {
+  const q = useApi<{ approverId: number | null; people: { id: number; name: string }[] }>('/hq/approver')
+  const [pick, setPick] = useState<string | null>(null)
+  const save = useAction((userId: number | null) => api('/hq/approver', { method: 'PUT', body: { userId } }))
+  if (!q.data) return <Loading />
+  const value = pick ?? (q.data.approverId != null ? String(q.data.approverId) : '')
+  const changed = value !== (q.data.approverId != null ? String(q.data.approverId) : '')
+  return (
+    <Panel title="HQ timesheet approver">
+      <div className="flex max-w-xl flex-col gap-3 text-[13.5px]">
+        <p className="text-muted">
+          Headquarters staff finish their own clock-ins and clock-outs by the payroll deadline (Tuesday 12 PM of payday week; lunch is a clock-out and a clock-in). The approver then approves every Headquarters timesheet, their own included, as the final approver, and exports them for payroll. Admins can look but not approve. Only someone active at Headquarters can be chosen.
+        </p>
+        {q.data.people.length === 0 ? (
+          <Empty title="Nobody at Headquarters yet" icon="users" />
+        ) : (
+          <Field label="Approver">
+            <Select value={value} onChange={(e) => setPick(e.target.value)}>
+              <option value="">Nobody yet (Headquarters hours can't be approved)</option>
+              {q.data.people.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <ErrorNote error={save.error} />
+        {changed && (
+          <div>
+            <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(value ? Number(value) : null, { onSuccess: () => (setPick(null), toast('HQ timesheet approver saved.')) })}>
+              Save
+            </Button>
+          </div>
+        )}
+      </div>
+    </Panel>
   )
 }
