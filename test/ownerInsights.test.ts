@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dropInList, evaluatorPairs, normalizeTargets, payoutEstimate, riskLevel, riskSignals, succession, targetStatus, targetsFor, thanksReasons } from '../shared/ownerInsights'
+import { checkThankYou, thankYouText, THANK_YOU_MAX, dropInList, evaluatorPairs, normalizeTargets, payoutEstimate, riskLevel, riskSignals, succession, targetStatus, targetsFor, thanksReasons } from '../shared/ownerInsights'
 import { DEFAULT_INSIGHTS } from '../shared/insightSettings'
 import type { PersonFacts } from '../shared/insights'
 import { normalizeBonusSettings } from '../shared/bonus'
@@ -99,5 +99,16 @@ describe('bonus payout estimates', () => {
     const s = normalizeBonusSettings({ payouts: { barista: 5000, trainee: -1, nobody: 3 }, winnerExtraCents: 1500 })
     expect(s.payouts).toEqual({ barista: 5000 })
     expect(s.winnerExtraCents).toBe(1500)
+  })
+})
+
+describe('thank-you texts', () => {
+  it('needs a note under the limit and tidies spaces', () => {
+    expect(checkThankYou('  ')).toEqual({ ok: false, error: 'Write a note first.' })
+    expect(checkThankYou('x'.repeat(THANK_YOU_MAX + 1)).ok).toBe(false)
+    expect(checkThankYou(' Thanks   for\n picking up Saturday! ')).toEqual({ ok: true, note: 'Thanks for picking up Saturday!' })
+  })
+  it('is signed by the owner and says replies are not read', () => {
+    expect(thankYouText('Thank you, Grayson!', 'Sam Owner')).toBe('Thank you, Grayson! — Sam Owner, Shadrach’s Coffee. Replies to this number aren’t read.')
   })
 })

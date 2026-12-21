@@ -44,7 +44,7 @@ export async function checkVerification(env: Env, phone: string, code: string): 
   return data.status === 'approved'
 }
 
-export type NotificationKind = 'schedule_published' | 'time_off_decision' | 'raise_request' | 'missed_punch' | 'payroll_deadline' | 'availability_decision' | 'store_calendar' | 'schedule_deadline' | 'shift_swap' | 'covering'
+export type NotificationKind = 'schedule_published' | 'time_off_decision' | 'raise_request' | 'missed_punch' | 'payroll_deadline' | 'availability_decision' | 'store_calendar' | 'schedule_deadline' | 'shift_swap' | 'covering' | 'thank_you'
 
 /**
  * Sends a text to each person. Without Twilio configured, the message is only logged

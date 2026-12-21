@@ -9,8 +9,9 @@ import { addDays, daysBetween, todayIn, zonedToUtc } from '../../../shared/dates
 import { ROLES, type Role } from '../../../shared/constants'
 import { gradeSinceOf, waitStreak } from '../../../shared/followups'
 import { averageRating } from '../../../shared/teamRecords'
-import { evaluatorPairs, normalizeTargets, riskLevel, riskSignals, succession, targetsFor, targetStatus, thanksReasons } from '../../../shared/ownerInsights'
+import { checkThankYou, thankYouText, evaluatorPairs, normalizeTargets, riskLevel, riskSignals, succession, targetsFor, targetStatus, thanksReasons } from '../../../shared/ownerInsights'
 import { shopFacts } from '../lib/insights'
+import { notify } from '../lib/sms'
 import { shopGrades } from '../lib/shopGrades'
 import { loadShopData } from '../lib/storeData'
 import { totals } from '../../../shared/storeData'
@@ -44,11 +45,14 @@ ownerRoutes.get('/people', async (c) => {
   const today = todayIn(TZ)
   const settings = await loadSettings(db)
   const { stores, people } = await shopPeople(db)
-  const [checks, roleChanges, reviews] = await Promise.all([
+  const [checks, roleChanges, reviews, thanked] = await Promise.all([
     db.select().from(schema.followUps).where(eq(schema.followUps.kind, 'raise_check')), // D1 caps query variables, so filter in code
     db.select().from(schema.roleChanges),
     db.select().from(schema.reviews).where(gte(schema.reviews.date, addDays(today, -60))),
+    db.select({ userId: schema.notifications.userId, createdAt: schema.notifications.createdAt }).from(schema.notifications).where(eq(schema.notifications.kind, 'thank_you')),
   ])
+  const lastThanked = new Map<number, number>()
+  for (const t of thanked) lastThanked.set(t.userId, Math.max(lastThanked.get(t.userId) ?? 0, t.createdAt))
   const shops = await Promise.all(
     stores.map(async (store) => {
       const mine = people.filter((p) => p.storeId === store.id)
@@ -87,7 +91,7 @@ ownerRoutes.get('/people', async (c) => {
             settings.insights,
           )
           // Phone so the owner can call or text a thank-you (Dustin, Dec 21, 2026).
-          return { id: p.id, name: displayName(p), firstName: p.firstName, role: p.role, phone: p.phone, reasons }
+          return { id: p.id, name: displayName(p), firstName: p.firstName, role: p.role, phone: p.phone, reasons, lastThankedAt: lastThanked.get(p.id) ?? null }
         })
         .filter((x) => x.reasons.length)
       // Time in the role: since the promotion into it (a raise doesn't restart it), else since hire.
@@ -100,6 +104,33 @@ ownerRoutes.get('/people', async (c) => {
     }),
   )
   return c.json({ today, shops })
+})
+
+// ---- Thank-you texts ----
+
+/** The owner texts a thank-you from Crew's number (his own stays private). One-way: replies aren't read. Audit-logged. */
+ownerRoutes.post('/thanks', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (!user.owner) fail(403, 'Only the owner sends thank-you texts.')
+  const b = await body<{ userId?: number; note?: unknown }>(c)
+  const checked = checkThankYou(b.note)
+  if (!checked.ok) fail(400, checked.error)
+  const person = await db.query.users.findFirst({ where: eq(schema.users.id, Number(b.userId)) })
+  const shops = await allStores(db)
+  if (!person || !person.active || !shops.some((s) => s.id === person.storeId)) fail(404, 'That person isn’t at a shop.')
+  const recent = await db
+    .select({ id: schema.notifications.id })
+    .from(schema.notifications)
+    .where(and(eq(schema.notifications.userId, person!.id), eq(schema.notifications.kind, 'thank_you'), gte(schema.notifications.createdAt, Date.now() - 86_400_000)))
+  if (recent.length) fail(409, `You texted ${person!.firstName} in the last day already.`)
+  const me = await db.query.users.findFirst({ where: eq(schema.users.id, user.id) })
+  const text = thankYouText(checked.ok ? checked.note : '', me ? displayName(me) : 'The owner')
+  await notify(c.env, db, [person!.id], 'thank_you', text)
+  const row = (await db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, person!.id), eq(schema.notifications.kind, 'thank_you')))).sort((x, y) => y.createdAt - x.createdAt)[0]
+  await audit(db, user, { action: 'create', entity: 'thank_you', entityId: person!.id, storeId: person!.storeId, after: { text, status: row?.status } })
+  if (row?.status === 'failed') return c.json({ error: 'The text didn’t go through. Try again later.' }, 502)
+  return c.json({ ok: true, status: row?.status ?? 'logged', sentAt: row?.createdAt ?? Date.now() })
 })
 
 // ---- Do evaluators score the same way? ----

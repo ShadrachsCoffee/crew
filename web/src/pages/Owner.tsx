@@ -10,7 +10,7 @@ import { api, useAction, useApi, type Person } from '../lib/api'
 import { addDays, fmtDate, fmtPhone } from '../../../shared/dates'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { localToday } from '../lib/util'
-import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, toast, type Status } from '../ui/kit'
+import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Textarea, toast, type Status } from '../ui/kit'
 import { VerseCard, WeeklyVersesPanel } from './Verses'
 import { GradeBreakdown, LetterBadge, Trend, type GradesReport } from './ShopGrades'
 import { BenchPanel } from './Regional'
@@ -21,7 +21,7 @@ import { ManagerReportPage } from './ManagerReport'
 import { RegionalReportPage } from './RegionalReport'
 import type { BonusScore } from '../../../shared/bonus'
 import { AREA_LABEL } from '../../../shared/shopGrades'
-import { dropInList, type Succession, type Targets } from '../../../shared/ownerInsights'
+import { dropInList, THANK_YOU_FOOTER, THANK_YOU_MAX, type Succession, type Targets } from '../../../shared/ownerInsights'
 
 interface BonusList {
   month: string
@@ -594,7 +594,7 @@ interface PeopleData {
     team: number
     succession: Succession
     risk: { id: number; name: string; role: Role | null; level: 'at_risk' | 'watch'; signals: string[] }[]
-    thanks: { id: number; name: string; firstName: string; role: Role | null; phone: string; reasons: string[] }[]
+    thanks: { id: number; name: string; firstName: string; role: Role | null; phone: string; reasons: string[]; lastThankedAt: number | null }[]
   }[]
 }
 const useOwnerPeople = () => useApi<PeopleData>('/owner/people')
@@ -604,7 +604,8 @@ function ThanksPanel() {
   const q = useOwnerPeople()
   const rows = (q.data?.shops ?? []).flatMap((s) => s.thanks.map((t) => ({ ...t, store: s.store }))).sort((a, b) => b.reasons.length - a.reasons.length)
   const [all, setAll] = useState(false)
-  const [open, setOpen] = useState<(typeof rows)[number] | null>(null)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const open = rows.find((r) => r.id === openId) ?? null
   return (
     <Panel title="People to thank" actions={<span className="text-[12px] text-muted">A note or a stop-by goes a long way</span>}>
       {q.isLoading ? (
@@ -613,7 +614,7 @@ function ThanksPanel() {
         <div className="flex flex-col gap-2">
           {(all ? rows : rows.slice(0, 6)).map((p) => (
             <div key={p.id}>
-              <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpen(p)}>
+              <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpenId(p.id)}>
                 {p.name}
               </button>
               <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
@@ -629,12 +630,52 @@ function ThanksPanel() {
       ) : (
         <p className="text-[13.5px] text-muted">Nobody this week.</p>
       )}
-      {open && <ThankContact p={open} onClose={() => setOpen(null)} />}
+      {open && <ThankContact p={open} onClose={() => setOpenId(null)} />}
     </Panel>
   )
 }
 
-/** Who to thank, why, and how to reach them: their phone and a Text button, or open their page. */
+/** Send a thank-you from Crew's number so the owner's own number stays private. One-way: replies aren't read. */
+function ThankYouBox({ p }: { p: PeopleData['shops'][number]['thanks'][number] }) {
+  const { me } = useApp()
+  const [note, setNote] = useState('')
+  const send = useAction(() => api<{ status: 'sent' | 'logged' }>('/owner/thanks', { method: 'POST', body: { userId: p.id, note } }))
+  const today = new Date().toDateString()
+  const last = p.lastThankedAt ? new Date(p.lastThankedAt) : null
+  const lastText = last ? (last.toDateString() === today ? 'today' : fmtDate(last.toLocaleDateString('en-CA'), true)) : null
+  const recent = p.lastThankedAt != null && Date.now() - p.lastThankedAt < 86_400_000
+  return (
+    <div>
+      <Eyebrow className="mb-1">Send a thank-you from Crew</Eyebrow>
+      {lastText && <p className="mb-2 text-[12.5px] text-[var(--status-success)]">You texted {p.firstName} {lastText}.</p>}
+      {!recent && (
+        <>
+          <Textarea rows={3} maxLength={THANK_YOU_MAX} value={note} placeholder={`Thank you, ${p.firstName}…`} onChange={(e) => setNote(e.target.value)} />
+          <div className="mt-1 flex items-start justify-between gap-3">
+            <p className="text-[12px] text-muted">
+              Sent from Crew’s number, ending “— {me.user.firstName} {me.user.lastName}, Shadrach’s Coffee. {THANK_YOU_FOOTER}” Your number stays private.
+            </p>
+            <span className="shrink-0 text-[11.5px] text-faint tabular-nums">
+              {note.trim().length}/{THANK_YOU_MAX}
+            </span>
+          </div>
+          <ErrorNote error={send.error} />
+          <Button
+            className="mt-2"
+            variant="primary"
+            disabled={!note.trim()}
+            loading={send.isPending}
+            onClick={() => send.mutate(undefined, { onSuccess: (r) => (setNote(''), toast(r.status === 'sent' ? `Sent to ${p.firstName}.` : `Saved to the Text log (texting is off here).`)) })}
+          >
+            Send text
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Who to thank, why, and how to reach them: a text from Crew, their phone and a Text button, or open their page. */
 function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks'][number] & { store: string }; onClose: () => void }) {
   return (
     <Modal
@@ -657,8 +698,9 @@ function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks']
             ))}
           </ul>
         </div>
+        <ThankYouBox p={p} />
         <div>
-          <Eyebrow className="mb-1">Phone</Eyebrow>
+          <Eyebrow className="mb-1">Or from your own phone</Eyebrow>
           <div className="mb-2 text-[15px] font-medium tabular-nums">{fmtPhone(p.phone)}</div>
           <div className="flex gap-2">
             <a href={`sms:${p.phone}`} className="inline-flex items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover">
@@ -672,7 +714,7 @@ function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks']
               Copy number
             </button>
           </div>
-          <p className="mt-2 text-[12px] text-muted">Text opens Messages on a phone or a Mac; on another computer, copy the number.</p>
+          <p className="mt-2 text-[12px] text-muted">This shares your own number. Text opens Messages on a phone or a Mac; on another computer, copy the number.</p>
         </div>
       </div>
     </Modal>

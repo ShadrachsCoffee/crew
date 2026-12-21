@@ -275,3 +275,22 @@ export function payoutEstimate(
   }
   return { cents: byRole.reduce((t, r) => t + r.cents, 0), people: byRole.reduce((t, r) => t + r.people, 0), byRole }
 }
+
+// ---------------------------------------------------------------------------
+// Thank-you texts (Dustin, Dec 21, 2026): the owner writes a note on the People to thank card and Crew texts it from
+// Crew's own number, so his number isn't given out. One-way for now: replies aren't read.
+// ---------------------------------------------------------------------------
+
+export const THANK_YOU_MAX = 300
+export const THANK_YOU_FOOTER = 'Replies to this number aren’t read.'
+
+/** The note checked, or why it can't be sent. */
+export function checkThankYou(note: unknown): { ok: true; note: string } | { ok: false; error: string } {
+  const n = typeof note === 'string' ? note.trim().replace(/\s+/g, ' ') : ''
+  if (!n) return { ok: false, error: 'Write a note first.' }
+  if (n.length > THANK_YOU_MAX) return { ok: false, error: `Keep it under ${THANK_YOU_MAX} characters.` }
+  return { ok: true, note: n }
+}
+
+/** The text as the person gets it (Crew adds "Crew: " in front). */
+export const thankYouText = (note: string, from: string) => `${note} — ${from}, Shadrach’s Coffee. ${THANK_YOU_FOOTER}`
