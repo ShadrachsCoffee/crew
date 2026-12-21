@@ -3,7 +3,7 @@ import type { Role } from './constants'
 import { addDays, daysBetween, fmtDate, fmtDateLong } from './dates'
 
 // new_hire_2w / new_hire_1m are no longer created (replaced by trainee_checkin, Dec 10, 2026); kept so older rows still display.
-export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'trainee_checkin' | 'role_checkin' | 'late' | 'raise_check'
+export type FollowUpKind = 'manual' | 'new_hire_2w' | 'new_hire_1m' | 'trainee_checkin' | 'role_checkin' | 'late' | 'raise_check' | 'shop_eval'
 
 export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
   manual: 'Follow-up',
@@ -13,6 +13,7 @@ export const FOLLOW_UP_KIND_LABEL: Record<FollowUpKind, string> = {
   role_checkin: 'Check-in',
   late: 'Late clock-ins',
   raise_check: 'Raise check',
+  shop_eval: 'Shop evaluation',
 }
 
 export type RaiseDecision = 'wait' | 'recommended' | 'raised' | 'ready'

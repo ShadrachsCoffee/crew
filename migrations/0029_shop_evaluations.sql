@@ -1,0 +1,30 @@
+CREATE TABLE `shop_evaluations` (
+	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+	`store_id` integer NOT NULL,
+	`visit_date` text NOT NULL,
+	`visit_min` integer,
+	`announced` integer DEFAULT false NOT NULL,
+	`evaluator_id` integer NOT NULL,
+	`manager_on_duty_id` integer,
+	`manager_on_duty` text,
+	`cars_in_line` integer,
+	`car_seconds` text NOT NULL,
+	`scores` text NOT NULL,
+	`stars` text NOT NULL,
+	`item_notes` text NOT NULL,
+	`fines` text NOT NULL,
+	`doing_well` text,
+	`must_improve` text,
+	`improve_by` text,
+	`notes` text,
+	`average` real,
+	`letter` text,
+	`categories` text NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer,
+	FOREIGN KEY (`store_id`) REFERENCES `stores`(`id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`evaluator_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action,
+	FOREIGN KEY (`manager_on_duty_id`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
+);
+--> statement-breakpoint
+CREATE INDEX `shop_evaluations_store_date` ON `shop_evaluations` (`store_id`,`visit_date`);

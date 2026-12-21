@@ -1,4 +1,5 @@
 import { DEFAULT_SHOP_GRADES, type ShopGradeSettings } from './shopGrades'
+import { DEFAULT_EVAL_SETTINGS, type EvalSettings } from './evaluations'
 import { DEFAULT_FOLLOW_UP_RULES, type FollowUpRules } from './followups'
 import { DEFAULT_INSIGHTS, type InsightSettings } from './insightSettings'
 import { DEFAULT_COVERING, type CoveringSettings } from './covering'
@@ -133,6 +134,7 @@ export interface Settings {
   shopGrades: ShopGradeSettings // docs/shop-grades.md weights and targets (weights decided by Dustin, Dec 17, 2026)
   /** Most people at each position at once: per window and per hot bar, the others per shop (shared/shopLayout.ts). */
   stationCaps: Record<Position, number>
+  evaluations: EvalSettings // docs/shop-evaluations.md (placeholders for the owner)
   adminTime: AdminTimeSettings // docs/manager-admin-time.md
   touchpoint: {
     oldMenuGroups: Record<string, DrinkType> // All Options before August 2026: size group → drink type (docs/touchpoint-import.md)
@@ -157,6 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shopReport: DEFAULT_SHOP_REPORT,
   shopGrades: DEFAULT_SHOP_GRADES,
   stationCaps: { window: 1, hot_bar: 2, middle: 4, line_buster: 4, floater: 1 }, // decided by Dustin, Dec 17, 2026
+  evaluations: DEFAULT_EVAL_SETTINGS,
   reviews: { traineeReviewDays: 90, reviewDays: 180, dueSoonDays: 14, areas: ['Speed', 'Quality', 'Teamwork', 'Reliability'] },
   scheduling: {
     weeksAhead: 13,

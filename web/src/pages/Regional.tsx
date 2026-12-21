@@ -84,6 +84,7 @@ export function RegionalPage() {
     { label: adminTime.data?.toApprove === 1 ? 'week of manager admin time' : 'weeks of manager admin time', n: adminTime.data?.toApprove ?? 0, go: () => navigate('/approvals/admin-time') },
     { label: me.transferIssues === 1 ? "transfer that doesn't match" : "transfers that don't match", n: me.transferIssues, go: () => navigate('/reports/orders') },
     { label: overdueStores === 1 ? 'store with a schedule overdue' : 'stores with a schedule overdue', n: overdueStores, go: () => navigate('/reports/shops') },
+    { label: me.evalsDue === 1 ? 'shop to evaluate this month' : 'shops to evaluate this month', n: me.evalsDue, go: () => navigate('/evaluations') },
   ].filter((x) => x.n > 0)
   const managerChecks = stores.filter((x) => x.s.managerRaiseCheck)
   const shown = gradeOf == null ? null : grades.data?.shops.find((g) => g.storeId === gradeOf)

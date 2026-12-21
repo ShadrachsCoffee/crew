@@ -362,7 +362,7 @@ export const followUps = sqliteTable('follow_ups', {
   userId: integer('user_id').notNull().references(() => users.id),
   storeId: integer('store_id').notNull().references(() => stores.id),
   // manual, or created automatically: new_hire_2w, new_hire_1m, trainee_checkin, role_checkin, late, raise_check (shared/followups.ts)
-  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late', 'raise_check'] }).notNull().default('manual'),
+  kind: text('kind', { enum: ['manual', 'new_hire_2w', 'new_hire_1m', 'trainee_checkin', 'role_checkin', 'late', 'raise_check', 'shop_eval'] }).notNull().default('manual'),
   // Who acts on it: the store manager, or the regional manager (raise checks for a store manager).
   audience: text('audience', { enum: ['manager', 'regional'] }).notNull().default('manager'),
   // Raise checks: how it was closed. wait = look again later (a new raise check is created); recommended = a raise
@@ -1074,4 +1074,41 @@ export const trainingEntries = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('training_entries_user').on(t.userId, t.date)],
+)
+
+/** Monthly shop evaluations (docs/shop-evaluations.md, Dec 21, 2026): a regional manager or admin walks the shop with
+ *  the printed sheet and enters the scores. Item scores, stars and notes are kept as entered; the grade is worked out
+ *  from them (shared/evaluations.ts) and stored so history doesn't change if the items do. Never deleted. */
+export const shopEvaluations = sqliteTable(
+  'shop_evaluations',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    visitDate: text('visit_date').notNull(),
+    visitMin: integer('visit_min'), // minutes after midnight, store time
+    announced: integer('announced', { mode: 'boolean' }).notNull().default(false),
+    evaluatorId: integer('evaluator_id')
+      .notNull()
+      .references(() => users.id),
+    managerOnDutyId: integer('manager_on_duty_id').references(() => users.id),
+    managerOnDuty: text('manager_on_duty'), // free text when the person isn't in Crew
+    carsInLine: integer('cars_in_line'),
+    carSeconds: text('car_seconds', { mode: 'json' }).$type<number[]>().notNull(),
+    scores: text('scores', { mode: 'json' }).$type<Record<string, number | null>>().notNull(),
+    stars: text('stars', { mode: 'json' }).$type<string[]>().notNull(),
+    itemNotes: text('item_notes', { mode: 'json' }).$type<Record<string, string>>().notNull(),
+    fines: text('fines', { mode: 'json' }).$type<{ kind: string; count: number }[]>().notNull(),
+    doingWell: text('doing_well'),
+    mustImprove: text('must_improve'),
+    improveBy: text('improve_by'),
+    notes: text('notes'),
+    average: real('average'),
+    letter: text('letter'),
+    categories: text('categories', { mode: 'json' }).$type<{ key: string; average: number | null; grade: number | null }[]>().notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [index('shop_evaluations_store_date').on(t.storeId, t.visitDate)],
 )

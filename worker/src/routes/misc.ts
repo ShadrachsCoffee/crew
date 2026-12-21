@@ -35,6 +35,7 @@ import { autoRules } from '../../../shared/autoSchedule'
 import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
+import { evalsDueCount } from './evaluations'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
@@ -75,6 +76,7 @@ meRoutes.get('/', async (c) => {
     // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
+    evalsDue: await evalsDueCount(db, user),
     transfersToPrice: await transfersToPrice(db, user),
     swapsWaiting: await swapsWaiting(db, user),
     authMode: c.env.AUTH_MODE,

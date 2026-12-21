@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { PersonPrintPage, StoreDataPrintPage } from './pages/Print'
+import { EvaluationPrintPage } from './pages/EvaluationPrint'
+import { EvaluationFormPage, EvaluationPage, EvaluationsPage } from './pages/Evaluations'
 import { PersonPage } from './pages/Person'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ACCESS_LABEL } from '../../shared/constants'
@@ -109,6 +111,8 @@ function Authed() {
         <Switch>
           <Route path="/print/person/:id" component={PersonPrintPage} />
           {ctx.isManager || ctx.isOverseer ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
+          {ctx.isOverseer || ctx.me.user.access === 'manager' ? <Route path="/print/evaluation/:id" component={EvaluationPrintPage} /> : null}
+          {ctx.isOverseer ? <Route path="/print/evaluation" component={EvaluationPrintPage} /> : null}
           {ctx.isOverseer ? <Route path="/print/owner-report">{() => <OwnerReportPage />}</Route> : null}
           <Route>
             <Redirect to="/" />
@@ -127,6 +131,10 @@ function Authed() {
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
           {/* Reports (one menu item with tabs) for regionals and admins; the old links land on the right tab. */}
           {ctx.isOverseer && <Route path="/reports/:tab?" component={ReportsPage} />}
+          {ctx.isOverseer && <Route path="/evaluations/new" component={EvaluationFormPage} />}
+          {ctx.isOverseer && <Route path="/evaluations/:id/edit" component={EvaluationFormPage} />}
+          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/evaluations/:id" component={EvaluationPage} />}
+          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/evaluations" component={EvaluationsPage} />}
           {ctx.isOverseer && <Route path="/payroll-report">{() => <Redirect to="/reports/payroll" replace />}</Route>}
           {ctx.isOverseer && <Route path="/manager-report">{() => <Redirect to="/reports/managers" replace />}</Route>}
           {ctx.isOverseer && <Route path="/shop-report">{() => <Redirect to="/reports/shops" replace />}</Route>}
@@ -205,6 +213,8 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         { href: '/regional', label: 'Overview', icon: 'chart', mobile: true },
         { href: '/approvals', label: 'Approvals', icon: 'check', count: (raises.data?.filter((r) => r.canDecide).length ?? 0) + (adminTime.data?.toApprove ?? 0) },
         { href: '/reports', label: 'Reports', icon: 'file', count: me.transferIssues },
+        // Monthly shop evaluations (docs/shop-evaluations.md): the count is shops not evaluated yet this month.
+        { href: '/evaluations', label: 'Shop evaluations', icon: 'store', count: me.evalsDue },
         // Holidays, special hours and promos are set for many stores at once, so they sit with the regional's pages.
         { href: '/calendar', label: 'Hours & events', icon: 'calendar' },
       ],
@@ -223,6 +233,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         ...(isOverseer ? [] : [{ href: '/calendar', label: 'Store calendar', icon: 'calendar' }]),
         { href: '/store-data', label: 'Store data', icon: 'trending' },
+        ...(!isOverseer && me.user.access === 'manager' ? [{ href: '/evaluations', label: 'Evaluations', icon: 'store' }] : []),
       ],
     })
   }
