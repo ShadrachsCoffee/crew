@@ -1,7 +1,7 @@
 # Crew roadmap: from the prototype to the real app
 
 **Owner of this file:** Dustin Laster. **Approver:** Robby Myers.
-**Last updated:** December 17, 2026
+**Last updated:** December 21, 2026
 
 This file answers three questions: **what's done, what's waiting on Robby, and what comes next.** Update it whenever a branch is merged or a decision is made.
 
@@ -90,7 +90,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 | `docs/auto-schedule.md` | Draft-week generator | Built on `dustin-1211` (Dustin asked Dec 11); confirm with Robby. Sales-based parts wait for Touchpoint |
 | `docs/orders.md` | Warehouse orders and transfers between shops | Orders built on `dustin-1215` (Dustin, Dec 15); transfers next; confirm with Robby |
 
-### On `dustin-1216`
+### Merged to `main` from `dustin-1216` (PR #12) and `dustin-1217` (PR #16, Dec 21, 2026; migrations 0027 and 0028 applied to crew-live by the deploy)
 - [x] Manager dashboard (Dec 16): "Needs your attention" moved to the top, right under the deadline and payroll notices, with attendance to review in it (up to 5 rows per section, See all for the rest); the count tiles are gone; the deadline notice offers **Generate draft** when auto-schedule is on; a **My admin time** card (clocked in or not, this week's hours, last week's approval); "Today" shows today's schedule only (the kiosk's "on the clock" is hidden until Robby decides on the kiosk)
 
 - [x] Auto-schedule and split availability (Dec 16): no shift under 3 hours and 8 hours a day at most (hard rules for auto-schedule, warnings with Schedule anyway for hand-built shifts); two shifts a day allowed; extras fitted inside availability; opening/closing spots split between two people
