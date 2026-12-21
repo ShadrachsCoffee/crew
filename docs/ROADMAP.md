@@ -25,18 +25,18 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 ## What's left *(tidied Dec 21, 2026)*
 
 ### 1. This branch
-- [ ] Push `dustin-1221`, open a pull request with Robby's update, and merge (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording). Migrations 0029 and 0030 apply with the deploy
+- [x] Pushed `dustin-1221` and merged it (PR #18, Dec 21; Robby's update is the PR description) (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording, HQ payroll). Migrations 0029 and 0030 applied by the deploy
 
 ### Go-live plan *(Dustin, Dec 21, 2026)*
 Headquarters first, then one shop for a month, then every shop.
 
 **Phase 1: Headquarters, Mon Jan 4 – Sun Jan 17, 2027** (exactly one pay period: staff finish their time by **Tue Jan 19, 12 PM**; Corey approves; payday **Fri Jan 22**)
 - [x] HQ approver screen (Settings → Headquarters) and Corey's pay-period view (Dec 21)
-- [ ] Merge `dustin-1221` (placing people at Headquarters is on it)
+- [x] Merged `dustin-1221` (PR #18, Dec 21)
 - [ ] Add people on live Crew: Larry, Nathan (tick his shops), Corey and Caroline (Location → Headquarters; hourly wage if their pay should show on the payroll report), the owner if he starts now; choose Corey in Settings → Headquarters
 - [ ] Decide who clocks in (hourly HQ staff; salaried admins probably not)
 - [ ] Everyone signs in on their own phone and adds Crew to their home screen (a sign-in lasts 30 days)
-- [ ] One-page guide: sign in, clock in and out (lunch: clock out and back in), day notes, time off; for Corey, approving and exporting
+- [x] One-page guide (`docs/guides/headquarters.md`, Dec 21): sign in, clock in and out (lunch: clock out and back in), day notes, time off, the Tuesday deadline; for Corey, approving and exporting
 - [ ] Keep today's timekeeping as a backup for the two weeks; on Jan 19 Corey compares Crew's export with it (this also settles the payroll export format)
 - [ ] Start Twilio business-texting registration (A2P 10DLC) now: 1–3 weeks; needed for the shop
 
@@ -193,7 +193,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Covering for the store manager (Dec 16, `docs/covering.md`): Store settings → Covering names an Assistant Manager for set dates; while covering they approve time off, swaps and availability, build and publish the schedule, review attendance and fix and approve timesheets, without wages, team pages or anything about themselves or the store manager. Open question 8 closed
 - [x] Team insights (Dec 16, `docs/team-insights.md`): from timecards, the schedule and swaps, a **Ready for the next role?** check on the person page and in every raise check, suggested review ratings (Reliability) and tap-to-add sentences, the person's last 90 days, and up to 5 weekly **Suggestions** on the Dashboard (attendance slipping, hours, one person on a position, stalled, bench, say thanks) with Got it. Readiness criteria are Dustin's defaults in Settings; **owner to confirm**. Speed and Quality wait for Touchpoint sales. Also a **Trends** panel on each person page: 6 months of shifts, positions and on time, review averages over time, and attendance 30 days before and after each coaching note
 
-### On `dustin-1221` (Dec 21, 2026; not merged yet)
+### Merged to `main` from `dustin-1221` (PR #18, Dec 21, 2026; migrations 0029 and 0030 applied to crew-live by the deploy)
 - [x] Monthly shop evaluations (Dec 21, `shop-evaluations.md`): the owner's evaluation scorecard grouped by his bonus categories, printed with Crew's details filled in, scores entered in Crew, 1s become follow-ups, one per shop each month with a count in the regional's menu and Needs you. Migration 0029. Owner to approve the items, the 1/3/5 descriptions, car-time cut-offs and fine points
 - [x] Shop bonus (Dec 21, `shop-bonus.md`): the owner's monthly score (labor rate from Touchpoint or set by the regional, four categories from the evaluation, fines, complaint log), Team A/B standings and a quarter view. Migration 0030. Owner to set labor cut-offs, fine points and the bonus amounts (payouts not worked out yet)
 - [x] Headquarters (Dec 21): admins, regionals and HQ staff are placed at Headquarters when added; Team → Headquarters lists everyone there
