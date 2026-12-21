@@ -1,4 +1,5 @@
 import { BirthdayHeaderBadge } from './Birthdays'
+import { Avatar } from '../ui/Avatar'
 import { useMemo, useState } from 'react'
 import { SwapApprovals } from './Swaps'
 import { POSITION_BASE, POSITION_LABEL, POSITION_SHORT, ROLE_LABEL, ROLES, SHIFT_POSITIONS, type Role, type ShiftPosition } from '../../../shared/constants'
@@ -194,8 +195,13 @@ export function SchedulePage() {
               return (
                 <tr key={p.id} className="border-b border-line last:border-b-0">
                   <td className="sticky left-0 z-10 bg-surface px-2 py-2 align-top xl:px-3">
-                    <div className="break-words text-[14px] font-medium leading-snug sm:truncate">{p.name}</div>
-                    <div className="text-[12px] text-muted">{p.role ? ROLE_LABEL[p.role] : '—'}</div>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Avatar id={p.id} name={p.name} size="sm" className="hidden sm:inline-flex" />
+                      <div className="min-w-0">
+                        <div className="break-words text-[14px] font-medium leading-snug sm:truncate">{p.name}</div>
+                        <div className="text-[12px] text-muted">{p.role ? ROLE_LABEL[p.role] : '—'}</div>
+                      </div>
+                    </div>
                     {d.preferences[p.id] && preferenceSummary(d.preferences[p.id]) !== 'No strong preferences' && <div className="mt-0.5 hidden truncate text-[11px] text-faint 2xl:block" title={preferenceSummary(d.preferences[p.id])}>{preferenceSummary(d.preferences[p.id])}</div>}
                   </td>
                   {d.days.map((day) => {

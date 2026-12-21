@@ -1,5 +1,6 @@
 import { TrainingPanel } from './Training'
 import { ScorecardPanel } from './Scorecard'
+import { ProfileCard } from './Profile'
 // The person page (docs/team-records.md §4): everything about one team member, plus reviews and coaching notes.
 import { birthdayText } from '../../../shared/birthdays'
 import { useEffect, useState } from 'react'
@@ -298,6 +299,9 @@ export function PersonPage() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
+          <Panel title={`About ${p.firstName}`}>
+            <ProfileCard id={p.id} />
+          </Panel>
           {d.bench && (
             <Panel
               title="Leadership bench"

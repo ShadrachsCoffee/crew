@@ -3,6 +3,8 @@
 // evaluations, the Shop Bonus Program and the leadership bench. No schedules, time off or timesheets (the server
 // keeps him off those too: worker/src/lib/owner.ts). He can do shop evaluations, change the bonus rules and choose
 // the weekly verse, and every page prints.
+import { Avatar, WithPhoto } from '../ui/Avatar'
+import { PersonIntro } from './Profile'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { useApp } from '../App'
@@ -10,7 +12,7 @@ import { api, useAction, useApi, type Person } from '../lib/api'
 import { addDays, fmtDate, fmtPhone } from '../../../shared/dates'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { localToday } from '../lib/util'
-import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Textarea, toast, type Status } from '../ui/kit'
+import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Panel, Pill, Textarea, toast, type Status } from '../ui/kit'
 import { VerseCard, WeeklyVersesPanel } from './Verses'
 import { GradeBreakdown, LetterBadge, Trend, type GradesReport } from './ShopGrades'
 import { BenchPanel } from './Regional'
@@ -102,13 +104,16 @@ export function PersonSearch() {
                 key={r.id}
                 type="button"
                 onClick={() => navigate(`/team/${r.id}`)}
-                className="flex w-full cursor-pointer flex-col items-start border-b border-line px-3 py-2 text-left last:border-0 hover:bg-hover"
+                className="flex w-full cursor-pointer items-center gap-2.5 border-b border-line px-3 py-2 text-left last:border-0 hover:bg-hover"
               >
-                <span className="text-[13.5px] font-medium">
-                  {r.name}
-                  {!r.active && <span className="ml-1.5 text-[12px] font-normal text-muted">(left)</span>}
+                <Avatar id={r.id} name={r.name} />
+                <span className="flex min-w-0 flex-col items-start">
+                  <span className="text-[13.5px] font-medium">
+                    {r.name}
+                    {!r.active && <span className="ml-1.5 text-[12px] font-normal text-muted">(left)</span>}
+                  </span>
+                  <span className="text-[12px] text-muted">{[r.role, r.storeName].filter(Boolean).join(' · ')}</span>
                 </span>
-                <span className="text-[12px] text-muted">{[r.role, r.storeName].filter(Boolean).join(' · ')}</span>
               </button>
             ))
           ) : (
@@ -522,7 +527,9 @@ export function OwnerShopPage({ params }: { params: { id: string } }) {
                     onClick={() => navigate(`/team/${p.id}`)}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 border-b border-line px-4 py-2 text-left last:border-0 hover:bg-hover"
                   >
-                    <span className="text-[13.5px] font-medium">{p.name}</span>
+                    <span className="text-[13.5px] font-medium">
+                      <WithPhoto id={p.id} name={p.name} size="xs" />
+                    </span>
                     <span className="text-[12px] text-muted">
                       {p.role ? ROLE_LABEL[p.role] : ''}
                       {p.hireDate ? ` · since ${fmtDate(p.hireDate, true)}` : ''}
@@ -600,12 +607,19 @@ interface PeopleData {
 const useOwnerPeople = () => useApi<PeopleData>('/owner/people')
 
 /** People to thank: promotions, work anniversaries, picking up shifts, perfect attendance, a standout review. */
+/** Clear someone off People to thank without thanking them (no reason asked); they stay off for 30 days. */
+function useDismissThanks() {
+  const run = useAction((userId: number) => api('/owner/thanks/dismiss', { method: 'POST', body: { userId } }))
+  return (p: { id: number; firstName: string }) => run.mutate(p.id, { onSuccess: () => toast(`${p.firstName} is off the list for 30 days.`), onError: (e) => toast(e.message) })
+}
+
 function ThanksPanel() {
   const q = useOwnerPeople()
   const rows = (q.data?.shops ?? []).flatMap((s) => s.thanks.map((t) => ({ ...t, store: s.store }))).sort((a, b) => b.reasons.length - a.reasons.length)
   const [all, setAll] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
   const open = rows.find((r) => r.id === openId) ?? null
+  const dismiss = useDismissThanks()
   return (
     <Panel title="People to thank" actions={<span className="text-[12px] text-muted">A note or a stop-by goes a long way</span>}>
       {q.isLoading ? (
@@ -613,12 +627,18 @@ function ThanksPanel() {
       ) : rows.length ? (
         <div className="flex flex-col gap-2">
           {(all ? rows : rows.slice(0, 6)).map((p) => (
-            <div key={p.id}>
-              <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpenId(p.id)}>
-                {p.name}
+            <div key={p.id} className="flex items-start gap-2.5">
+              <button type="button" className="cursor-pointer" onClick={() => setOpenId(p.id)} aria-label={`Thank ${p.name}`}>
+                <Avatar id={p.id} name={p.name} />
               </button>
-              <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
-              <div className="text-[12.5px] text-muted">{p.reasons.join(' · ')}</div>
+              <div className="min-w-0">
+                <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpenId(p.id)}>
+                  {p.name}
+                </button>
+                <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
+                <div className="text-[12.5px] text-muted">{p.reasons.join(' · ')}</div>
+              </div>
+              <IconButton icon="x" label={`Clear ${p.firstName} from the list`} className="ml-auto shrink-0 print:hidden" onClick={() => dismiss(p)} />
             </div>
           ))}
           {rows.length > 6 && (
@@ -677,19 +697,25 @@ function ThankYouBox({ p }: { p: PeopleData['shops'][number]['thanks'][number] }
 
 /** Who to thank, why, and how to reach them: a text from Crew, their phone and a Text button, or open their page. */
 function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks'][number] & { store: string }; onClose: () => void }) {
+  const dismiss = useDismissThanks()
   return (
     <Modal
       open
       onClose={onClose}
       title={p.name}
       footer={
-        <Link href={`/team/${p.id}`} className="text-[13px] text-accent" onClick={onClose}>
-          Open their page →
-        </Link>
+        <div className="flex w-full items-center justify-between gap-3">
+          <Button variant="ghost" size="sm" onClick={() => (dismiss(p), onClose())}>
+            Clear from list
+          </Button>
+          <Link href={`/team/${p.id}`} className="text-[13px] text-accent" onClick={onClose}>
+            Open their page →
+          </Link>
+        </div>
       }
     >
       <div className="flex flex-col gap-4 text-[13.5px]">
-        <div className="text-muted">{[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(' · ')}</div>
+        <PersonIntro id={p.id} name={p.name} sub={[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(' · ')} />
         <div>
           <Eyebrow className="mb-1">Why thank {p.firstName}</Eyebrow>
           <ul className="ml-5 list-disc">
@@ -759,7 +785,7 @@ function SuccessionPanel() {
                       {x.manager ? (
                         <>
                           <Link href={`/team/${x.manager.id}`} className="hover:underline">
-                            {x.manager.name}
+                            <WithPhoto id={x.manager.id} name={x.manager.name} size="xs" />
                           </Link>
                           {x.manager.months != null && <div className="text-[12px] text-muted">{x.manager.months < 12 ? `${x.manager.months} months` : `${Math.floor(x.manager.months / 12)}+ years`} as manager</div>}
                         </>
@@ -772,7 +798,7 @@ function SuccessionPanel() {
                         ? x.assistants.map((a) => (
                             <div key={a.id}>
                               <Link href={`/team/${a.id}`} className="hover:underline">
-                                {a.name}
+                                <WithPhoto id={a.id} name={a.name} size="xs" />
                               </Link>
                               {a.ready && <span className="ml-1 text-[12px] text-[var(--status-success)]">ready</span>}
                             </div>
@@ -833,9 +859,10 @@ function AtRiskPanel() {
           </div>
           <div className="flex flex-col gap-2">
             {(all ? rows : rows.slice(0, 8)).map((r) => (
-              <div key={r.id} className="flex items-start gap-2">
-                <Pill status={r.level === 'at_risk' ? 'accent' : 'warning'}>{r.level === 'at_risk' ? 'At risk' : 'Watch'}</Pill>
+              <div key={r.id} className="flex items-start gap-2.5">
+                <Avatar id={r.id} name={r.name} />
                 <div className="min-w-0">
+                  <Pill status={r.level === 'at_risk' ? 'accent' : 'warning'}>{r.level === 'at_risk' ? 'At risk' : 'Watch'}</Pill>{' '}
                   <Link href={`/team/${r.id}`} className="text-[13.5px] font-medium hover:underline">
                     {r.name}
                   </Link>

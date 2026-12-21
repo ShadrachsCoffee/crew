@@ -116,7 +116,7 @@ meRoutes.get('/schedule', async (c) => {
   // Coworkers on the same days (first names only), so people know who they're working with.
   const coworkers = visible.length
     ? await db
-        .select({ s: schema.shifts, firstName: schema.users.firstName })
+        .select({ s: schema.shifts, firstName: schema.users.firstName, lastName: schema.users.lastName })
         .from(schema.shifts)
         .innerJoin(schema.users, eq(schema.users.id, schema.shifts.userId))
         .where(and(inArray(schema.shifts.storeId, [...new Set(visible.map((s) => s.storeId))]), inArray(schema.shifts.date, [...new Set(visible.map((s) => s.date))])))
@@ -158,6 +158,8 @@ meRoutes.get('/schedule', async (c) => {
         storeName: st.name,
         trainer: s.trainerId ? (trainerNames.get(s.trainerId) ?? null) : null,
         with: coworkers.filter((x) => x.s.date === s.date && x.s.storeId === s.storeId && x.s.userId !== user.id && x.s.startsAt < s.endsAt && s.startsAt < x.s.endsAt).map((x) => x.firstName),
+        // The same people with their ids, for their photos (docs/profiles.md).
+        withPeople: coworkers.filter((x) => x.s.date === s.date && x.s.storeId === s.storeId && x.s.userId !== user.id && x.s.startsAt < s.endsAt && s.startsAt < x.s.endsAt).map((x) => ({ id: x.s.userId, name: `${x.firstName} ${x.lastName}` })),
       }
     }),
     timeOff,

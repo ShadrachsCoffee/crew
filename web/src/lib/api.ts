@@ -156,6 +156,8 @@ export interface Person {
   lastReviewDate: string | null
   lastRaiseDate: string | null
   wageCents: number | null
+  bio?: string | null
+  photoAt?: number | null
   hasPin: boolean
   active: boolean
   canOrder: boolean | null // warehouse orders: the manager's switch (null = by role)

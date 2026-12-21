@@ -218,6 +218,13 @@
       "when": 1797881374248,
       "tag": "0030_shop_bonus",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797887542368,
+      "tag": "0031_profiles",
+      "breakpoints": true
     }
   ]
 }

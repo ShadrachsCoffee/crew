@@ -1,4 +1,5 @@
 import { useRoleWages, wageForRole } from './Promote'
+import { Avatar } from '../ui/Avatar'
 import { PromoteNow } from './Promote'
 import { BirthdayField } from './Birthdays'
 import { useEffect, useState } from 'react'
@@ -96,6 +97,7 @@ export function TeamPage() {
               <Row
                 key={p.id}
                 onClick={() => (p.storeId != null && p.id !== me.user.id ? navigate(`/team/${p.id}`) : setSelected(p))}
+                lead={<Avatar id={p.id} name={p.name} photoAt={p.photoAt ?? null} />}
                 actions={
                   scope === 'store' && p.active ? (
                     <Button size="sm" variant="ghost" onClick={() => setPrefsFor(p)}>

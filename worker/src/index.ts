@@ -36,6 +36,7 @@ import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
 import { ownerGuard } from './lib/owner'
 import { ownerRoutes } from './routes/owner'
+import { profileRoutes } from './routes/profile'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -98,6 +99,7 @@ app.route('/store-data', storeDataRoutes)
 app.route('/evaluations', evaluationRoutes)
 app.route('/bonus', bonusRoutes)
 app.route('/owner', ownerRoutes)
+app.route('/profile', profileRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {

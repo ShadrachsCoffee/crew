@@ -45,14 +45,17 @@ ownerRoutes.get('/people', async (c) => {
   const today = todayIn(TZ)
   const settings = await loadSettings(db)
   const { stores, people } = await shopPeople(db)
-  const [checks, roleChanges, reviews, thanked] = await Promise.all([
+  const [checks, roleChanges, reviews, thanked, dismissed] = await Promise.all([
     db.select().from(schema.followUps).where(eq(schema.followUps.kind, 'raise_check')), // D1 caps query variables, so filter in code
     db.select().from(schema.roleChanges),
     db.select().from(schema.reviews).where(gte(schema.reviews.date, addDays(today, -60))),
     db.select({ userId: schema.notifications.userId, createdAt: schema.notifications.createdAt }).from(schema.notifications).where(eq(schema.notifications.kind, 'thank_you')),
+    // People the owner cleared off the list without thanking them (no reason asked).
+    db.select({ entityId: schema.auditLog.entityId, at: schema.auditLog.at }).from(schema.auditLog).where(and(eq(schema.auditLog.entity, 'thank_you'), eq(schema.auditLog.action, 'dismiss'), gte(schema.auditLog.at, Date.now() - 30 * 86_400_000))),
   ])
   const lastThanked = new Map<number, number>()
   for (const t of thanked) lastThanked.set(t.userId, Math.max(lastThanked.get(t.userId) ?? 0, t.createdAt))
+  const dismissedIds = new Set(dismissed.map((d) => Number(d.entityId)))
   const shops = await Promise.all(
     stores.map(async (store) => {
       const mine = people.filter((p) => p.storeId === store.id)
@@ -94,7 +97,7 @@ ownerRoutes.get('/people', async (c) => {
           return { id: p.id, name: displayName(p), firstName: p.firstName, role: p.role, phone: p.phone, reasons, lastThankedAt: lastThanked.get(p.id) ?? null }
         })
         // Anyone he's texted a thank-you in the last 30 days comes off the list (Dustin, Dec 21, 2026).
-        .filter((x) => x.reasons.length && !(x.lastThankedAt && Date.now() - x.lastThankedAt < 30 * 86_400_000))
+        .filter((x) => x.reasons.length && !dismissedIds.has(x.id) && !(x.lastThankedAt && Date.now() - x.lastThankedAt < 30 * 86_400_000))
       // Time in the role: since the promotion into it (a raise doesn't restart it), else since hire.
       const inRoleSince = (p: User) => roleChanges.filter((r) => r.userId === p.id && r.toRole === p.role).sort((a, b) => b.date.localeCompare(a.date))[0]?.date ?? p.hireDate
       const line = succession(
@@ -110,6 +113,18 @@ ownerRoutes.get('/people', async (c) => {
 // ---- Thank-you texts ----
 
 /** The owner texts a thank-you from Crew's number (his own stays private). One-way: replies aren't read. Audit-logged. */
+/** Clear someone off People to thank without thanking them, for 30 days (Dustin, Dec 21, 2026). No reason asked. */
+ownerRoutes.post('/thanks/dismiss', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (!user.owner) fail(403, 'Only the owner keeps this list.')
+  const b = await body<{ userId?: number }>(c)
+  const person = await db.query.users.findFirst({ where: eq(schema.users.id, Number(b.userId)) })
+  if (!person) fail(404, 'Person not found.')
+  await audit(db, user, { action: 'dismiss', entity: 'thank_you', entityId: person.id, storeId: person.storeId })
+  return c.json({ ok: true })
+})
+
 ownerRoutes.post('/thanks', async (c) => {
   const db = c.get('db')
   const user = c.get('user')

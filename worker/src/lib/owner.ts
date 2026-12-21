@@ -29,10 +29,11 @@ const OFF_LIMITS = [
 /** What the owner may change. Everything else is read-only for him. */
 export function ownerMayWrite(method: string, path: string): boolean {
   if (path === '/me/birthday') return true
+  if (/^\/profile\/\d+\/(photo|bio)$/.test(path)) return true // his own only: routes/profile.ts checks canEditProfile
   if (path === '/evaluations' || /^\/evaluations\/\d+$/.test(path) || path === '/evaluations/printed') return method === 'POST' || method === 'PUT'
   if (path === '/bonus/settings') return method === 'PUT'
   if (path === '/owner/targets') return method === 'PUT' // yearly targets (docs/owner.md §5)
-  if (path === '/owner/thanks') return method === 'POST' // thank-you texts from Crew's number (docs/owner.md §5)
+  if (path === '/owner/thanks' || path === '/owner/thanks/dismiss') return method === 'POST' // thank-you texts from Crew's number (docs/owner.md §5)
   if (path.startsWith('/verses/')) return true
   if (path.endsWith('/printed')) return method === 'POST'
   return false
