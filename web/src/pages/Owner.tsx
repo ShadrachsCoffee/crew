@@ -808,7 +808,7 @@ export function OwnerVersePage() {
     <div className="animate-fade-in">
       <PageHeader
         title="Weekly verse"
-        subtitle="One King James Version verse each week, the same at every shop"
+        subtitle="One Bible verse each week, the same at every shop"
       />
       <WeeklyVersesPanel />
     </div>
