@@ -1,6 +1,6 @@
 # Crew roadmap: from the prototype to the real app
 
-**Owner of this file:** Dustin Laster. **Approver:** Robby Myers.
+**Owner of this file:** Dustin Laster. **Product lead:** Robby Myers (kept up to date with an update per branch).
 **Last updated:** December 21, 2026
 
 This file answers three questions: **what's left, what's waiting on whom, and what's done.** Update it whenever a branch is merged or a decision is made.
@@ -12,7 +12,7 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 1. **The prototype is the idea board.** `reference/Crew Scheduler.html` is where features were tried out. It's never copied as code.
 2. **Specs carry the idea into the repo.** Each feature gets a spec in `docs/` describing what it should do, with its open questions.
 3. **Dustin works on a dated branch cut from the latest `main`**, named `dustin-MMDD`. Each branch builds its own **Preview** with demo data. Reload a preview's demo data at most once a day, early (one reload is about 42,000 of the 100,000 free daily D1 row writes; the limit resets at midnight UTC, 6 PM Central).
-4. **When a branch is done, it becomes a pull request into `main`.** Robby reviews it, answers the open questions, and merges what he approves. Merging to `main` deploys to the live site, and the deploy applies new migrations to `crew-live`.
+4. **When a branch is done, it becomes a pull request into `main`.** *(Dec 21, 2026)* Dustin merges it himself; Robby no longer has to approve first. Each branch gets a short update for Robby (what's new, what changes on the live site, what needs his eye), in the pull request and sent to him. Merging to `main` deploys to the live site, and the deploy applies new migrations to `crew-live`.
 5. **After a merge,** tick items off below and start the next dated branch from the new `main`.
 
 **Rules**
@@ -25,7 +25,7 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 ## What's left *(tidied Dec 21, 2026)*
 
 ### 1. This branch
-- [ ] Push `dustin-1221` and open a pull request for Robby (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording). Migrations 0029 and 0030 apply with the deploy
+- [ ] Push `dustin-1221`, open a pull request with Robby's update, and merge (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording). Migrations 0029 and 0030 apply with the deploy
 
 ### 2. Waiting on the owner (Crew works with placeholders until then)
 - [ ] Shop evaluations: approve the items, the 1/3/5 descriptions, car-time cut-offs and fine points (`shop-evaluations.md`)
@@ -183,6 +183,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 21, 2026 | Dustin merges to `main` himself, without waiting for Robby's approval; Robby gets an update for each branch (what's new, live-site changes, what needs his eye) | Dustin | ROADMAP How we work |
 | Dec 21, 2026 | Weekly verse names no translation (the King James Version label removed); other translations may be used | Dustin | CLAUDE.md feature 3 |
 | Dec 17, 2026 | Regional layout: Approvals combines raises and admin time; Hours & events moves to the regional's section; the store picker heads the store section; the Overview is Needs you plus a one-row-per-store list | Dustin | CLAUDE.md feature 9 |
 | Dec 17, 2026 | Store settings for regionals: only Shop layout, Covering and Audit log; tablets, shop payroll export, team import and Rules are admin-only. Regionals read How grades work on Reports → Shops | Dustin | CLAUDE.md Who uses it |
