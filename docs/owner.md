@@ -32,3 +32,19 @@ On the server the owner is checked as an admin, and `worker/src/lib/owner.ts` bl
 - **Find a person** on Overview, Shops and Leaders: anyone at the shops, current or former, opens their page (scorecard, readiness, reviews, coaching notes, training, wage, history), read-only.
 
 Every page has a date picker where dates matter (the same choices as Reports: last week to last year, or custom) and **Print**; prints are audit-logged.
+
+## 4. Regional manager report
+
+*Requested by Dustin, Dec 21, 2026.* Like the Manager report is about store managers, this one is about regional managers: **Reports → Regional managers** and the top of **Leaders**. Admins and the owner only; regionals never see it. Any period, compared with the one before, with Print and **What to do** (up to 3, from rules, with their numbers). Per regional:
+
+| Column | What it counts |
+|---|---|
+| Shop grade | The average of their shops' grades for the period (new shops left out) |
+| Evaluations | Shop-months with an evaluation, of every shop in every month that **ended** in the period (a month still going isn't counted; one per shop per month), and how many they did themselves |
+| Raise decisions | Requests from their shops decided in the period: median days from request to decision; waiting now and the oldest |
+| Admin time | Store managers' admin time weeks they approved: median days after the week ended |
+| Late schedules / Late payroll | Share of schedule weeks and pay periods at their shops that missed the deadline |
+| Hired · left | People hired and people who left at their shops, and how many left within 90 days |
+| Bench | Ready for the next role at their shops now |
+
+What to do flags: evaluations under 80%, a raise request waiting over 7 days (or a median over 7 days), 20% or more late schedules or payroll, and shops averaging below 70. Rules in `shared/regionalStats.ts`.
