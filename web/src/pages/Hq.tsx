@@ -284,7 +284,7 @@ function NoteBox({ day, initial }: { day: string; initial: string }) {
   if (!open)
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-2 cursor-pointer text-[12.5px] text-faint hover:text-ink">
-        + Add a note
+        + What I worked on
       </button>
     )
   return (
@@ -292,7 +292,7 @@ function NoteBox({ day, initial }: { day: string; initial: string }) {
       className="mt-2.5"
       rows={2}
       value={text}
-      placeholder="Notes for the day"
+      placeholder="A few words on what you worked on today"
       onChange={(e) => setText(e.target.value)}
       onBlur={() => text.trim() !== initial.trim() && save.mutate(text, { onSuccess: () => toast(text.trim() ? 'Note saved.' : 'Note removed.'), onError: (e) => toast(e.message) })}
     />

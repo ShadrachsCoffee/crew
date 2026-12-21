@@ -17,7 +17,7 @@ No text? Check that the number is the one you gave the office. Only numbers an a
 - Your phone may ask to share your location. Saying yes records where you clocked in; saying no is fine and never stops you clocking in.
 - **Forgot to clock in?** Tap **Add time** on that day and enter your in and out times. It's marked "Added later" for Corey.
 - **Forgot to clock out?** My week shows "You're still clocked in from …". Tap **Add clock-out** and enter the time you left.
-- **Notes:** tap **+ Add a note** on a day for anything Corey should know (an errand, a late start, a meeting off site).
+- **What you worked on:** at the end of the day, tap **+ What I worked on** and add a few words on the tasks you finished. It's a short record of the day, not a message to anyone.
 - My week shows your hours for the week and warns you as you near 40 hours (overtime).
 
 ## Time off
@@ -37,7 +37,7 @@ You're the final approver for every Headquarters timesheet, your own included. A
 
 1. Open **HQ timesheets**. It opens on the pay period that just ended: each person's two weeks, total, overtime, and a status: **Missing a clock-out**, **Ready to approve** or **Approved**.
 2. If someone is **Missing a clock-out**, they add it on their My week. The line above the table names who you're waiting on, and **Late** shows if the Tuesday deadline passed.
-3. Look over the week below the table: each day's clock-ins and clock-outs, time out between them (lunch or a break), time "Added later", notes and time off. Click a week's heading in the table to show that week.
+3. Look over the week below the table: each day's clock-ins and clock-outs, time out between them (lunch or a break), time "Added later", what each person worked on and time off. Click a week's heading in the table to show that week.
 4. Tap **Approve pay period** to approve everyone who's ready. You can also approve one person a week at a time with **Approve**, or **Reopen** a week so someone can fix it.
 5. Tap **Export pay period (approved hours)** for the payroll file. Pay estimates by person are on the **Payroll report**.
 
