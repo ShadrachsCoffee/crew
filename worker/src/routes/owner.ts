@@ -93,7 +93,8 @@ ownerRoutes.get('/people', async (c) => {
           // Phone so the owner can call or text a thank-you (Dustin, Dec 21, 2026).
           return { id: p.id, name: displayName(p), firstName: p.firstName, role: p.role, phone: p.phone, reasons, lastThankedAt: lastThanked.get(p.id) ?? null }
         })
-        .filter((x) => x.reasons.length)
+        // Anyone he's texted a thank-you in the last 30 days comes off the list (Dustin, Dec 21, 2026).
+        .filter((x) => x.reasons.length && !(x.lastThankedAt && Date.now() - x.lastThankedAt < 30 * 86_400_000))
       // Time in the role: since the promotion into it (a raise doesn't restart it), else since hire.
       const inRoleSince = (p: User) => roleChanges.filter((r) => r.userId === p.id && r.toRole === p.role).sort((a, b) => b.date.localeCompare(a.date))[0]?.date ?? p.hireDate
       const line = succession(
