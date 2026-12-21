@@ -14,9 +14,10 @@ store managers, regional managers and the owner (on the leadership bench, people
 | Regional manager | everyone at their shops | the same |
 | Admins | everyone | the same |
 | Owner | everyone | only his own |
-| Coworkers, covering Assistant Managers | nobody else's | nothing |
+| Coworkers at the same location, and an Assistant Manager covering it | **photos only** (not bios; Dustin, Dec 21) | nothing |
+| Anyone else | nothing | nothing |
 
-Checked on the server (`canSeeProfile`, `canEditProfile` in `shared/profile.ts`). A person who can't see a profile gets
+Checked on the server (`canSeeProfile` for bios, `canSeePhoto` for photos, `canEditProfile` in `shared/profile.ts`). A person who can't see a profile gets
 "Person not found", and the photo list (`GET /profile/photos`) holds only the photos the viewer may see. Every change is
 audit-logged (the bio's before and after; for the photo, added, changed or removed).
 
@@ -39,9 +40,9 @@ audit-logged (the bio's before and after; for the photo, added, changed or remov
 - **Owner:** Find a person, a shop's people, Who could step in, At risk of leaving, People to thank (and the photo and
   bio on the thank-you card).
 - The side menu shows your own photo next to your name.
+- **Schedules:** My schedule (Everyone, and "Working with" under your shifts) and the schedule builder's people column.
 
 ## 4. Not in this version
 
-- Coworkers seeing each other's photos (for example on the schedule). Easy to add later if wanted.
 - Cropping by hand: the photo is cropped to the middle square.
 - Photos on printouts.

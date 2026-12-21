@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BIO_MAX, canEditProfile, canSeeProfile, cleanBio, decodePhoto, initials } from '../shared/profile'
+import { BIO_MAX, canEditProfile, canSeePhoto, canSeeProfile, cleanBio, decodePhoto, initials } from '../shared/profile'
 import type { Actor } from '../shared/rules'
 
 const actor = (a: Partial<Actor> & { id: number }): Actor => ({ access: 'crew', storeId: null, regionalStoreIds: [], ...a })
@@ -30,6 +30,17 @@ describe('who sees a profile', () => {
     expect(canEditProfile(owner, { id: 9, storeId: 16 })).toBe(true)
     expect(canEditProfile(manager, crew)).toBe(true)
     expect(canEditProfile(self, crew)).toBe(true)
+    expect(canEditProfile(coworker, crew)).toBe(false)
+  })
+})
+
+describe('coworkers see photos, not bios', () => {
+  it('same location or covering it', () => {
+    expect(canSeePhoto(coworker, crew)).toBe(true)
+    expect(canSeePhoto(covering, crew)).toBe(true)
+    expect(canSeePhoto(actor({ id: 30, storeId: 2 }), crew)).toBe(false)
+    expect(canSeePhoto(actor({ id: 31, storeId: null }), { id: 32, storeId: null })).toBe(false)
+    expect(canSeeProfile(coworker, crew)).toBe(false)
     expect(canEditProfile(coworker, crew)).toBe(false)
   })
 })

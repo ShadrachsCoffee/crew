@@ -1,10 +1,11 @@
 import { useState } from 'react'
+import { Avatar } from '../ui/Avatar'
 import { POSITION_LABEL, ROLE_LABEL, type Role } from '../../../shared/constants'
 import { addDays, fmtDate, fmtDuration, fmtMinutesOfDay, fmtTimeIn, mondayOf } from '../../../shared/dates'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Shift, type TimeOffRequest, type TimesheetRow } from '../lib/api'
 import { localToday, useWeekParam } from '../lib/util'
-import { Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Row, SegmentBar, Segmented, Stat, Textarea, toast, type Status } from '../ui/kit'
+import { cx, Button, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Pill, Row, SegmentBar, Segmented, Stat, Textarea, toast, type Status } from '../ui/kit'
 import { canHavePaidTimeOff } from '../../../shared/rules'
 import { weatherTip } from '../../../shared/weather'
 import { useForecast, WeatherLine } from '../ui/Weather'
@@ -18,7 +19,7 @@ import { VerseCard } from './Verses'
 import type { Birthday } from '../lib/api'
 import { MySwapPanels, ShiftSwapControls, type MySwaps } from './Swaps'
 
-type MyShift = Shift & { storeName: string; with: string[]; trainer?: string | null }
+type MyShift = Shift & { storeName: string; with: string[]; withPeople?: { id: number; name: string }[]; trainer?: string | null }
 
 interface MySchedule {
   week: string
@@ -123,7 +124,8 @@ export function MySchedulePage() {
                           <span className="text-[13px] tabular-nums">
                             {fmtMinutesOfDay(s.startMin)} – {fmtMinutesOfDay(s.endMin)}
                           </span>
-                          <span className={s.mine ? 'text-[13.5px] font-semibold text-accent' : 'text-[13.5px]'}>
+                          <span className={cx('inline-flex items-center gap-2', s.mine ? 'text-[13.5px] font-semibold text-accent' : 'text-[13.5px]')}>
+                            <Avatar id={s.userId} name={s.name} size="xs" />
                             {s.mine ? 'You' : s.name}
                             {s.role && <span className="ml-1.5 text-[12px] font-normal text-faint">{ROLE_LABEL[s.role]}</span>}
                           </span>
@@ -216,7 +218,20 @@ export function MySchedulePage() {
                     <div className="text-[13px] text-muted">{segmentText(s)}</div>
                     {s.storeId !== me.user.storeId && <div className="text-[12.5px] text-muted">At {s.storeName}</div>}
                     {s.trainer && <div className="text-[12.5px] font-medium text-accent">Training with {s.trainer}</div>}
-                    {s.with.length > 0 && <div className="text-[12.5px] text-muted">Working with: {s.with.join(', ')}</div>}
+                    {s.with.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-muted">
+                        Working with:
+                        {s.withPeople
+                          ? s.withPeople.map((w, i) => (
+                              <span key={w.id} className="inline-flex items-center gap-1">
+                                <Avatar id={w.id} name={w.name} size="xs" />
+                                {w.name.split(' ')[0]}
+                                {i < s.withPeople!.length - 1 ? ',' : ''}
+                              </span>
+                            ))
+                          : s.with.join(', ')}
+                      </div>
+                    )}
                     {s.note && <div className="text-[12.5px] text-muted">Note: {s.note}</div>}
                     {s.storeId === me.user.storeId && <ShiftSwapControls shift={s} requests={swaps.data?.requests ?? []} published={d.published} />}
                   </div>

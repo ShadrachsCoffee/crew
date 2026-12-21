@@ -1,6 +1,6 @@
 // Profiles (requested by Dustin, Dec 21, 2026; docs/profiles.md): a photo and a short bio for each person, so
 // managers, regionals and the owner can put a face to a name. Seen by the person and the leaders who can open their
-// page; never by coworkers. The person sets their own; the leaders over them can add a photo taken at the shop, or
+// page. Coworkers at the same location see each other's photo (not the bio; Dustin, Dec 21, 2026). The person sets their own; the leaders over them can add a photo taken at the shop, or
 // change or remove one that isn't right.
 import { canManageStore, type Actor } from './rules'
 
@@ -18,6 +18,16 @@ interface Person {
 export function canSeeProfile(viewer: Actor, person: Person): boolean {
   if (viewer.id === person.id || viewer.access === 'admin') return true
   return person.storeId != null && canManageStore(viewer, person.storeId)
+}
+
+/**
+ * Photos go a little further than bios (Dustin, Dec 21, 2026): coworkers at the same location, and an Assistant
+ * Manager covering that shop, see each other's photo on the schedule. Bios stay with the leaders.
+ */
+export function canSeePhoto(viewer: Actor, person: Person): boolean {
+  if (canSeeProfile(viewer, person)) return true
+  if (person.storeId == null) return false
+  return viewer.storeId === person.storeId || (viewer.coverStoreId != null && viewer.coverStoreId === person.storeId)
 }
 
 /** The same people, except the owner, who only changes his own (worker/src/lib/owner.ts keeps him read-only). */

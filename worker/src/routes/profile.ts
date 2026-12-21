@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { eq, isNotNull } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { audit, body, displayName, fail, intParam, type AppEnv, type CurrentUser, type DB } from '../lib/core'
-import { canEditProfile, canSeeProfile, cleanBio, decodePhoto } from '../../../shared/profile'
+import { canEditProfile, canSeePhoto, canSeeProfile, cleanBio, decodePhoto } from '../../../shared/profile'
 
 /**
  * Profiles (requested by Dustin, Dec 21, 2026; docs/profiles.md): a photo and a short bio. The person sets their own;
@@ -11,20 +11,20 @@ import { canEditProfile, canSeeProfile, cleanBio, decodePhoto } from '../../../s
  */
 export const profileRoutes = new Hono<AppEnv>()
 
-async function personFor(db: DB, viewer: CurrentUser, id: number, edit = false) {
+async function personFor(db: DB, viewer: CurrentUser, id: number, edit = false, photoOnly = false) {
   const u = await db.query.users.findFirst({ where: eq(schema.users.id, id) })
-  if (!u || !canSeeProfile(viewer, u)) fail(404, 'Person not found.')
+  if (!u || !(photoOnly ? canSeePhoto(viewer, u) : canSeeProfile(viewer, u))) fail(404, 'Person not found.')
   if (edit && !canEditProfile(viewer, u)) fail(403, 'You can’t change this profile.')
   return u
 }
 
-/** When each photo the viewer may see last changed, so pictures can be shown next to names anywhere in Crew. */
+/** When each photo the viewer may see last changed (coworkers' too), so pictures can be shown next to names anywhere in Crew. */
 profileRoutes.get('/photos', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
   const rows = await db.select({ id: schema.users.id, storeId: schema.users.storeId, photoAt: schema.users.photoAt }).from(schema.users).where(isNotNull(schema.users.photoAt))
   const out: Record<number, number> = {}
-  for (const r of rows) if (r.photoAt != null && canSeeProfile(user, r)) out[r.id] = r.photoAt
+  for (const r of rows) if (r.photoAt != null && canSeePhoto(user, r)) out[r.id] = r.photoAt
   return c.json(out)
 })
 
@@ -37,7 +37,7 @@ profileRoutes.get('/:id', async (c) => {
 
 profileRoutes.get('/:id/photo', async (c) => {
   const db = c.get('db')
-  const u = await personFor(db, c.get('user'), intParam(c.req.param('id')))
+  const u = await personFor(db, c.get('user'), intParam(c.req.param('id')), false, true)
   const p = await db.query.userPhotos.findFirst({ where: eq(schema.userPhotos.userId, u.id) })
   if (!p) fail(404, 'No photo.')
   const bin = atob(p.data)

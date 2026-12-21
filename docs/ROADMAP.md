@@ -205,7 +205,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 ### On `dustin-1221b` (Dec 21, 2026; not merged yet)
 - [x] HQ guide (`docs/guides/headquarters.md`) and its printable PDF (kept out of the repo)
 - [x] HQ day notes are a short record of what someone worked on ("+ What I worked on"), not a note to Corey
-- [x] Profiles (Dec 21, `profiles.md`): a photo and a bio on My profile; seen by the person, their store manager, regional, admins and the owner (never coworkers); shown on the person page, Team, the leadership bench, raise approvals and raise checks, and the owner's pages. Photos kept small in D1 (`user_photos`, migration 0031), no R2 needed
+- [x] Profiles (Dec 21, `profiles.md`): a photo and a bio on My profile; seen by the person, their store manager, regional, admins and the owner; coworkers see photos (not bios) on the schedules; shown on the person page, Team, the leadership bench, raise approvals and raise checks, and the owner's pages. Photos kept small in D1 (`user_photos`, migration 0031), no R2 needed
 
 ---
 
@@ -213,7 +213,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 
 | Date | Decision | By | Where |
 |---|---|---|---|
-| Dec 21, 2026 | Profiles: everyone can add a photo and a bio; the leaders over them (store manager, regional, admins) see and can change them, the owner sees everyone's; coworkers don't. HQ day notes are what someone worked on, not a note to Corey | Dustin | profiles.md, CLAUDE.md |
+| Dec 21, 2026 | Profiles: everyone can add a photo and a bio; the leaders over them (store manager, regional, admins) see and can change them, the owner sees everyone's; coworkers at the same location see photos, not bios. HQ day notes are what someone worked on, not a note to Corey | Dustin | profiles.md, CLAUDE.md |
 | Dec 21, 2026 | Corey (accountant) is the final approver for every HQ timesheet, her own included; HQ staff finish their own clock-ins and clock-outs by the payroll deadline (Tuesday 12 PM); lunch is a clock-out and a clock-in. Go-live: HQ Jan 4–17, then one shop for a month, then every shop | Dustin | CLAUDE.md, ROADMAP Go-live plan |
 | Dec 21, 2026 | Dustin merges to `main` himself, without waiting for Robby's approval; Robby gets an update for each branch (what's new, live-site changes, what needs his eye) | Dustin | ROADMAP How we work |
 | Dec 21, 2026 | Weekly verse names no translation (the King James Version label removed); other translations may be used | Dustin | CLAUDE.md feature 3 |
