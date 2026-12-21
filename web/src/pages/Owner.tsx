@@ -12,7 +12,7 @@ import { api, useAction, useApi, type Person } from '../lib/api'
 import { addDays, fmtDate, fmtPhone } from '../../../shared/dates'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { localToday } from '../lib/util'
-import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, Textarea, toast, type Status } from '../ui/kit'
+import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, IconButton, Input, Loading, Modal, PageHeader, Panel, Pill, Textarea, toast, type Status } from '../ui/kit'
 import { VerseCard, WeeklyVersesPanel } from './Verses'
 import { GradeBreakdown, LetterBadge, Trend, type GradesReport } from './ShopGrades'
 import { BenchPanel } from './Regional'
@@ -607,12 +607,19 @@ interface PeopleData {
 const useOwnerPeople = () => useApi<PeopleData>('/owner/people')
 
 /** People to thank: promotions, work anniversaries, picking up shifts, perfect attendance, a standout review. */
+/** Clear someone off People to thank without thanking them (no reason asked); they stay off for 30 days. */
+function useDismissThanks() {
+  const run = useAction((userId: number) => api('/owner/thanks/dismiss', { method: 'POST', body: { userId } }))
+  return (p: { id: number; firstName: string }) => run.mutate(p.id, { onSuccess: () => toast(`${p.firstName} is off the list for 30 days.`), onError: (e) => toast(e.message) })
+}
+
 function ThanksPanel() {
   const q = useOwnerPeople()
   const rows = (q.data?.shops ?? []).flatMap((s) => s.thanks.map((t) => ({ ...t, store: s.store }))).sort((a, b) => b.reasons.length - a.reasons.length)
   const [all, setAll] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
   const open = rows.find((r) => r.id === openId) ?? null
+  const dismiss = useDismissThanks()
   return (
     <Panel title="People to thank" actions={<span className="text-[12px] text-muted">A note or a stop-by goes a long way</span>}>
       {q.isLoading ? (
@@ -631,6 +638,7 @@ function ThanksPanel() {
                 <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
                 <div className="text-[12.5px] text-muted">{p.reasons.join(' · ')}</div>
               </div>
+              <IconButton icon="x" label={`Clear ${p.firstName} from the list`} className="ml-auto shrink-0 print:hidden" onClick={() => dismiss(p)} />
             </div>
           ))}
           {rows.length > 6 && (
@@ -689,15 +697,21 @@ function ThankYouBox({ p }: { p: PeopleData['shops'][number]['thanks'][number] }
 
 /** Who to thank, why, and how to reach them: a text from Crew, their phone and a Text button, or open their page. */
 function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks'][number] & { store: string }; onClose: () => void }) {
+  const dismiss = useDismissThanks()
   return (
     <Modal
       open
       onClose={onClose}
       title={p.name}
       footer={
-        <Link href={`/team/${p.id}`} className="text-[13px] text-accent" onClick={onClose}>
-          Open their page →
-        </Link>
+        <div className="flex w-full items-center justify-between gap-3">
+          <Button variant="ghost" size="sm" onClick={() => (dismiss(p), onClose())}>
+            Clear from list
+          </Button>
+          <Link href={`/team/${p.id}`} className="text-[13px] text-accent" onClick={onClose}>
+            Open their page →
+          </Link>
+        </div>
       }
     >
       <div className="flex flex-col gap-4 text-[13.5px]">
