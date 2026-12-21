@@ -1,8 +1,8 @@
 /**
- * Weekly Bible verse (decided by Dustin, Dec 16, 2026; weekly instead of daily the same day): one King James Version
- * verse per Mon–Sat week, the same for every shop, shown on My schedule and the manager and regional dashboards.
+ * Weekly Bible verse (decided by Dustin, Dec 16, 2026; weekly instead of daily the same day): one Bible verse per
+ * Mon–Sat week (no translation named since Dec 21, 2026), the same for every shop, shown on My schedule and the manager and regional dashboards.
  * Admins choose verses ahead in Settings → Weekly verse; a week nobody chose uses the starter list below in rotation.
- * No devotionals. Anyone can hide it for themselves (users.hide_verse). The KJV is in the public domain.
+ * No devotionals. Anyone can hide it for themselves (users.hide_verse).
  * Stored in daily_verses keyed by the week's Monday.
  */
 import { daysBetween, mondayOf } from './dates'
@@ -18,7 +18,7 @@ export const MAX_REFERENCE = 60
 export const MAX_VERSE_TEXT = 600
 
 /**
- * Starter list (KJV, modern spelling of "LORD" kept). Have the owner read through it before launch; admins can
+ * Starter list (public-domain wording, so it can live in this public repo). Have the owner read through it before launch; admins can
  * replace any day.
  */
 export const STARTER_VERSES: Verse[] = [

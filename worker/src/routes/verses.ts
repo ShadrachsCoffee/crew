@@ -5,7 +5,7 @@ import { audit, body, fail, requireAccess, type AppEnv, type DB } from '../lib/c
 import { addDays, isValidDate, mondayOf } from '../../../shared/dates'
 import { verseFor, verseProblems, type DayVerse, type Verse } from '../../../shared/verses'
 
-/** Weekly Bible verse (shared/verses.ts): one KJV verse per week for every shop. Admins choose; anyone can hide it. */
+/** Weekly Bible verse (shared/verses.ts): one verse per week for every shop. Admins choose; anyone can hide it. */
 export const verseRoutes = new Hono<AppEnv>()
 
 const MAX_WEEKS = 26

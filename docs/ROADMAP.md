@@ -131,7 +131,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Manager report By store / By manager with Growing people and Keeping people (Dec 16)
 - [x] Training tracker for Trainees (Dec 16, `docs/training.md`): Phase I shifts and tests, Phase II critical-thinking test and decision, training shifts with a trainer on the schedule, dashboard list; Ready for Barista opens the raise check (migration 0026)
 - [ ] Robby / Nathan: confirm the training phases match the packet; whether trainers (Shift Leaders) should log training shifts themselves
-- [x] Weekly Bible verse (Dec 16; daily at first, weekly the same day): one KJV verse a week for every shop at the top of My schedule, the manager dashboard and Regional overview; admins choose in Settings → Weekly verse, starter list otherwise; anyone can hide it (migration 0025)
+- [x] Weekly Bible verse (Dec 16; daily at first, weekly the same day): one Bible verse a week for every shop at the top of My schedule, the manager dashboard and Regional overview; admins choose in Settings → Weekly verse, starter list otherwise; anyone can hide it (migration 0025)
 - [ ] Owner reads the 48-verse starter list (`shared/verses.ts`); Robby's OK on the verse look (book icon, the line on each day, the dashboard card); a quick HR check that showing it with a hide switch is fine
 - [x] Crew set their own birthday on Me → Availability (Dec 16, Dustin); managers can too in Team → Edit
 - [ ] Robby's OK on the birthday look (cake icon, the line on My schedule, the builder header, the Your birthday card)
@@ -233,6 +233,7 @@ Once the features are final, make a video that simulates a real week in Crew and
 
 | Date | Decision | By | Where |
 |---|---|---|---|
+| Dec 21, 2026 | Weekly verse names no translation (the King James Version label removed); other translations may be used | Dustin | CLAUDE.md feature 3 |
 | Dec 17, 2026 | Regional layout: Approvals combines raises and admin time; Hours & events moves to the regional's section; the store picker heads the store section; the Overview is Needs you plus a one-row-per-store list | Dustin | CLAUDE.md feature 9 |
 | Dec 17, 2026 | Store settings for regionals: only Shop layout, Covering and Audit log; tablets, shop payroll export, team import and Rules are admin-only. Regionals read How grades work on Reports → Shops | Dustin | CLAUDE.md Who uses it |
 | Dec 17, 2026 | Reports gathered under one menu item with tabs; the Touchpoint data page (file uploads) removed now that the feed brings everything in | Dustin | CLAUDE.md features 8 and 9 |

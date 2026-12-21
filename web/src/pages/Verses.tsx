@@ -6,7 +6,7 @@ import { api, useAction, useApi } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, ErrorNote, Field, Icon, Input, Loading, Modal, Panel, Pill, Textarea, toast } from '../ui/kit'
 
-/** Weekly Bible verse (shared/verses.ts): KJV, one per Mon–Sat week, the same for every shop. */
+/** Weekly Bible verse (shared/verses.ts): one per Mon–Sat week, the same for every shop. */
 
 export interface VersePayload {
   hidden: boolean
@@ -38,7 +38,7 @@ export function VerseCard({ week = localToday() }: { week?: string }) {
       <Icon name="book" className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
       <div className="min-w-0 flex-1 text-[13.5px]">
         <div className="mb-0.5 text-[11.5px] font-medium uppercase tracking-wide text-faint">Verse for the week</div>
-        <span>{v.text}</span> <span className="whitespace-nowrap font-medium">{v.reference} KJV</span>
+        <span>{v.text}</span> <span className="whitespace-nowrap font-medium">{v.reference}</span>
       </div>
       <button type="button" className="shrink-0 cursor-pointer text-[12px] text-faint hover:underline" onClick={() => hide.mutate(true, { onSuccess: () => toast('Weekly verse hidden. Show it again from the link on this page.') })}>
         Hide
@@ -75,7 +75,7 @@ export function WeeklyVersesPanel() {
         }
       >
         <p className="mb-3 max-w-2xl text-[13px] text-muted">
-          One King James verse a week, the same for every shop. It shows at the top of everyone's My schedule and on the manager and regional dashboards. Weeks you haven't chosen use the starter list in rotation. Anyone can hide it for themselves.
+          One Bible verse a week, the same for every shop. It shows at the top of everyone's My schedule and on the manager and regional dashboards. Weeks you haven't chosen use the starter list in rotation. Anyone can hide it for themselves.
         </p>
         {q.isLoading ? (
           <Loading />
@@ -142,7 +142,7 @@ function VerseModal({ week, v, onClose }: { week: string; v: DayVerse; onClose: 
         <Field label="Reference" hint="For example Psalm 118:24 or Proverbs 3:5–6.">
           <Input value={reference} maxLength={MAX_REFERENCE} onChange={(e) => setReference(e.target.value)} placeholder="Psalm 118:24" />
         </Field>
-        <Field label="Verse (King James Version)">
+        <Field label="Verse">
           <Textarea rows={4} value={text} maxLength={MAX_VERSE_TEXT} onChange={(e) => setText(e.target.value)} />
         </Field>
         <ErrorNote error={save.error ?? reset.error} />
