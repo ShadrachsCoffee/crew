@@ -634,7 +634,7 @@ function ThanksPanel() {
   )
 }
 
-/** Who to thank, why, and how to reach them: call or text from his phone, or open their page. */
+/** Who to thank, why, and how to reach them: their phone and a Text button, or open their page. */
 function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks'][number] & { store: string }; onClose: () => void }) {
   return (
     <Modal
@@ -661,9 +661,6 @@ function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks']
           <Eyebrow className="mb-1">Phone</Eyebrow>
           <div className="mb-2 text-[15px] font-medium tabular-nums">{fmtPhone(p.phone)}</div>
           <div className="flex gap-2">
-            <a href={`tel:${p.phone}`} className="inline-flex items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover">
-              Call
-            </a>
             <a href={`sms:${p.phone}`} className="inline-flex items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover">
               Text
             </a>
