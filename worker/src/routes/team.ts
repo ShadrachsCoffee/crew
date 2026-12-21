@@ -96,7 +96,7 @@ teamRoutes.get('/', async (c) => {
     if (user.access !== 'admin') fail(403, 'Admins only.')
     // Headquarters: admins, regional managers and HQ staff (Dec 21, 2026).
     const hq = await hqStore(db)
-    const atHq = hq ? or(inArray(schema.users.access, ['admin', 'regional']), eq(schema.users.storeId, hq.id)) : inArray(schema.users.access, ['admin', 'regional'])
+    const atHq = hq ? or(inArray(schema.users.access, ['owner', 'admin', 'regional']), eq(schema.users.storeId, hq.id)) : inArray(schema.users.access, ['owner', 'admin', 'regional'])
     rows = await db
       .select()
       .from(schema.users)
@@ -129,6 +129,13 @@ teamRoutes.get('/', async (c) => {
   )
 })
 
+/** There is only one owner (Dustin, Dec 21, 2026). */
+async function requireNoOtherOwner(db: DB, exceptId?: number) {
+  const owners = await db.select().from(schema.users).where(and(eq(schema.users.access, 'owner'), eq(schema.users.active, true)))
+  const other = owners.find((o) => o.id !== exceptId)
+  if (other) fail(409, `${displayName(other)} is already set as the owner. Change their access first.`)
+}
+
 teamRoutes.post('/', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
@@ -142,7 +149,8 @@ teamRoutes.post('/', async (c) => {
   // Headquarters (Dustin, Dec 21, 2026): admins, the owner, regional managers and HQ staff (the accountant and others)
   // are assigned to Headquarters. Only admins add people there; HQ staff are Crew access with no shop role.
   const hq = await hqStore(db)
-  const atHq = access === 'admin' || access === 'regional' || !!b.atHq
+  if (access === 'owner') await requireNoOtherOwner(db)
+  const atHq = access === 'owner' || access === 'admin' || access === 'regional' || !!b.atHq
   if (atHq && !hq) fail(422, 'There is no Headquarters location yet.')
   if (b.atHq && user.access !== 'admin') fail(403, 'Only admins add people at Headquarters.')
   if (b.atHq && access === 'manager') fail(422, "Headquarters isn't a shop, so it has no store manager.")
@@ -271,7 +279,8 @@ teamRoutes.patch('/:id', async (c) => {
     if (u.id === user.id) fail(422, "You can't change your own access.")
     patch.access = b.access
     // Admins and regional managers belong to Headquarters (Dec 21, 2026).
-    if ((b.access === 'admin' || b.access === 'regional') && hq && u.storeId !== hq.id) {
+    if (b.access === 'owner') await requireNoOtherOwner(db, u.id)
+    if ((b.access === 'owner' || b.access === 'admin' || b.access === 'regional') && hq && u.storeId !== hq.id) {
       b.storeId = hq.id
     }
     if (b.access === 'manager' && hq && (b.storeId ?? u.storeId) === hq.id) fail(422, 'Pick their shop: Headquarters has no store manager.')

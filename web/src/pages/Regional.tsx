@@ -85,6 +85,8 @@ export function RegionalPage() {
     { label: me.transferIssues === 1 ? "transfer that doesn't match" : "transfers that don't match", n: me.transferIssues, go: () => navigate('/reports/orders') },
     { label: overdueStores === 1 ? 'store with a schedule overdue' : 'stores with a schedule overdue', n: overdueStores, go: () => navigate('/reports/shops') },
     { label: me.evalsDue === 1 ? 'shop to evaluate this month' : 'shops to evaluate this month', n: me.evalsDue, go: () => navigate('/evaluations') },
+    // Shop bonus moved to the owner's menu (Dec 21, 2026); regionals still log fines and complaints from the score cards.
+    { label: me.openComplaints === 1 ? 'customer complaint not won back yet' : 'customer complaints not won back yet', n: me.openComplaints, go: () => navigate('/bonus') },
   ].filter((x) => x.n > 0)
   const managerChecks = stores.filter((x) => x.s.managerRaiseCheck)
   const shown = gradeOf == null ? null : grades.data?.shops.find((g) => g.storeId === gradeOf)
@@ -224,7 +226,7 @@ interface BenchRow {
 }
 
 /** The leadership bench (Dec 16, 2026): who a store manager marked ready for the next role, waiting for a spot. */
-function BenchPanel() {
+export function BenchPanel() {
   const q = useApi<BenchRow[]>('/people/bench')
   const [, navigate] = useLocation()
   const rows = q.data ?? []

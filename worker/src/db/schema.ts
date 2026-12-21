@@ -32,7 +32,7 @@ export const users = sqliteTable(
     firstName: text('first_name').notNull(),
     lastName: text('last_name').notNull(),
     phone: text('phone').notNull(), // E.164, e.g. +18705551234
-    access: text('access', { enum: ['admin', 'regional', 'manager', 'crew'] }).notNull().default('crew'),
+    access: text('access', { enum: ['owner', 'admin', 'regional', 'manager', 'crew'] }).notNull().default('crew'),
     role: text('role', {
       enum: ['trainee', 'barista', 'animal', 'shift_leader', 'assistant_manager', 'manager'],
     }),

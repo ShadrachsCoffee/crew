@@ -75,9 +75,12 @@ export const ROLE_LABEL: Record<Role, string> = {
   manager: 'Manager',
 }
 
-export const ACCESS = ['admin', 'regional', 'manager', 'crew'] as const
+// Owner (Dustin, Dec 21, 2026; docs/owner.md): one person, set by an admin. Sees every shop like an admin but changes
+// nothing except shop evaluations, the bonus rules and the weekly verse; never sees schedules, time off or timesheets.
+export const ACCESS = ['owner', 'admin', 'regional', 'manager', 'crew'] as const
 export type Access = (typeof ACCESS)[number]
 export const ACCESS_LABEL: Record<Access, string> = {
+  owner: 'Owner',
   admin: 'Admin',
   regional: 'Regional Manager',
   manager: 'Store Manager',

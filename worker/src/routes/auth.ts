@@ -30,6 +30,8 @@ export async function toCurrentUser(db: DB, u: typeof schema.users.$inferSelect)
     u.access === 'regional'
       ? (await db.select().from(schema.regionalStores).where(eq(schema.regionalStores.userId, u.id))).map((r) => r.storeId)
       : []
+  // The owner is checked as an admin everywhere; worker/src/lib/owner.ts keeps him read-only and off the shop pages.
+  if (u.access === 'owner') return { id: u.id, access: 'admin', owner: true, storeId: u.storeId, regionalStoreIds: [], coverStoreId: null, firstName: u.firstName, lastName: u.lastName }
   return { id: u.id, access: u.access, storeId: u.storeId, regionalStoreIds: regional, coverStoreId: await coverStoreIdFor(db, u), firstName: u.firstName, lastName: u.lastName }
 }
 

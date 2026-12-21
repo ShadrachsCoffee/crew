@@ -10,7 +10,7 @@ import { localToday } from '../lib/util'
 import { Button, cx, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Select, Textarea, toast } from '../ui/kit'
 import { GradeDot } from './Evaluations'
 
-interface Standing {
+export interface Standing {
   name: string
   shops: { storeId: number; store: string; final: number | null; complete: boolean }[]
   average: number | null
@@ -129,7 +129,7 @@ export function BonusPage() {
   )
 }
 
-function Standings({ standings, month, current }: { standings: Standing[]; month: string; current: boolean }) {
+export function Standings({ standings, month, current }: { standings: Standing[]; month: string; current: boolean }) {
   return (
     <div className="grid gap-3 md:grid-cols-2">
       {standings.map((t) => (

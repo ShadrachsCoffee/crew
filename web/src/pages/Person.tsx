@@ -12,6 +12,7 @@ import { api, useAction, useApi, type Person } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, cx, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Textarea, toast, type Status } from '../ui/kit'
 import { DuePill, PersonModal } from './Team'
+import { useApp } from '../App'
 
 export interface Review {
   id: number
@@ -229,6 +230,8 @@ export function PersonPage() {
   const [, params] = useRoute('/team/:id')
   const id = Number(params?.id)
   const [, navigate] = useLocation()
+  // The owner reads every record but doesn't write reviews or coaching notes or change anything (docs/owner.md).
+  const { isOwner } = useApp()
   const q = useApi<Profile>(`/people/${id}`)
   const [editing, setEditing] = useState(false)
   const [review, setReview] = useState<Review | 'new' | null>(null)
@@ -253,9 +256,15 @@ export function PersonPage() {
 
   return (
     <div className="animate-fade-in">
-      <Link href="/team" className="mb-2 inline-block text-[13px] font-medium text-accent hover:underline">
-        ← Team
-      </Link>
+      {isOwner ? (
+        <button type="button" onClick={() => window.history.back()} className="mb-2 inline-block cursor-pointer text-[13px] font-medium text-accent hover:underline">
+          ← Back
+        </button>
+      ) : (
+        <Link href="/team" className="mb-2 inline-block text-[13px] font-medium text-accent hover:underline">
+          ← Team
+        </Link>
+      )}
       <PageHeader
         title={
           <span>
@@ -266,16 +275,18 @@ export function PersonPage() {
         subtitle={[p.role ? ROLE_LABEL[p.role as Role] : null, p.storeName, p.hireDate ? `hired ${withYear(p.hireDate)} (${tenure(p.daysEmployed)})` : null, p.birthday ? `birthday ${birthdayText(p.birthday)}` : null, p.wageCents != null ? `${fmtMoney(p.wageCents)}/hr` : null].filter(Boolean).join(' · ')}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => setEditing(true)}>Edit</Button>
+            {!isOwner && <Button onClick={() => setEditing(true)}>Edit</Button>}
             {p.active && (
               <Button icon="print" onClick={() => navigate(`/print/person/${p.id}`)}>
                 Check-in sheet
               </Button>
             )}
-            <Button onClick={() => setCoaching('new')}>Coaching note</Button>
-            <Button variant="primary" onClick={() => setReview('new')}>
-              Write review
-            </Button>
+            {!isOwner && <Button onClick={() => setCoaching('new')}>Coaching note</Button>}
+            {!isOwner && (
+              <Button variant="primary" onClick={() => setReview('new')}>
+                Write review
+              </Button>
+            )}
           </div>
         }
       />
@@ -291,7 +302,7 @@ export function PersonPage() {
             <Panel
               title="Leadership bench"
               actions={
-                <Button size="sm" variant="ghost" loading={offBench.isPending} onClick={() => offBench.mutate(undefined, { onSuccess: () => toast(`${p.firstName} is off the leadership bench.`) })}>
+                !isOwner && <Button size="sm" variant="ghost" loading={offBench.isPending} onClick={() => offBench.mutate(undefined, { onSuccess: () => toast(`${p.firstName} is off the leadership bench.`) })}>
                   Take off the bench
                 </Button>
               }

@@ -14,6 +14,7 @@ export interface Actor {
   storeId: number | null // home store (managers, crew)
   regionalStoreIds: number[]
   coverStoreId?: number | null // an Assistant Manager covering for the store manager today (docs/covering.md)
+  owner?: boolean // the owner: checked as an admin, read-only outside a few pages (worker/src/lib/owner.ts)
 }
 
 /** Stores this person oversees (manager-level or higher). */

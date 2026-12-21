@@ -20,6 +20,7 @@ import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
 import { OwnerReportPage } from './pages/OwnerReport'
 import { ReportsPage } from './pages/Reports'
+import { OwnerLeadersPage, OwnerOverviewPage, OwnerShopPage, OwnerShopsPage, OwnerVersePage } from './pages/Owner'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
@@ -43,6 +44,7 @@ interface AppCtx {
   covering: boolean // an Assistant Manager covering for the store manager today (docs/covering.md)
   canWork: boolean // the store's day-to-day work: managers and above, or covering
   isOverseer: boolean // regional or admin
+  isOwner: boolean // the owner (docs/owner.md): his own read-only pages
 }
 const Ctx = createContext<AppCtx | null>(null)
 export function useApp() {
@@ -91,10 +93,11 @@ function Authed() {
           /* ignore */
         }
       },
-      isManager: managed.length > 0,
+      isManager: managed.length > 0 && me.user.access !== 'owner',
       covering,
-      canWork: managed.length > 0 || covering,
+      canWork: (managed.length > 0 && me.user.access !== 'owner') || covering,
       isOverseer: me.user.access === 'admin' || me.user.access === 'regional',
+      isOwner: me.user.access === 'owner',
     }
   }, [me, storeId])
 
@@ -111,10 +114,10 @@ function Authed() {
       <Ctx.Provider value={ctx}>
         <Switch>
           <Route path="/print/person/:id" component={PersonPrintPage} />
-          {ctx.isManager || ctx.isOverseer ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
-          {ctx.isOverseer || ctx.me.user.access === 'manager' ? <Route path="/print/evaluation/:id" component={EvaluationPrintPage} /> : null}
-          {ctx.isOverseer ? <Route path="/print/evaluation" component={EvaluationPrintPage} /> : null}
-          {ctx.isOverseer ? <Route path="/print/owner-report">{() => <OwnerReportPage />}</Route> : null}
+          {ctx.isManager || ctx.isOverseer || ctx.isOwner ? <Route path="/print/store-data" component={StoreDataPrintPage} /> : null}
+          {ctx.isOverseer || ctx.isOwner || ctx.me.user.access === 'manager' ? <Route path="/print/evaluation/:id" component={EvaluationPrintPage} /> : null}
+          {ctx.isOverseer || ctx.isOwner ? <Route path="/print/evaluation" component={EvaluationPrintPage} /> : null}
+          {ctx.isOverseer || ctx.isOwner ? <Route path="/print/owner-report">{() => <OwnerReportPage />}</Route> : null}
           <Route>
             <Redirect to="/" />
           </Route>
@@ -125,19 +128,30 @@ function Authed() {
     <Ctx.Provider value={ctx}>
       <Shell>
         <Switch>
-          <Route path="/">{ctx.isOverseer ? <Redirect to="/regional" /> : ctx.canWork ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
+          <Route path="/">{ctx.isOwner ? <Redirect to="/owner" /> : ctx.isOverseer ? <Redirect to="/regional" /> : ctx.canWork ? <Redirect to="/dashboard" /> : ctx.me.hq.member ? <Redirect to="/hq" /> : <Redirect to="/my" />}</Route>
           {!ctx.me.hq.member && ctx.me.user.storeId != null && <Route path="/my/availability" component={MyAvailabilityPage} />}
           {ctx.me.hq.member && <Route path="/hq" component={HqWeekPage} />}
           {ctx.me.hq.member && <Route path="/hq/time-off" component={HqTimeOffPage} />}
           {ctx.me.hq.canSeeTimesheets && <Route path="/hq/timesheets" component={HqTimesheetsPage} />}
           {/* Reports (one menu item with tabs) for regionals and admins; the old links land on the right tab. */}
-          {ctx.isOverseer && <Route path="/reports/:tab?" component={ReportsPage} />}
-          {ctx.isOverseer && <Route path="/evaluations/new" component={EvaluationFormPage} />}
-          {ctx.isOverseer && <Route path="/evaluations/:id/edit" component={EvaluationFormPage} />}
-          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/evaluations/:id" component={EvaluationPage} />}
-          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/evaluations" component={EvaluationsPage} />}
-          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/bonus/:storeId" component={BonusShopPage} />}
-          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/bonus" component={BonusPage} />}
+          {ctx.isOwner && (
+            <>
+              <Route path="/owner" component={OwnerOverviewPage} />
+              <Route path="/owner/shops" component={OwnerShopsPage} />
+              <Route path="/owner/shops/:id" component={OwnerShopPage} />
+              <Route path="/owner/leaders" component={OwnerLeadersPage} />
+              <Route path="/owner/verse" component={OwnerVersePage} />
+              <Route path="/team/:id" component={PersonPage} />
+              <Route path="/store-data" component={StoreDataPage} />
+            </>
+          )}
+          {(ctx.isOverseer || ctx.isOwner) && <Route path="/reports/:tab?" component={ReportsPage} />}
+          {(ctx.isOverseer || ctx.isOwner) && <Route path="/evaluations/new" component={EvaluationFormPage} />}
+          {(ctx.isOverseer || ctx.isOwner) && <Route path="/evaluations/:id/edit" component={EvaluationFormPage} />}
+          {(ctx.isOverseer || ctx.isOwner || ctx.me.user.access === 'manager') && <Route path="/evaluations/:id" component={EvaluationPage} />}
+          {(ctx.isOverseer || ctx.isOwner || ctx.me.user.access === 'manager') && <Route path="/evaluations" component={EvaluationsPage} />}
+          {(ctx.isOverseer || ctx.isOwner || ctx.me.user.access === 'manager') && <Route path="/bonus/:storeId" component={BonusShopPage} />}
+          {(ctx.isOverseer || ctx.isOwner || ctx.me.user.access === 'manager') && <Route path="/bonus" component={BonusPage} />}
           {ctx.isOverseer && <Route path="/payroll-report">{() => <Redirect to="/reports/payroll" replace />}</Route>}
           {ctx.isOverseer && <Route path="/manager-report">{() => <Redirect to="/reports/managers" replace />}</Route>}
           {ctx.isOverseer && <Route path="/shop-report">{() => <Redirect to="/reports/shops" replace />}</Route>}
@@ -204,11 +218,26 @@ interface NavItem {
 }
 
 function useNav(): { sections: { title?: string; picker?: boolean; items: NavItem[] }[] } {
-  const { me, isManager, isOverseer, store, covering, canWork } = useApp()
+  const { me, isManager, isOverseer, isOwner, store, covering, canWork } = useApp()
   const raises = useApi<{ status: string; canDecide?: boolean }[]>(isOverseer ? '/raises?status=' : null)
   const adminTime = useApi<{ toApprove: number }>(isOverseer ? '/admin-time/review' : null)
   const dash = useApi<{ timeOff: unknown[]; missed: unknown[]; attendanceOpen?: number }>(canWork && store ? `/dashboard?storeId=${store.id}` : null)
   const sections: { title?: string; picker?: boolean; items: NavItem[] }[] = []
+  // The owner (docs/owner.md): his own short menu. Shop bonus moved here from the regional's menu (Dec 21, 2026).
+  if (isOwner) {
+    sections.push({
+      title: 'Shadrach’s Coffee',
+      items: [
+        { href: '/owner', label: 'Overview', icon: 'home', mobile: true },
+        { href: '/owner/shops', label: 'Shops', icon: 'store', mobile: true },
+        { href: '/owner/leaders', label: 'Leaders', icon: 'users', mobile: true },
+        { href: '/bonus', label: 'Shop bonus', icon: 'flame', mobile: true },
+        { href: '/evaluations', label: 'Shop evaluations', icon: 'check' },
+        { href: '/reports', label: 'Reports', icon: 'file' },
+        { href: '/owner/verse', label: 'Weekly verse', icon: 'calendar' },
+      ],
+    })
+  }
   if (isOverseer) {
     sections.push({
       title: me.user.access === 'admin' ? 'All stores' : 'My stores',
@@ -218,8 +247,6 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         { href: '/reports', label: 'Reports', icon: 'file', count: me.transferIssues },
         // Monthly shop evaluations (docs/shop-evaluations.md): the count is shops not evaluated yet this month.
         { href: '/evaluations', label: 'Shop evaluations', icon: 'store', count: me.evalsDue },
-        // The owner's Shop Bonus Program (docs/shop-bonus.md): the count is open customer complaints.
-        { href: '/bonus', label: 'Shop bonus', icon: 'flame', count: me.openComplaints },
         // Holidays, special hours and promos are set for many stores at once, so they sit with the regional's pages.
         { href: '/calendar', label: 'Hours & events', icon: 'calendar' },
       ],
@@ -281,7 +308,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
       ],
     })
   }
-  if (me.user.storeId != null && !me.hq.member) {
+  if (me.user.storeId != null && !me.hq.member && !isOwner) {
     sections.push({
       title: canWork ? 'Me' : undefined,
       items: [
@@ -312,7 +339,7 @@ function Shell({ children }: { children: ReactNode }) {
     window.location.href = '/login'
   }
   const mobileItems = sections.flatMap((s) => s.items).filter((i) => i.mobile).slice(0, 4)
-  const active = (href: string) => (href === '/my' || href === '/hq' || href === '/orders' ? location === href : location === href || location.startsWith(href + '/'))
+  const active = (href: string) => (href === '/my' || href === '/hq' || href === '/orders' || href === '/owner' ? location === href : location === href || location.startsWith(href + '/'))
   // Drop-down groups: open when one of their pages is open, or when left open on this device.
   const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>(() => {
     try {

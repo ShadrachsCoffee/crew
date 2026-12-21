@@ -273,7 +273,7 @@ reportRoutes.post('/printed', async (c) => {
   const user = c.get('user')
   if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers and admins only.')
   const b = (await c.req.json().catch(() => ({}))) as { report?: string; storeIds?: number[]; range?: { from?: string; to?: string }; compare?: { from?: string; to?: string } }
-  const report = ['shops', 'managers', 'payroll', 'orders', 'labor', 'events'].includes(b.report ?? '') ? b.report! : 'unknown'
+  const report = ['shops', 'managers', 'payroll', 'orders', 'labor', 'events', 'owner-overview', 'owner-shops', 'owner-shop', 'owner-leaders'].includes(b.report ?? '') ? b.report! : 'unknown'
   const mine = new Set(await myManagedStoreIds(db, user))
   const storeIds = (Array.isArray(b.storeIds) ? b.storeIds : []).filter((id) => mine.has(id))
   const r = (x: { from?: string; to?: string } | undefined) => (x && isValidDate(x.from) && isValidDate(x.to) ? { from: x.from, to: x.to } : null)

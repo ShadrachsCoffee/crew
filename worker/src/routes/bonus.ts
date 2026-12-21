@@ -124,7 +124,7 @@ bonusRoutes.get('/', async (c) => {
     today,
     month,
     view: quarter ? 'quarter' : 'month',
-    canEdit: overseer(user),
+    canEdit: overseer(user) && !user.owner, // the regionals enter fines and labor grades, not the owner
     isAdmin: user.access === 'admin',
     settings: s,
     months: byMonth.map((b) => ({
@@ -156,8 +156,8 @@ bonusRoutes.get('/shop/:storeId', async (c) => {
     month,
     store: { id: store.id, name: store.name },
     team: teams.find((t) => t.storeIds.includes(storeId))?.name ?? null,
-    canEdit: overseer(user),
-    canComplaint: canManageStore(user, storeId),
+    canEdit: overseer(user) && !user.owner, // the regionals enter fines and labor grades, not the owner
+    canComplaint: canManageStore(user, storeId) && !user.owner,
     settings: s,
     score: r.score,
     labor: { ...r.labor, set: r.labor.set ? { ...r.labor.set, by: who(r.labor.set.setBy) } : null },
@@ -176,7 +176,7 @@ bonusRoutes.get('/shop/:storeId', async (c) => {
         fined: f.removedAt == null && (f.kind !== 'complaint' || complaintFined({ outcome: f.outcome ?? 'open', dueDate: f.dueDate ?? f.date }, today)),
         createdBy: who(f.createdBy),
         removed: f.removedAt ? { by: who(f.removedBy), reason: f.removedReason } : null,
-        canRemove: f.removedAt == null && (overseer(user) || f.createdBy === user.id),
+        canRemove: f.removedAt == null && !user.owner && (overseer(user) || f.createdBy === user.id),
       })),
   })
 })

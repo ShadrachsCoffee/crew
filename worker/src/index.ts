@@ -34,6 +34,7 @@ import { transferRoutes } from './routes/transfers'
 import { adminTimeRoutes } from './routes/adminTime'
 import { reportRoutes } from './routes/reports'
 import { followUpJob } from './lib/followups'
+import { ownerGuard } from './lib/owner'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
@@ -59,6 +60,7 @@ app.use('*', async (c, next) => {
   c.set('user', user)
   await next()
 })
+app.use('*', ownerGuard)
 
 app.route('/me', meRoutes)
 app.route('/dashboard', dashboardRoutes)

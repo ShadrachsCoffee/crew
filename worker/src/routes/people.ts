@@ -90,6 +90,26 @@ peopleRoutes.post('/suggestions/dismiss', async (c) => {
 })
 
 /** Facts, readiness for the next role, suggested review ratings and sentences (docs/team-insights.md). */
+/**
+ * Find a person by name (the owner's search, Dec 21, 2026; regionals and admins too): people at the shops this person
+ * oversees, current and former. Opens their page.
+ */
+peopleRoutes.get('/search', async (c) => {
+  const db = c.get('db')
+  const user = c.get('user')
+  if (user.access !== 'admin' && user.access !== 'regional') fail(403, 'Regional managers, admins and the owner only.')
+  const q = (c.req.query('q') ?? '').trim().toLowerCase()
+  if (q.length < 2) return c.json([])
+  const stores = new Map((await db.select().from(schema.stores)).map((s) => [s.id, s]))
+  const words = q.split(/\s+/)
+  const rows = (await db.select().from(schema.users))
+    .filter((u) => u.storeId != null && stores.get(u.storeId)?.kind !== 'hq' && canManageStore(user, u.storeId))
+    .filter((u) => words.every((w) => `${u.firstName} ${u.lastName}`.toLowerCase().includes(w)))
+    .sort((a, b) => Number(b.active) - Number(a.active) || a.firstName.localeCompare(b.firstName))
+    .slice(0, 12)
+  return c.json(rows.map((u) => ({ id: u.id, name: displayName(u), role: u.role ? ROLE_LABEL[u.role as Role] : null, storeName: stores.get(u.storeId!)?.name ?? null, active: u.active })))
+})
+
 peopleRoutes.get('/:id/insights', async (c) => {
   const db = c.get('db')
   const user = c.get('user')

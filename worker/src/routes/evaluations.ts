@@ -128,7 +128,7 @@ evaluationRoutes.get('/:id', async (c) => {
   const store = await storeById(db, e.storeId)
   const people = new Map((await usersByIds(db, [e.evaluatorId, ...(e.managerOnDutyId ? [e.managerOnDutyId] : [])])).map((u) => [u.id, displayName(u)]))
   const followUps = await db.select().from(schema.followUps).where(and(eq(schema.followUps.storeId, e.storeId), eq(schema.followUps.kind, 'shop_eval'), eq(schema.followUps.triggerDate, `eval:${e.id}`)))
-  const editable = overseer(user) && (user.access === 'admin' || user.id === e.evaluatorId) && Date.now() - e.createdAt <= settings.evaluations.editDays * 86_400_000
+  const editable = overseer(user) && ((user.access === 'admin' && !user.owner) || user.id === e.evaluatorId) && Date.now() - e.createdAt <= settings.evaluations.editDays * 86_400_000
   return c.json({
     ...e,
     store: store.name,
@@ -242,7 +242,7 @@ evaluationRoutes.put('/:id', async (c) => {
   const stores = await evalStores(db, user)
   if (!stores.some((s) => s.id === e.storeId)) fail(403, "You don't evaluate that shop.")
   const settings = await loadSettings(db)
-  if (user.access !== 'admin' && user.id !== e.evaluatorId) fail(403, 'Only the person who did the evaluation (or an admin) can correct it.')
+  if ((user.access !== 'admin' || user.owner) && user.id !== e.evaluatorId) fail(403, 'Only the person who did the evaluation (or an admin) can correct it.')
   if (Date.now() - e.createdAt > settings.evaluations.editDays * 86_400_000) fail(409, `Evaluations can be corrected for ${settings.evaluations.editDays} days.`)
   const b = await c.req.json<Body>()
   const { ones, ...v } = values({ ...b, storeId: e.storeId }, todayIn('America/Chicago'))

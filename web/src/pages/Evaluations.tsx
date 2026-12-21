@@ -25,7 +25,7 @@ export interface EvalSummary {
   announced: boolean
   evaluator: string
 }
-interface ListData {
+export interface ListData {
   canEvaluate: boolean
   today: string
   due: { storeId: number; store: string; doneThisMonth: boolean; dueDate: string; missedLastMonth: boolean; last: { id: number; date: string; letter: string | null } | null }[]
@@ -76,13 +76,16 @@ export function GradeDot({ grade }: { grade: number | null }) {
 export function EvaluationsPage() {
   const q = useApi<ListData>('/evaluations')
   const [, navigate] = useLocation()
+  const { isOverseer, isOwner } = useApp()
   const d = q.data
   const todo = d?.due.filter((x) => !x.doneThisMonth) ?? []
   return (
     <div className="animate-fade-in">
       <PageHeader
         title="Shop evaluations"
-        subtitle={d?.canEvaluate ? `One visit per shop every month. ${todo.length ? `${todo.length} to do by ${fmtDate(todo[0].dueDate, true)}.` : 'All done this month.'}` : 'Your regional manager visits every month and scores the shop. Items scored 1 come to you as follow-ups.'}
+        // Shop bonus left the regional's menu for the owner's (Dec 21, 2026); regionals open the score cards from here.
+        actions={isOverseer && <Button onClick={() => navigate('/bonus')}>Shop bonus</Button>}
+        subtitle={isOwner ? 'Drop in on any shop, any time: print the sheet, walk the shop, then enter the scores. The regionals visit every shop each month.' : d?.canEvaluate ? `One visit per shop every month. ${todo.length ? `${todo.length} to do by ${fmtDate(todo[0].dueDate, true)}.` : 'All done this month.'}` : 'Your regional manager visits every month and scores the shop. Items scored 1 come to you as follow-ups.'}
       />
       {q.error ? (
         <ErrorNote error={q.error} />
