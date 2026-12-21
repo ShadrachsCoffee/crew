@@ -86,7 +86,8 @@ ownerRoutes.get('/people', async (c) => {
             today,
             settings.insights,
           )
-          return { id: p.id, name: displayName(p), role: p.role, reasons }
+          // Phone so the owner can call or text a thank-you (Dustin, Dec 21, 2026).
+          return { id: p.id, name: displayName(p), firstName: p.firstName, role: p.role, phone: p.phone, reasons }
         })
         .filter((x) => x.reasons.length)
       // Time in the role: since the promotion into it (a raise doesn't restart it), else since hire.

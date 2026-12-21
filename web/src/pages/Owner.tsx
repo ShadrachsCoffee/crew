@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { useApp } from '../App'
 import { api, useAction, useApi, type Person } from '../lib/api'
-import { addDays, fmtDate } from '../../../shared/dates'
+import { addDays, fmtDate, fmtPhone } from '../../../shared/dates'
 import { ROLE_LABEL, type Role } from '../../../shared/constants'
 import { localToday } from '../lib/util'
 import { Button, Empty, ErrorNote, Eyebrow, Field, Icon, Input, Loading, Modal, PageHeader, Panel, Pill, toast, type Status } from '../ui/kit'
@@ -594,7 +594,7 @@ interface PeopleData {
     team: number
     succession: Succession
     risk: { id: number; name: string; role: Role | null; level: 'at_risk' | 'watch'; signals: string[] }[]
-    thanks: { id: number; name: string; role: Role | null; reasons: string[] }[]
+    thanks: { id: number; name: string; firstName: string; role: Role | null; phone: string; reasons: string[] }[]
   }[]
 }
 const useOwnerPeople = () => useApi<PeopleData>('/owner/people')
@@ -604,6 +604,7 @@ function ThanksPanel() {
   const q = useOwnerPeople()
   const rows = (q.data?.shops ?? []).flatMap((s) => s.thanks.map((t) => ({ ...t, store: s.store }))).sort((a, b) => b.reasons.length - a.reasons.length)
   const [all, setAll] = useState(false)
+  const [open, setOpen] = useState<(typeof rows)[number] | null>(null)
   return (
     <Panel title="People to thank" actions={<span className="text-[12px] text-muted">A note or a stop-by goes a long way</span>}>
       {q.isLoading ? (
@@ -612,9 +613,9 @@ function ThanksPanel() {
         <div className="flex flex-col gap-2">
           {(all ? rows : rows.slice(0, 6)).map((p) => (
             <div key={p.id}>
-              <Link href={`/team/${p.id}`} className="text-[13.5px] font-medium hover:underline">
+              <button type="button" className="cursor-pointer text-[13.5px] font-medium hover:underline" onClick={() => setOpen(p)}>
                 {p.name}
-              </Link>
+              </button>
               <span className="text-[12.5px] text-muted"> · {[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(', ')}</span>
               <div className="text-[12.5px] text-muted">{p.reasons.join(' · ')}</div>
             </div>
@@ -628,7 +629,48 @@ function ThanksPanel() {
       ) : (
         <p className="text-[13.5px] text-muted">Nobody this week.</p>
       )}
+      {open && <ThankContact p={open} onClose={() => setOpen(null)} />}
     </Panel>
+  )
+}
+
+/** Who to thank, why, and how to reach them: call or text from his phone, or open their page. */
+function ThankContact({ p, onClose }: { p: PeopleData['shops'][number]['thanks'][number] & { store: string }; onClose: () => void }) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={p.name}
+      footer={
+        <Link href={`/team/${p.id}`} className="text-[13px] text-accent" onClick={onClose}>
+          Open their page →
+        </Link>
+      }
+    >
+      <div className="flex flex-col gap-4 text-[13.5px]">
+        <div className="text-muted">{[p.role ? ROLE_LABEL[p.role] : null, p.store].filter(Boolean).join(' · ')}</div>
+        <div>
+          <Eyebrow className="mb-1">Why thank {p.firstName}</Eyebrow>
+          <ul className="ml-5 list-disc">
+            {p.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <Eyebrow className="mb-1">Phone</Eyebrow>
+          <div className="mb-2 text-[15px] font-medium tabular-nums">{fmtPhone(p.phone)}</div>
+          <div className="flex gap-2">
+            <a href={`tel:${p.phone}`} className="inline-flex items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover">
+              Call
+            </a>
+            <a href={`sms:${p.phone}`} className="inline-flex items-center rounded-lg border border-line px-4 py-1.5 font-medium hover:bg-hover">
+              Text
+            </a>
+          </div>
+        </div>
+      </div>
+    </Modal>
   )
 }
 
