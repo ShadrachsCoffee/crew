@@ -31,6 +31,7 @@ export function ownerMayWrite(method: string, path: string): boolean {
   if (path === '/me/birthday') return true
   if (path === '/evaluations' || /^\/evaluations\/\d+$/.test(path) || path === '/evaluations/printed') return method === 'POST' || method === 'PUT'
   if (path === '/bonus/settings') return method === 'PUT'
+  if (path === '/owner/targets') return method === 'PUT' // yearly targets (docs/owner.md §5)
   if (path.startsWith('/verses/')) return true
   if (path.endsWith('/printed')) return method === 'POST'
   return false

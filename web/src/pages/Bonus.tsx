@@ -9,6 +9,7 @@ import { api, useAction, useApi } from '../lib/api'
 import { localToday } from '../lib/util'
 import { Button, cx, Empty, ErrorNote, Field, Input, Loading, Modal, PageHeader, Panel, Pill, Segmented, Select, Textarea, toast } from '../ui/kit'
 import { GradeDot } from './Evaluations'
+import { ROLE_LABEL, ROLES, type Role } from '../../../shared/constants'
 
 export interface Standing {
   name: string
@@ -30,6 +31,7 @@ interface ListData {
   today: string
   month: string
   view: 'month' | 'quarter'
+  payouts: { storeId: number; avgScore: number | null; monthsWon: number; estimate: { cents: number; people: number; byRole: { role: Role; people: number; cents: number }[] } | null }[] | null
   canEdit: boolean
   isAdmin: boolean
   settings: BonusSettings
@@ -264,6 +266,7 @@ function Quarter({ d }: { d: ListData }) {
                 </th>
               ))}
               <th className="px-4 py-2 text-right font-medium">Quarter average</th>
+              {d.payouts && <th className="px-4 py-2 text-right font-medium" title="The role amounts times the quarter average, plus the winning team's extra; new hires counted for the part of the quarter they worked">Payout estimate</th>}
             </tr>
           </thead>
           <tbody>
@@ -282,14 +285,25 @@ function Quarter({ d }: { d: ListData }) {
                     </td>
                   ))}
                   <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{done.length ? pts(Math.round((done.reduce((a, x) => a + x.final, 0) / done.length) * 10) / 10) : '—'}</td>
+                  {d.payouts && <PayoutCell p={d.payouts.find((x) => x.storeId === s.storeId)} />}
                 </tr>
               )
             })}
           </tbody>
         </table>
       </Panel>
-      <p className="text-[12.5px] text-muted">To get the quarter's bonus, a person must be employed through the last day of the quarter; people hired during it earn from their start month. The bonus amounts per role are still to come from the owner.</p>
+      <p className="text-[12.5px] text-muted">To get the quarter's bonus, a person must be employed through the last day of the quarter; people hired during it earn from their start month. {d.payouts ? 'Payout estimates use today’s team at each shop; payroll applies the final rules.' : d.isAdmin ? 'Set the bonus amounts per role in Change the rules to see payout estimates.' : 'Payout estimates show once the owner sets the bonus amounts.'}</p>
     </div>
+  )
+}
+
+function PayoutCell({ p }: { p: ListData['payouts'] extends (infer T)[] | null ? T | undefined : never }) {
+  if (!p?.estimate) return <td className="px-4 py-2.5 text-right text-faint">—</td>
+  return (
+    <td className="px-4 py-2.5 text-right tabular-nums" title={p.estimate.byRole.map((r) => `${ROLE_LABEL[r.role]}: ${r.people} · $${Math.round(r.cents / 100).toLocaleString('en-US')}`).join('\n')}>
+      <div className="font-semibold">${Math.round(p.estimate.cents / 100).toLocaleString('en-US')}</div>
+      <div className="text-[11.5px] text-muted">{p.estimate.people} people{p.monthsWon ? ` · won ${p.monthsWon}` : ''}</div>
+    </td>
   )
 }
 
@@ -391,6 +405,32 @@ function RulesModal({ s, onClose }: { s: BonusSettings; onClose: () => void }) {
             ))}
             <Field label="Days to win back a complaint">
               <Input type="number" min={1} max={30} value={v.complaintDays} onChange={(e) => setV({ ...v, complaintDays: Math.max(1, num(e.target.value)) })} />
+            </Field>
+          </div>
+        </div>
+        <div>
+          <h4 className="mb-2 font-semibold">Bonus amounts</h4>
+          <p className="mb-2 text-[12px] text-muted">Per person for the quarter at a perfect score (100); a shop's people earn that times the quarter's average. Blank: none yet. Used for payout estimates only.</p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {ROLES.map((r) => (
+              <Field key={r} label={ROLE_LABEL[r]}>
+                <Input
+                  type="number"
+                  min={0}
+                  step={5}
+                  value={v.payouts[r] != null ? v.payouts[r]! / 100 : ''}
+                  onChange={(e) => {
+                    const next = { ...v.payouts }
+                    const cents = Math.round(Number(e.target.value) * 100)
+                    if (e.target.value === '' || !(cents > 0)) delete next[r]
+                    else next[r] = cents
+                    setV({ ...v, payouts: next })
+                  }}
+                />
+              </Field>
+            ))}
+            <Field label="Winning team, per month won">
+              <Input type="number" min={0} step={5} value={v.winnerExtraCents ? v.winnerExtraCents / 100 : ''} onChange={(e) => setV({ ...v, winnerExtraCents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)) })} />
             </Field>
           </div>
         </div>

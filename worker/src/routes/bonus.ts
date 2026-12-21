@@ -29,6 +29,7 @@ import {
   type BonusFineKind,
   type BonusSettings,
 } from '../../../shared/bonus'
+import { payoutEstimate } from '../../../shared/ownerInsights'
 
 export const bonusRoutes = new Hono<AppEnv>()
 
@@ -51,7 +52,7 @@ async function visibleIds(db: DB, user: CurrentUser, teamIds: Set<number>): Prom
 }
 
 /** One shop's month: labor, evaluation grades, fines, score. */
-async function shopMonth(db: DB, store: Store, month: string, s: BonusSettings, settings: Awaited<ReturnType<typeof loadSettings>>, today: string) {
+export async function shopMonth(db: DB, store: Store, month: string, s: BonusSettings, settings: Awaited<ReturnType<typeof loadSettings>>, today: string) {
   const { from, to } = monthRange(month)
   const until = to < today ? to : addDays(today, -1) // the month so far: through yesterday
   const [evals, fines, set, auto] = await Promise.all([
@@ -120,9 +121,24 @@ bonusRoutes.get('/', async (c) => {
     evaluations: r.evals.map((e) => ({ id: e.id, visitDate: e.visitDate })),
     openComplaints: r.openComplaints,
   })
+  // Payout estimates for the quarter (docs/shop-bonus.md §6): regionals, admins and the owner, once amounts are set.
+  let payouts: { storeId: number; avgScore: number | null; monthsWon: number; estimate: ReturnType<typeof payoutEstimate> }[] | null = null
+  if (quarter && overseer(user) && (Object.keys(s.payouts).length || s.winnerExtraCents)) {
+    const people = await db.select().from(schema.users).where(eq(schema.users.active, true))
+    const qStart = `${quarterMonths(month)[0]}-01`
+    payouts = ids.map((id) => {
+      const finals = byMonth.map((b) => b.map.get(id)?.score).filter((x) => x?.complete).map((x) => x!.final)
+      const team = teams.find((t) => t.storeIds.includes(id))?.name
+      const monthsWon = byMonth.filter((b) => b.standings.some((t) => t.winner && t.name === team)).length
+      const avgScore = finals.length ? finals.reduce((t, x) => t + x, 0) / finals.length : null
+      const crew = people.filter((u) => u.storeId === id && u.role != null).map((u) => ({ role: u.role, hireDate: u.hireDate }))
+      return { storeId: id, avgScore, monthsWon, estimate: payoutEstimate(avgScore, crew, s.payouts, monthsWon, s.winnerExtraCents, qStart) }
+    })
+  }
   return c.json({
     today,
     month,
+    payouts,
     view: quarter ? 'quarter' : 'month',
     canEdit: overseer(user) && !user.owner, // the regionals enter fines and labor grades, not the owner
     isAdmin: user.access === 'admin',

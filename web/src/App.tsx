@@ -20,7 +20,7 @@ import { ApprovalsPage, RegionalPage } from './pages/Regional'
 import { SettingsPage } from './pages/Settings'
 import { OwnerReportPage } from './pages/OwnerReport'
 import { ReportsPage } from './pages/Reports'
-import { OwnerLeadersPage, OwnerOverviewPage, OwnerShopPage, OwnerShopsPage, OwnerVersePage } from './pages/Owner'
+import { OwnerLeadersPage, OwnerLetterPage, OwnerOverviewPage, OwnerShopPage, OwnerShopsPage, OwnerVersePage } from './pages/Owner'
 import { MyHoursPage, MySchedulePage, MyTimeOffPage } from './pages/My'
 import { HqTimeOffPage, HqTimesheetsPage, HqWeekPage } from './pages/Hq'
 import { PayrollReportPage } from './pages/Payroll'
@@ -141,6 +141,7 @@ function Authed() {
               <Route path="/owner/shops/:id" component={OwnerShopPage} />
               <Route path="/owner/leaders" component={OwnerLeadersPage} />
               <Route path="/owner/verse" component={OwnerVersePage} />
+              <Route path="/owner/letter" component={OwnerLetterPage} />
               <Route path="/team/:id" component={PersonPage} />
               <Route path="/store-data" component={StoreDataPage} />
             </>
@@ -231,6 +232,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         { href: '/owner', label: 'Overview', icon: 'home', mobile: true },
         { href: '/owner/shops', label: 'Shops', icon: 'store', mobile: true },
         { href: '/owner/leaders', label: 'Leaders', icon: 'users', mobile: true },
+        { href: '/owner/letter', label: 'Monthly letter', icon: 'file' },
         { href: '/bonus', label: 'Shop bonus', icon: 'flame', mobile: true },
         { href: '/evaluations', label: 'Shop evaluations', icon: 'check' },
         { href: '/reports', label: 'Reports', icon: 'file' },

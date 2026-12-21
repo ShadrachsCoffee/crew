@@ -7,6 +7,7 @@
 // the owner.
 
 import { EVAL_CATEGORIES, type EvalCategory } from './evaluations'
+import { ROLES, type Role } from './constants'
 
 export type BonusCategory = 'labor' | Exclude<EvalCategory, 'outside'>
 export const BONUS_CATEGORIES: { key: BonusCategory; label: string; what: string }[] = [
@@ -44,6 +45,10 @@ export interface BonusSettings {
   complaintDays: number
   /** Teams and their shops. Empty = the owner's two teams, found by shop name (bonusTeams). Only shops on a team are scored. */
   teams: BonusTeam[]
+  /** Quarter bonus per person at a perfect score, by role, in cents (the owner sets them; blank = none yet). For estimates. */
+  payouts: Partial<Record<Role, number>>
+  /** Extra per person for each month their team wins, in cents. */
+  winnerExtraCents: number
 }
 
 export const DEFAULT_BONUS_SETTINGS: BonusSettings = {
@@ -53,6 +58,8 @@ export const DEFAULT_BONUS_SETTINGS: BonusSettings = {
   finePoints: { phone: 2, dress: 2, complaint: 2 },
   complaintDays: 3,
   teams: [],
+  payouts: {},
+  winnerExtraCents: 0,
 }
 
 /** The owner's teams (Shop Bonus Program): Team A Valley View, Southwest, Caraway; Team B Hilltop, Nettleton, Red Wolf. */
@@ -91,7 +98,13 @@ export function normalizeBonusSettings(v: unknown): BonusSettings {
           storeIds: t.storeIds.filter((x) => Number.isInteger(x) && !seen.has(x) && (seen.add(x), true)),
         }))
     : []
-  return { weights, gradePct, laborBands, finePoints, complaintDays: Math.round(num(o.complaintDays, 1, 30, d.complaintDays)), teams }
+  const payouts: Partial<Record<Role, number>> = {}
+  for (const r of ROLES) {
+    const c = o.payouts?.[r]
+    if (typeof c === 'number' && Number.isInteger(c) && c > 0 && c <= 1_000_000) payouts[r] = c
+  }
+  const winnerExtraCents = Math.round(num(o.winnerExtraCents, 0, 1_000_000, 0))
+  return { weights, gradePct, laborBands, finePoints, complaintDays: Math.round(num(o.complaintDays, 1, 30, d.complaintDays)), teams, payouts, winnerExtraCents }
 }
 
 /** Labor rate grade: how far the month's labor % is from the shop's target, over or under. */

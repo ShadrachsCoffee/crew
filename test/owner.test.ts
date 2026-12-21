@@ -13,6 +13,8 @@ describe('owner guard', () => {
     expect(ownerMayWrite('POST', '/evaluations')).toBe(true)
     expect(ownerMayWrite('PUT', '/evaluations/4')).toBe(true)
     expect(ownerMayWrite('PUT', '/bonus/settings')).toBe(true)
+    expect(ownerMayWrite('PUT', '/owner/targets')).toBe(true)
+    expect(ownerMayWrite('POST', '/owner/targets')).toBe(false)
     expect(ownerMayWrite('PUT', '/verses/2026-12-21')).toBe(true)
     expect(ownerMayWrite('POST', '/reports/printed')).toBe(true)
     expect(ownerMayWrite('POST', '/people/12/printed')).toBe(true)
