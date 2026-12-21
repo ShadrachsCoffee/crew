@@ -92,7 +92,7 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 
 ### On `dustin-1221`
 - [x] Monthly shop evaluations (Dec 21, `shop-evaluations.md`): the owner's evaluation scorecard grouped by his bonus categories, printed with Crew's details filled in, scores entered in Crew, 1s become follow-ups, one per shop each month with a count in the regional's menu and Needs you. Migration 0029. Owner to approve the items, the 1/3/5 descriptions, car-time cut-offs and fine points
-- [ ] Next: the owner's monthly **shop bonus score** (labor rate 1–5 from Touchpoint, the evaluation's four categories, fines, complaint log, Team A/B standings, quarterly payout)
+- [x] Shop bonus (Dec 21, `shop-bonus.md`): the owner's monthly score (labor rate from Touchpoint or set by the regional, four categories from the evaluation, fines, complaint log), Team A/B standings and a quarter view. Migration 0030. Owner to set labor cut-offs, fine points and the bonus amounts (payouts not worked out yet)
 
 ### Merged to `main` from `dustin-1216` (PR #12) and `dustin-1217` (PR #16, Dec 21, 2026; migrations 0027 and 0028 applied to crew-live by the deploy)
 - [x] Manager dashboard (Dec 16): "Needs your attention" moved to the top, right under the deadline and payroll notices, with attendance to review in it (up to 5 rows per section, See all for the rest); the count tiles are gone; the deadline notice offers **Generate draft** when auto-schedule is on; a **My admin time** card (clocked in or not, this week's hours, last week's approval); "Today" shows today's schedule only (the kiosk's "on the clock" is hidden until Robby decides on the kiosk)

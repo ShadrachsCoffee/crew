@@ -7,6 +7,7 @@ import * as schema from '../db/schema'
 import { allStores, audit, displayName, fail, loadSettings, myManagedStoreIds, storeById, usersByIds, type AppEnv, type DB, type CurrentUser } from '../lib/core'
 import { canManageStore } from '../../../shared/rules'
 import { addDays, fmtDate, isValidDate, todayIn, utcToZoned } from '../../../shared/dates'
+import { normalizeBonusSettings } from '../../../shared/bonus'
 import { EVAL_START, ITEM_BY_KEY, evalProblem, evalsDue, scoreEval, type FineKind, type Scores } from '../../../shared/evaluations'
 
 export const evaluationRoutes = new Hono<AppEnv>()
@@ -134,7 +135,7 @@ evaluationRoutes.get('/:id', async (c) => {
     evaluator: people.get(e.evaluatorId) ?? '?',
     managerOnDutyName: e.managerOnDutyId ? (people.get(e.managerOnDutyId) ?? e.managerOnDuty) : e.managerOnDuty,
     result: scoreEval(e.scores, e.stars),
-    finePoints: settings.evaluations.finePoints,
+    finePoints: normalizeBonusSettings(settings.bonus).finePoints,
     followUps: followUps.map((f) => ({ id: f.id, note: f.note, dueDate: f.dueDate, done: f.doneAt != null })),
     canEdit: editable,
   })

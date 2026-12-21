@@ -36,6 +36,7 @@ import { adminWeek } from './adminTime'
 import { orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
 import { evalsDueCount } from './evaluations'
+import { openComplaintsCount } from './bonus'
 import { buildTimesheet, missedPunches, missedPunchesByStore } from './timeclock'
 import { hqStore } from './hq'
 import { calendarDays } from './calendar'
@@ -77,6 +78,7 @@ meRoutes.get('/', async (c) => {
     transfersWaiting: await transfersWaiting(db, user),
     transferIssues: await transferIssues(db, user),
     evalsDue: await evalsDueCount(db, user),
+    openComplaints: await openComplaintsCount(db, user),
     transfersToPrice: await transfersToPrice(db, user),
     swapsWaiting: await swapsWaiting(db, user),
     authMode: c.env.AUTH_MODE,
@@ -400,6 +402,7 @@ adminRoutes.put('/settings', async (c) => {
   const before = await loadSettings(db)
   for (const [key, val] of Object.entries(b)) {
     if (!(key in DEFAULT_SETTINGS) || typeof val !== 'object' || val === null) fail(422, `Unknown setting: ${key}`)
+    if (key === 'bonus') continue // saved through /bonus/settings (teams don't fit the checks below)
     const defaults = DEFAULT_SETTINGS[key as keyof typeof DEFAULT_SETTINGS] as Record<string, unknown>
     // Station caps (shared/shopLayout.ts): whole people, 1 to 10.
     if (key === 'stationCaps') for (const v of Object.values(val)) if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > STATION_CAP_MAX) fail(422, `Most people at a position must be 1 to ${STATION_CAP_MAX}.`)

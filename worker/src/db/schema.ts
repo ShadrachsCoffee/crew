@@ -1112,3 +1112,54 @@ export const shopEvaluations = sqliteTable(
   },
   (t) => [index('shop_evaluations_store_date').on(t.storeId, t.visitDate)],
 )
+
+// Shop bonus (docs/shop-bonus.md, Dec 21, 2026): fines and customer complaints logged between evaluations. A phone or
+// dress code fine counts in its month; a complaint is a fine only when it isn't followed up and won back by its due
+// date (shared/bonus.ts complaintFined). Fines seen on an evaluation stay on the evaluation. Audit-logged.
+export const shopFines = sqliteTable(
+  'shop_fines',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    date: text('date').notNull(), // store date it happened
+    kind: text('kind', { enum: ['phone', 'dress', 'complaint'] }).notNull(),
+    note: text('note').notNull(),
+    // Complaints only: follow up by dueDate; outcome open → won_back / not_won_back.
+    dueDate: text('due_date'),
+    outcome: text('outcome', { enum: ['open', 'won_back', 'not_won_back'] }),
+    outcomeNote: text('outcome_note'),
+    outcomeBy: integer('outcome_by').references(() => users.id),
+    outcomeAt: integer('outcome_at'),
+    createdBy: integer('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+    removedAt: integer('removed_at'), // removed by mistake: kept, never counted
+    removedBy: integer('removed_by').references(() => users.id),
+    removedReason: text('removed_reason'),
+  },
+  (t) => [index('shop_fines_store_date').on(t.storeId, t.date)],
+)
+
+// A labor rate grade set by a regional or admin for a shop's month, when timecards or sales are missing or wrong.
+// Replaces the grade worked out from Touchpoint; a note is required; audit-logged.
+export const shopBonusGrades = sqliteTable(
+  'shop_bonus_grades',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    storeId: integer('store_id')
+      .notNull()
+      .references(() => stores.id),
+    month: text('month').notNull(), // YYYY-MM
+    category: text('category', { enum: ['labor'] }).notNull(),
+    grade: integer('grade').notNull(),
+    note: text('note').notNull(),
+    setBy: integer('set_by')
+      .notNull()
+      .references(() => users.id),
+    setAt: integer('set_at').notNull(),
+  },
+  (t) => [uniqueIndex('shop_bonus_grades_unique').on(t.storeId, t.month, t.category)],
+)

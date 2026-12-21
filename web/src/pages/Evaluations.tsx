@@ -55,7 +55,7 @@ export interface EvalFull {
   letter: 'A' | 'B' | 'C' | 'F' | null
   average: number | null
   result: EvalResult
-  finePoints: number
+  finePoints: Record<FineKind, number>
   followUps: { id: number; note: string; dueDate: string; done: boolean }[]
   canEdit: boolean
 }
@@ -507,7 +507,7 @@ export function EvaluationPage() {
               )}
               {e.fines.map((f) => (
                 <span key={f.kind} className="font-medium text-accent">
-                  {f.count} × {FINE_LABEL[f.kind]} fine ({f.count * e.finePoints} points off the bonus)
+                  {f.count} × {FINE_LABEL[f.kind]} fine ({f.count * (e.finePoints[f.kind] ?? 0)} points off the bonus)
                 </span>
               ))}
             </div>

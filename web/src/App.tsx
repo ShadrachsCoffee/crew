@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { PersonPrintPage, StoreDataPrintPage } from './pages/Print'
 import { EvaluationPrintPage } from './pages/EvaluationPrint'
+import { BonusPage, BonusShopPage } from './pages/Bonus'
 import { EvaluationFormPage, EvaluationPage, EvaluationsPage } from './pages/Evaluations'
 import { PersonPage } from './pages/Person'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
@@ -135,6 +136,8 @@ function Authed() {
           {ctx.isOverseer && <Route path="/evaluations/:id/edit" component={EvaluationFormPage} />}
           {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/evaluations/:id" component={EvaluationPage} />}
           {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/evaluations" component={EvaluationsPage} />}
+          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/bonus/:storeId" component={BonusShopPage} />}
+          {(ctx.isOverseer || ctx.me.user.access === 'manager') && <Route path="/bonus" component={BonusPage} />}
           {ctx.isOverseer && <Route path="/payroll-report">{() => <Redirect to="/reports/payroll" replace />}</Route>}
           {ctx.isOverseer && <Route path="/manager-report">{() => <Redirect to="/reports/managers" replace />}</Route>}
           {ctx.isOverseer && <Route path="/shop-report">{() => <Redirect to="/reports/shops" replace />}</Route>}
@@ -215,6 +218,8 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         { href: '/reports', label: 'Reports', icon: 'file', count: me.transferIssues },
         // Monthly shop evaluations (docs/shop-evaluations.md): the count is shops not evaluated yet this month.
         { href: '/evaluations', label: 'Shop evaluations', icon: 'store', count: me.evalsDue },
+        // The owner's Shop Bonus Program (docs/shop-bonus.md): the count is open customer complaints.
+        { href: '/bonus', label: 'Shop bonus', icon: 'flame', count: me.openComplaints },
         // Holidays, special hours and promos are set for many stores at once, so they sit with the regional's pages.
         { href: '/calendar', label: 'Hours & events', icon: 'calendar' },
       ],
@@ -233,7 +238,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
         { href: '/team', label: 'Team', icon: 'users', mobile: true },
         ...(isOverseer ? [] : [{ href: '/calendar', label: 'Store calendar', icon: 'calendar' }]),
         { href: '/store-data', label: 'Store data', icon: 'trending' },
-        ...(!isOverseer && me.user.access === 'manager' ? [{ href: '/evaluations', label: 'Evaluations', icon: 'store' }] : []),
+        ...(!isOverseer && me.user.access === 'manager' ? [{ href: '/evaluations', label: 'Evaluations', icon: 'store' }, { href: '/bonus', label: 'Shop bonus', icon: 'flame', count: me.openComplaints }] : []),
       ],
     })
   }

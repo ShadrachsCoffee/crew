@@ -19,7 +19,7 @@ The owner's scorecard, regrouped under the owner's bonus categories so one visit
 - Each item: **1** Fail · **2** Weak · **3** Average · **4** Good · **5** Great, or **N/A**. A **star** marks a 5 that was amazing (on the items the owner starred).
 - **What a 1, 3 and 5 look like** is printed under every item, so different evaluators score the same shop the same way.
 - **Timed cars:** cars in line on arrival, and up to 3 cars timed from order to window. Crew suggests the Time in line score from the average (5 under 3:00, 4 under 4:00, 3 under 5:00, 2 under 6:30, else 1; `settings.evaluations.carSeconds`).
-- **Fines seen during the visit:** phone / distraction and dress code, counted. Each is worth `settings.evaluations.finePoints` (2) off the shop's monthly bonus score. Complaints not won back aren't seen on a visit; they need a complaint log (not built).
+- **Fines seen during the visit:** phone / distraction and dress code, counted. Each is worth `settings.bonus.finePoints` (2) off the shop's monthly bonus score (`shop-bonus.md`). Complaints not won back aren't seen on a visit; they need a complaint log (not built).
 - **Wrap-up:** what the shop is doing well, what must improve and by when, notes, and signature lines.
 - **Crew fills in** the shop, evaluator, store manager, everyone on the schedule that day with their positions and times, items that scored 1 or 2 last time (check again), and open evaluation follow-ups. The visit date can be changed before printing.
 
@@ -44,5 +44,5 @@ The owner's scorecard, regrouped under the owner's bonus categories so one visit
 3. Timed-car cut-offs and points per fine.
 4. Whether to require some unannounced visits (for example one a quarter).
 
-## 7. Next: the monthly bonus score
-The owner's **Shop Bonus Program** grades Labor rate (30), Linebusting (20), Health code (20), Shop culture (15) and Hustle / speed (15) from 1 to 5 every month (100 / 80 / 60 / 40 / 0% of the points), minus fines, paid quarterly. This evaluation provides the last four. Still needed: labor rate graded 1–5 from Touchpoint timecards and sales (cut-offs from the owner), a complaint log, Team A / Team B standings, and the bonus amounts.
+## 7. The monthly bonus score
+Built Dec 21, 2026: see `shop-bonus.md`. This evaluation grades four of its five categories (Linebusting, Health code, Shop culture, Hustle / speed) and its fines count there.

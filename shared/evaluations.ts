@@ -68,15 +68,13 @@ export const FINE_LABEL: Record<FineKind, string> = { phone: 'Phone / distractio
 export interface EvalSettings {
   /** Seconds per car (average of the timed cars) for a 5, 4, 3 and 2; slower is a 1. Placeholders for the owner. */
   carSeconds: [number, number, number, number]
-  /** Points off the shop's monthly bonus score per fine (the owner's example uses 2). */
-  finePoints: number
   /** An item scored 1 makes a follow-up for the store manager, due this many days after the visit (owner's sheet: 7). */
   followUpDays: number
   /** The evaluator (or an admin) can correct an evaluation for this many days. */
   editDays: number
 }
 
-export const DEFAULT_EVAL_SETTINGS: EvalSettings = { carSeconds: [180, 240, 300, 390], finePoints: 2, followUpDays: 7, editDays: 7 }
+export const DEFAULT_EVAL_SETTINGS: EvalSettings = { carSeconds: [180, 240, 300, 390], followUpDays: 7, editDays: 7 }
 
 /** A timed car's seconds to a 1–5 score. */
 export function carScore(avgSeconds: number, s: EvalSettings = DEFAULT_EVAL_SETTINGS): number {

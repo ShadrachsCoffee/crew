@@ -19,6 +19,7 @@ import { touchpointRoutes } from './routes/touchpoint'
 import { workloadRoutes } from './routes/workload'
 import { storeDataRoutes } from './routes/storeData'
 import { evaluationRoutes } from './routes/evaluations'
+import { bonusRoutes } from './routes/bonus'
 import { attendanceRoutes } from './routes/attendance'
 import { autoScheduleRoutes } from './routes/autoSchedule'
 import { orderDeliveredJob, orderRoutes } from './routes/orders'
@@ -92,6 +93,7 @@ app.route('/training', trainingRoutes)
 app.route('/workload', workloadRoutes)
 app.route('/store-data', storeDataRoutes)
 app.route('/evaluations', evaluationRoutes)
+app.route('/bonus', bonusRoutes)
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404))
 app.onError((err, c) => {
