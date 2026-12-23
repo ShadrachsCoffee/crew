@@ -482,10 +482,15 @@ orderRoutes.get('/warehouse', async (c) => {
   const route = await routeNow(c.env, db, s)
   const today = todayIn(TZ)
   const adj = await loadAdjust(db)
-  const dates = deliveryDatesBetween(addDays(today, -21), addDays(today, 14), s, adj)
+  const stores = (await allStores(db)).filter((x) => x.kind === 'store' && !s.storeIdsOff.includes(x.id))
+  const from = addDays(today, -21)
+  const to = addDays(today, 14)
+  const closed = new Map(await Promise.all(stores.map(async (st) => [st.id, await closedDeliveryDays(db, st.id, from, to, s, adj)] as const)))
+  const ordered = new Set((await db.selectDistinct({ d: schema.orders.deliveryDate }).from(schema.orders).where(and(gte(schema.orders.deliveryDate, from), inArray(schema.orders.status, ['sent', 'delivered'])))).map((r) => r.d))
+  // A day every shop is closed (Christmas) isn't a delivery, unless an order was already in for it.
+  const dates = deliveryDatesBetween(from, to, s, adj).filter((d) => ordered.has(d) || stores.some((st) => !closed.get(st.id)!.has(d)))
   const q = c.req.query('date')
   const date = q && (isDeliveryDay(q, s, adj) || dates.includes(q)) ? q : (dates.find((d) => d > today) ?? dates[dates.length - 1])
-  const stores = (await allStores(db)).filter((x) => x.kind === 'store' && !s.storeIdsOff.includes(x.id))
   const list = await db.select().from(schema.orders).where(and(eq(schema.orders.deliveryDate, date), inArray(schema.orders.status, ['sent', 'delivered']))).orderBy(asc(schema.orders.sentAt))
   const orders = (await withItems(db, list)).map((o) => ({ ...o, store: stores.find((x) => x.id === o.storeId)?.name ?? '?' }))
   const pick = new Map<number, { productId: number; name: string; unit: string; category: string | null; quantity: number; stores: number }>()
@@ -503,7 +508,7 @@ orderRoutes.get('/warehouse', async (c) => {
     deadlineAt: orderDeadline(date, s, TZ),
     orders,
     pickList: [...pick.values()].sort((a, b) => (sort.get(a.productId) ?? 0) - (sort.get(b.productId) ?? 0)),
-    noOrder: stores.filter((x) => !orders.some((o) => o.storeId === x.id)).map((x) => x.name),
+    noOrder: stores.filter((x) => !closed.get(x.id)!.has(date) && !orders.some((o) => o.storeId === x.id)).map((x) => x.name),
     deliveryNote: adj.notes.get(date) ?? null,
     route,
     // On the page only, an order that was never emailed isn't a problem; one whose email failed is.
