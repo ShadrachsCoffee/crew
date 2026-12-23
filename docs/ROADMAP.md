@@ -46,10 +46,16 @@ Headquarters first, then one shop for a month, then every shop.
 - [ ] Everyone signs in on their own phone and adds Crew to their home screen (a sign-in lasts 30 days)
 - [x] One-page guide (`docs/guides/headquarters.md`, Dec 21): sign in, clock in and out (lunch: clock out and back in), day notes, time off, the Tuesday deadline; for Corey, approving and exporting
 - [ ] Keep today's timekeeping as a backup for the two weeks; on Jan 19 Corey compares Crew's export with it (this also settles the payroll export format)
-- [ ] Start Twilio business-texting registration (A2P 10DLC) now: 1–3 weeks; needed for the shop
+- [ ] Twilio business-texting registration (A2P 10DLC), customer profile and brand (Low-Volume Standard): can start any time. Not needed for Headquarters
 
 **Phase 2: one shop for a month** (from about Jan 18)
 - [ ] Pick the shop (Nettleton is already linked to Touchpoint sc003)
+- [ ] **Text consent, before the first shop goes live** (Dustin, Dec 23, 2026). Build it by about Jan 4: the Twilio campaign can't be submitted without it and its review takes about a week
+  - [ ] Crew asks each person to agree to work texts (what they're for, STOP to opt out), and records the answer and when; people who say no aren't texted
+  - [ ] Public privacy policy and terms on shadrachscoffee.com that cover texting (numbers not shared for marketing, how often, message and data rates)
+  - [ ] Texts start with "Crew by Shadrach's Coffee", matching the samples given to Twilio
+  - [ ] Send through the registered Messaging Service (check `worker/src/lib/sms.ts`, which sends from the number only)
+  - [ ] Submit the campaign and add the number to its Messaging Service
 - [ ] Texting approved and `TWILIO_FROM_NUMBER` set (schedule published, time off, swaps)
 - [ ] Touchpoint feed on for that shop: its Touchpoint store picked and people matched (timesheets, attendance and payroll depend on it)
 - [ ] Answers: break rules for its state, under-18s, overtime, paid time off
