@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { laborRecs, leaks, overtime, payByRole, raiseCost, shortOfWanted, type LaborShop } from '../shared/labor'
-import type { ClockSpan } from '../shared/storeData'
+import { totals, wagesOverTime, type ClockSpan } from '../shared/storeData'
+import { shareOvertime } from '../shared/rules'
+import { DEFAULT_SETTINGS } from '../shared/constants'
 
 const span = (userId: number, date: string, inMin: number, outMin: number): ClockSpan => ({ userId, date, inMin, outMin })
 const wages = new Map([
@@ -44,6 +46,32 @@ describe('overtime', () => {
     expect(o.minutes).toBe(300)
     expect(o.cents).toBe(Math.round(5 * 1200 * 1.5))
     expect(overtime(days.map((d) => span(1, d, 300, 840)), wages, '2026-12-08', '2026-12-12').minutes).toBe(0) // week cut off
+  })
+})
+
+describe('working at two shops', () => {
+  const days = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10']
+  it('counts both shops toward 40 hours', () => {
+    const here = days.map((d) => span(1, d, 360, 840)) // 32 hours
+    const away = [span(1, '2026-12-11', 360, 960)] // 10 hours
+    expect(overtime(here, wages, '2026-12-07', '2026-12-12').minutes).toBe(0)
+    expect(overtime(here, wages, '2026-12-07', '2026-12-12', away).minutes).toBe(120)
+  })
+  it("shares a week's overtime so the shops add up to it once", () => {
+    const h = [{ storeId: 1, minutes: 32 * 60 }, { storeId: 2, minutes: 10 * 60 }]
+    expect(shareOvertime(h, 1, 1, DEFAULT_SETTINGS)).toBe(120)
+    expect(shareOvertime(h, 1, 2, DEFAULT_SETTINGS)).toBe(0)
+    expect(shareOvertime([{ storeId: 1, minutes: 60 }, { storeId: 2, minutes: 45 * 60 }], 1, 1, DEFAULT_SETTINGS)).toBe(60)
+    expect(shareOvertime([{ storeId: 1, minutes: 60 }, { storeId: 2, minutes: 45 * 60 }], 1, 2, DEFAULT_SETTINGS)).toBe(300)
+  })
+})
+
+describe('wages at the time', () => {
+  it('costs hours before a raise at the old wage', () => {
+    const w = wagesOverTime(new Map([[1, 1500]]), [{ userId: 1, date: '2026-12-09', fromCents: 1200 }, { userId: 1, date: '2026-10-01', fromCents: 1000 }])
+    expect([w.get(1, '2026-09-01'), w.get(1, '2026-11-01'), w.get(1, '2026-12-09'), w.get(1)]).toEqual([1000, 1200, 1500, 1500])
+    const clock = [span(1, '2026-12-08', 360, 420), span(1, '2026-12-09', 360, 420)]
+    expect(totals([], [], clock, w, '2026-12-07', '2026-12-12').laborCostCents).toBe(2700)
   })
 })
 

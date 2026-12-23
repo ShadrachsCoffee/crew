@@ -51,7 +51,7 @@ storeDataRoutes.get('/', async (c) => {
   const data = await loadShopData(db, store, [loadFrom, prevFrom].sort()[0], to)
   const { sales, cashiers, clock, shifts, people, wages, scheduled, onTime } = data
   const matchedIds = people.filter((p) => p.touchpointEmployeeId != null)
-  const nameOf = new Map(people.map((p) => [p.id, displayName(p)]))
+  const nameOf = new Map([...people, ...data.visitors].map((p) => [p.id, displayName(p)]))
   const name = (id: number | null) => (id != null ? (nameOf.get(id) ?? 'Someone who left') : null)
 
   const now = totals(sales, cashiers, clock, wages, from, to)

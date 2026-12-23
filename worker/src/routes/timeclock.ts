@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { adminMinutesFor } from './adminTime'
 import {
@@ -27,7 +27,7 @@ import {
 import { notify } from '../lib/sms'
 import { PUNCH_LABEL, PUNCH_TYPES, type PunchType, type Settings } from '../../../shared/constants'
 import { addDays, fmtDate, fmtTimeIn, isValidDate, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
-import { allowedActions, buildSessions, clockState, isMissedPunch, isValidPin, overtimeMinutes, shiftMinutes, type WorkSession } from '../../../shared/rules'
+import { allowedActions, buildSessions, clockState, isMissedPunch, isValidPin, shareOvertime, shiftMinutes, type WorkSession } from '../../../shared/rules'
 
 
 /** Manager access to a store. Headquarters has no manager: admins and the HQ approver (the accountant) handle its hours. */
@@ -98,7 +98,26 @@ function sessionOut(s: WorkSession, tz: string, now: number, settings: Settings)
   }
 }
 
-/** Timesheet for one store-week: scheduled vs actual per person. */
+/** Minutes each person worked at shops other than this one in a week (missed clock-outs left out, like timesheets). */
+async function hoursElsewhere(db: DB, store: Store, userIds: number[], week: string, settings: Settings, now: number) {
+  const out = new Map<number, { storeId: number; minutes: number }[]>()
+  const { from, to } = weekRangeMs(week, store.timezone)
+  const want = new Set(userIds)
+  // By store, not by person: D1 allows at most 100 values in one query.
+  const rows = (await db.select().from(schema.punches).where(and(ne(schema.punches.storeId, store.id), gte(schema.punches.at, from), lt(schema.punches.at, to), isNull(schema.punches.deletedAt), inArray(schema.punches.userId, sql`(select user_id from punches where store_id = ${store.id} and at >= ${from} and at < ${to} and deleted_at is null)`))).orderBy(asc(schema.punches.at))).filter((p) => want.has(p.userId))
+  for (const storeId of new Set(rows.map((r) => r.storeId)))
+    for (const [userId, { sessions }] of sessionsByUser(rows.filter((r) => r.storeId === storeId), now)) {
+      const minutes = sessions
+        .filter((s) => !isMissedPunch(s, now, settings))
+        .filter((s) => { const d = utcToZoned(s.clockIn, store.timezone).date; return d >= week && d <= addDays(week, 6) })
+        .reduce((a, s) => a + s.workedMinutes, 0)
+      if (minutes) out.set(userId, [...(out.get(userId) ?? []), { storeId, minutes }])
+    }
+  return out
+}
+
+/** Timesheet for one store-week: scheduled vs actual per person. People from another shop who clocked in here that
+ *  week are listed too (with their home shop), so their hours get approved and paid. */
 export async function buildTimesheet(db: DB, store: Store, week: string, onlyUserId?: number) {
   const settings = await loadSettings(db)
   const now = Date.now()
@@ -107,13 +126,16 @@ export async function buildTimesheet(db: DB, store: Store, week: string, onlyUse
   const people = onlyUserId
     ? await usersByIds(db, [onlyUserId])
     : await db.select().from(schema.users).where(eq(schema.users.storeId, store.id))
-  const ids = people.map((p) => p.id)
-  if (ids.length === 0) return { week, days, rows: [], settings }
   const [punches, shifts, approvals] = await Promise.all([
-    punchesFor(db, { userIds: ids, storeId: store.id }, from, to),
-    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, store.id), inArray(schema.shifts.userId, ids), gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5]))),
+    punchesFor(db, { userIds: onlyUserId ? [onlyUserId] : undefined, storeId: store.id }, from, to),
+    db.select().from(schema.shifts).where(and(eq(schema.shifts.storeId, store.id), onlyUserId ? eq(schema.shifts.userId, onlyUserId) : undefined, gte(schema.shifts.date, days[0]), lte(schema.shifts.date, days[5]))),
     db.select().from(schema.timesheetApprovals).where(and(eq(schema.timesheetApprovals.storeId, store.id), eq(schema.timesheetApprovals.weekStart, week))),
   ])
+  const onTeam = new Set(people.map((p) => p.id))
+  people.push(...(await usersByIds(db, [...new Set(punches.map((p) => p.userId))].filter((id) => !onTeam.has(id)))))
+  if (!people.length) return { week, days, rows: [], settings }
+  const [elsewhere, stores] = await Promise.all([hoursElsewhere(db, store, people.map((p) => p.id), week, settings, now), db.select({ id: schema.stores.id, name: schema.stores.name }).from(schema.stores)])
+  const storeName = new Map(stores.map((s) => [s.id, s.name]))
   const sessions = sessionsByUser(punches, now)
   const rows = people
     .map((p) => {
@@ -122,14 +144,20 @@ export async function buildTimesheet(db: DB, store: Store, week: string, onlyUse
       const scheduled = shifts.filter((s) => s.userId === p.id)
       const worked = ss.reduce((a, s) => a + s.workedMinutes, 0)
       const approval = approvals.find((a) => a.userId === p.id)
+      const other = elsewhere.get(p.id) ?? []
+      const visiting = p.storeId !== store.id
       return {
         userId: p.id,
         name: displayName(p),
         role: p.role,
         active: p.active,
+        homeStoreId: p.storeId,
+        // From another shop (null = on this shop's team), and their hours at other shops this week.
+        visitingFrom: visiting ? (storeName.get(p.storeId ?? 0) ?? 'another shop') : null,
+        elsewhere: other.map((o) => ({ ...o, store: storeName.get(o.storeId) ?? '?' })),
         scheduledMinutes: scheduled.reduce((a, s) => a + shiftMinutes(s), 0),
         workedMinutes: worked,
-        overtimeMinutes: overtimeMinutes(worked, settings),
+        overtimeMinutes: shareOvertime([{ storeId: store.id, minutes: worked }, ...other], p.storeId, store.id, settings),
         byDay: days.map((d) => ({
           date: d,
           scheduledMinutes: scheduled.filter((s) => s.date === d).reduce((a, s) => a + shiftMinutes(s), 0),
@@ -141,7 +169,7 @@ export async function buildTimesheet(db: DB, store: Store, week: string, onlyUse
         approved: approval ? { at: approval.approvedAt, minutes: approval.workedMinutes } : null,
       }
     })
-    .filter((r) => r.active || r.workedMinutes > 0 || r.scheduledMinutes > 0)
+    .filter((r) => (r.active && !r.visitingFrom) || r.sessions.length > 0 || r.orphanPunches > 0 || r.scheduledMinutes > 0)
   return { week, days, rows, settings }
 }
 
@@ -350,7 +378,7 @@ timesheetRoutes.get('/', async (c) => {
   const { settings, ...ts } = await buildTimesheet(db, store, mondayOf(week))
   // A store manager's admin time (docs/manager-admin-time.md), read-only here: the regional approves it on the Admin time page,
   // and approved minutes are added on the payroll report. Decided by Dustin, Dec 15, 2026.
-  const ids = ts.rows.map((r) => r.userId)
+  const ids = ts.rows.filter((r) => !r.visitingFrom).map((r) => r.userId)
   const a = await adminMinutesFor(db, ids, [mondayOf(week)])
   const admin = ids
     .map((userId) => ({ userId, approvedMinutes: a.approved.get(`${userId}:${mondayOf(week)}`) ?? 0, waitingMinutes: a.waiting.get(`${userId}:${mondayOf(week)}`) ?? 0 }))
@@ -362,14 +390,16 @@ timesheetRoutes.get('/punches', async (c) => {
   const db = c.get('db')
   const userId = intParam(c.req.query('userId'), 'person')
   const person = (await usersByIds(db, [userId]))[0] ?? fail(404, 'Person not found.')
-  const storeId = person.storeId ?? fail(422, 'No home store.')
+  // The shop whose timesheet it is; someone from another shop has punches here too.
+  const storeId = c.req.query('storeId') ? intParam(c.req.query('storeId'), 'store') : (person.storeId ?? fail(422, 'No home store.'))
   await requireStore(c, storeId, true)
   const store = await storeById(db, storeId)
   const week = c.req.query('week')
   if (!isValidDate(week)) fail(400, 'Invalid week.')
   const ws = mondayOf(week)
   const { from, to } = weekRangeMs(ws, store.timezone)
-  const rows = await punchesFor(db, { userIds: [userId] }, from, to)
+  const rows = await punchesFor(db, { userIds: [userId], storeId }, from, to)
+  if (person.storeId !== storeId && !rows.length) fail(404, 'No punches for that person at this shop.')
   return c.json({
     name: displayName(person),
     timezone: store.timezone,
@@ -394,15 +424,20 @@ async function assertWeekOpen(db: DB, userId: number, storeId: number, date: str
 timesheetRoutes.post('/punches', async (c) => {
   const db = c.get('db')
   const user = c.get('user')
-  const b = await body<{ userId: number; type: PunchType; date: string; minutes: number; breakPaid?: boolean; reason: string }>(c)
+  const b = await body<{ userId: number; storeId?: number; type: PunchType; date: string; minutes: number; breakPaid?: boolean; reason: string }>(c)
   const person = (await usersByIds(db, [intParam(String(b.userId), 'person')]))[0] ?? fail(404, 'Person not found.')
-  const storeId = person.storeId ?? fail(422, 'No home store.')
+  const storeId = b.storeId != null ? intParam(String(b.storeId), 'store') : (person.storeId ?? fail(422, 'No home store.'))
   await requireStore(c, storeId, true)
   await requireNotCoveringFor(db, user, storeId, [person.id])
   if (!b.reason?.trim()) fail(422, 'Every punch fix needs a reason.')
   if (!PUNCH_TYPES.includes(b.type)) fail(422, 'Unknown punch type.')
   if (!isValidDate(b.date) || !Number.isInteger(b.minutes) || b.minutes < 0 || b.minutes >= 1440) fail(422, 'Enter a valid date and time.')
   const store = await storeById(db, storeId)
+  // Someone from another shop: only in a week they already clocked in here.
+  if (person.storeId !== storeId) {
+    const r = weekRangeMs(mondayOf(b.date), store.timezone)
+    if (!(await punchesFor(db, { userIds: [person.id], storeId }, r.from, r.to)).length) fail(422, "That person isn't on this shop's team and didn't clock in here that week.")
+  }
   const at = zonedToUtc(b.date, b.minutes, store.timezone)
   if (at > Date.now() + 5 * 60_000) fail(422, "Punches can't be in the future.")
   await assertWeekOpen(db, person.id, storeId, b.date)
@@ -559,8 +594,10 @@ payrollRoutes.get('/export', async (c) => {
     .innerJoin(schema.users, eq(schema.users.id, schema.timesheetApprovals.userId))
     .where(and(eq(schema.timesheetApprovals.storeId, storeId), gte(schema.timesheetApprovals.weekStart, mondayOf(from)), lte(schema.timesheetApprovals.weekStart, to)))
     .orderBy(asc(schema.timesheetApprovals.weekStart), asc(schema.users.lastName))
+  // Approved hours at other shops the same weeks, so overtime counts a person's whole week.
+  const others = await db.select().from(schema.timesheetApprovals).where(and(ne(schema.timesheetApprovals.storeId, storeId), gte(schema.timesheetApprovals.weekStart, mondayOf(from)), lte(schema.timesheetApprovals.weekStart, to)))
   const lines: PayrollLine[] = approvals.map(({ a, u }) => {
-    const ot = overtimeMinutes(a.workedMinutes, settings)
+    const ot = shareOvertime([{ storeId, minutes: a.workedMinutes }, ...others.filter((o) => o.userId === a.userId && o.weekStart === a.weekStart).map((o) => ({ storeId: o.storeId, minutes: o.workedMinutes }))], u.storeId, storeId, settings)
     return { employeeId: u.id, name: displayName(u), phone: u.phone, store: store.name, weekStart: a.weekStart, regularMinutes: a.workedMinutes - ot, overtimeMinutes: ot, totalMinutes: a.workedMinutes, wageCents: u.wageCents }
   })
   await audit(db, user, { action: 'export', entity: 'payroll', entityId: `${storeId}:${from}:${to}`, storeId, after: { rows: lines.length } })

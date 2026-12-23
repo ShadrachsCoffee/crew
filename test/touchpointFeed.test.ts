@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { zonedToUtc } from '../shared/dates'
 import { analyzeOptionGroups, groupsFrom, type DrinkMix } from '../shared/touchpointReports'
-import { feedDates, feedShifts, hashOf, matchEmployees, type FeedEmployee, type FeedTimecard } from '../shared/touchpointFeed'
+import { feedDates, feedShifts, hashOf, matchEmployees, suggestFromOtherShops, type FeedEmployee, type FeedTimecard } from '../shared/touchpointFeed'
 
 // Made-up people and IDs only: real Touchpoint data must never be committed (the repo is public).
 const TZ = 'America/Chicago'
@@ -67,6 +67,26 @@ describe('Touchpoint feed: matching people', () => {
       { id: 4, firstName: 'Jordan', lastName: 'Sample', touchpointName: null, touchpointEmployeeId: null },
     ]
     expect(matchEmployees(['zz~a'], EMP, twins).unmatched).toEqual(['zz~a'])
+  })
+})
+
+describe('Touchpoint feed: people at more than one shop', () => {
+  const moved = { id: 1, firstName: 'Jordan', lastName: 'Sample', touchpointName: null, touchpointEmployeeId: 'yy~old' }
+  it('counts someone from another shop once they are matched here', () => {
+    expect(Object.fromEntries(matchEmployees(['zz~b'], EMP, [], new Map([['zz~b', 7]])).match)).toEqual({ 'zz~b': 7 })
+  })
+  it('matches someone who moved here by name, though they still carry their old ID', () => {
+    const m = matchEmployees(['zz~a'], EMP, [moved], new Map([['yy~old', 1]]))
+    expect(Object.fromEntries(m.match)).toEqual({ 'zz~a': 1 })
+    expect(m.learned).toEqual([{ employeeId: 'zz~a', userId: 1 }])
+  })
+  it('suggests an exact, unique, active name from another shop and never matches it alone', () => {
+    const other = { ...moved, active: true }
+    expect(matchEmployees(['zz~a'], EMP, []).unmatched).toEqual(['zz~a'])
+    expect(suggestFromOtherShops('jordan sample', [other])).toBe(1)
+    expect(suggestFromOtherShops('Jordan Sample', [other, { ...other, id: 2 }])).toBeNull()
+    expect(suggestFromOtherShops('Jordan Sample', [{ ...other, active: false }])).toBeNull()
+    expect(suggestFromOtherShops('', [other])).toBeNull()
   })
 })
 

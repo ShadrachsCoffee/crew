@@ -89,13 +89,17 @@ export interface CrewPerson {
 /**
  * Touchpoint employee → Crew person: by the remembered Touchpoint employee ID, otherwise by name when exactly
  * one person at the store has it (that match is remembered). Everyone else is unmatched and skipped.
+ * `known`: IDs at this Touchpoint store already matched to people who are at another shop now (helping out, or moved).
+ * Someone who moved here still carries their old shop's ID, so they're matched by name like anyone new.
  */
-export function matchEmployees(employeeIds: string[], employees: FeedEmployee[], people: CrewPerson[]) {
-  const byTp = new Map(people.filter((p) => p.touchpointEmployeeId).map((p) => [p.touchpointEmployeeId!, p.id]))
+export function matchEmployees(employeeIds: string[], employees: FeedEmployee[], people: CrewPerson[], known: Map<string, number> = new Map()) {
+  const here = new Set([...employees.map((e) => e.employeeId), ...employeeIds])
+  // Only IDs from this Touchpoint store: someone known at another shop can still be matched by name here.
+  const byTp = new Map([...[...known].filter(([id]) => here.has(id)), ...people.filter((p) => p.touchpointEmployeeId && here.has(p.touchpointEmployeeId)).map((p) => [p.touchpointEmployeeId!, p.id] as const)])
   const taken = new Set(byTp.values())
   const byName = new Map<string, number[]>()
   for (const p of people) {
-    if (p.touchpointEmployeeId) continue
+    if (taken.has(p.id)) continue
     for (const n of new Set([normalizeName(`${p.firstName} ${p.lastName}`), p.touchpointName ? normalizeName(p.touchpointName) : ''].filter(Boolean))) byName.set(n, [...(byName.get(n) ?? []), p.id])
   }
   const empById = new Map(employees.map((e) => [e.employeeId, e]))
@@ -116,6 +120,15 @@ export function matchEmployees(employeeIds: string[], employees: FeedEmployee[],
     } else unmatched.push(id)
   }
   return { match, learned, unmatched }
+}
+
+/** Someone at another shop with exactly this name, when only one person in Crew has it: suggested, never matched
+ *  without a manager's OK, because it decides whose pay the hours go to. */
+export function suggestFromOtherShops(name: string, others: (CrewPerson & { active: boolean })[]): number | null {
+  const n = normalizeName(name)
+  if (!n) return null
+  const hits = others.filter((p) => p.active && (normalizeName(`${p.firstName} ${p.lastName}`) === n || (p.touchpointName && normalizeName(p.touchpointName) === n)))
+  return hits.length === 1 ? hits[0].id : null
 }
 
 /** Small stable hash (FNV-1a) so a day is only rewritten when what Touchpoint has for it changed. */

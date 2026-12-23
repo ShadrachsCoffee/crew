@@ -229,7 +229,7 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
         compCents: f.length >= minDays ? f.reduce((s, y) => s + y.compCents, 0) : null,
         discountCents: f.length >= minDays ? f.reduce((s, y) => s + y.discountCents, 0) : null,
         offScheduleCents: x.clockDays >= minDays ? leaks(data.clock, local, data.wages, a, b).extraCents : null,
-        overtimeCents: x.clockDays >= minDays ? overtime(data.clock, data.wages, a, b).cents : null,
+        overtimeCents: x.clockDays >= minDays ? overtime(data.clock, data.wages, a, b, data.elsewhere).cents : null,
         hires: mine.filter((u) => u.hireDate != null && u.hireDate >= a && u.hireDate <= b).length,
         left: mine.filter((u) => !u.active && u.leftDate != null && u.leftDate >= a && u.leftDate <= b).length,
         days: x.days,

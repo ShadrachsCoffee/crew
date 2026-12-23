@@ -115,8 +115,20 @@ const inRange = (d: string, from: string, to: string) => d >= from && d <= to
 /** Minutes of a clock span inside the hour starting at `hour` (store-local, on its own date). */
 export const overlap = (s: { inMin: number; outMin: number }, hour: number) => Math.max(0, Math.min((hour + 1) * 60, s.outMin) - Math.max(hour * 60, s.inMin))
 
+/** Someone's hourly wage in cents, on a date when given (a raise doesn't change what earlier hours cost). A plain Map works. */
+export interface Wages {
+  get(userId: number, date?: string): number | undefined
+}
+
+/** Wages by date from today's wage and the recorded changes: before a change, what it was then. */
+export function wagesOverTime(current: Map<number, number>, changes: { userId: number; date: string; fromCents: number | null }[]): Wages {
+  const by = new Map<number, { date: string; fromCents: number }[]>()
+  for (const c of [...changes].sort((a, b) => a.date.localeCompare(b.date))) if (c.fromCents != null) by.set(c.userId, [...(by.get(c.userId) ?? []), { date: c.date, fromCents: c.fromCents }])
+  return { get: (userId, date) => (date != null ? by.get(userId)?.find((c) => c.date > date)?.fromCents : undefined) ?? current.get(userId) }
+}
+
 /** Totals for a date range. Labor is time on the clock; its cost uses each person's wage (unknown wages count as 0). */
-export function totals(sales: SaleHour[], cashiers: CashierRow[], clock: ClockSpan[], wages: Map<number, number>, from: string, to: string): Totals {
+export function totals(sales: SaleHour[], cashiers: CashierRow[], clock: ClockSpan[], wages: Wages, from: string, to: string): Totals {
   const s = sales.filter((x) => inRange(x.date, from, to))
   const salesCents = s.reduce((a, x) => a + x.cents, 0)
   const days = new Set(s.filter((x) => x.cents > 0).map((x) => x.date)).size
@@ -124,7 +136,7 @@ export function totals(sales: SaleHour[], cashiers: CashierRow[], clock: ClockSp
   const orders = c.length ? c.reduce((a, x) => a + x.orders, 0) : null
   const k = clock.filter((x) => inRange(x.date, from, to))
   const laborMinutes = k.reduce((a, x) => a + Math.max(0, x.outMin - x.inMin), 0)
-  const laborCostCents = Math.round(k.reduce((a, x) => a + (Math.max(0, x.outMin - x.inMin) / 60) * (wages.get(x.userId) ?? 0), 0))
+  const laborCostCents = Math.round(k.reduce((a, x) => a + (Math.max(0, x.outMin - x.inMin) / 60) * (wages.get(x.userId, x.date) ?? 0), 0))
   // Labor is compared only with sales on days that have timecards, so a gap in either doesn't skew it.
   const clockDates = new Set(k.map((x) => x.date))
   const salesWithClock = s.filter((x) => clockDates.has(x.date)).reduce((a, x) => a + x.cents, 0)

@@ -207,6 +207,8 @@ export interface TimesheetRow {
   scheduledMinutes: number
   workedMinutes: number
   overtimeMinutes: number
+  visitingFrom: string | null
+  elsewhere: { storeId: number; minutes: number; store: string }[]
   byDay: { date: string; scheduledMinutes: number; workedMinutes: number }[]
   sessions: Session[]
   orphanPunches: number

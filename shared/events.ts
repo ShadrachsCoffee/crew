@@ -3,7 +3,7 @@
 // Pure: the API loads hourly sales, timecards, wages, promos and store hours. Rules, not AI.
 import { addDays, weekdayIndex } from './dates'
 import { WEEKDAYS } from './constants'
-import type { ClockSpan, SaleHour } from './storeData'
+import type { ClockSpan, SaleHour, Wages } from './storeData'
 import type { ReportRec } from './reportRecs'
 
 export const TYPICAL_WEEKS = 4 // a typical day: the same weekday, the 4 weeks before (skipping other events)
@@ -19,11 +19,11 @@ export interface DayNumbers {
 }
 
 /** Sales, labor cost (timecards × wage), orders and scheduled shifts per date. */
-export function byDate(sales: SaleHour[], clock: ClockSpan[], wages: Map<number, number>, orders: { date: string; orders: number }[], shifts: { date: string }[]): Map<string, DayNumbers> {
+export function byDate(sales: SaleHour[], clock: ClockSpan[], wages: Wages, orders: { date: string; orders: number }[], shifts: { date: string }[]): Map<string, DayNumbers> {
   const out = new Map<string, DayNumbers>()
   const get = (d: string) => out.get(d) ?? (out.set(d, { salesCents: 0, laborCents: 0, orders: 0, shifts: 0 }), out.get(d)!)
   for (const s of sales) get(s.date).salesCents += s.cents
-  for (const c of clock) get(c.date).laborCents += Math.round(((c.outMin - c.inMin) / 60) * (wages.get(c.userId) ?? 0))
+  for (const c of clock) get(c.date).laborCents += Math.round(((c.outMin - c.inMin) / 60) * (wages.get(c.userId, c.date) ?? 0))
   for (const o of orders) get(o.date).orders += o.orders
   for (const s of shifts) get(s.date).shifts++
   return out
@@ -134,7 +134,7 @@ export interface EdgeRow {
 }
 
 /** Each weekday's first and last open hour: average sales against average labor cost in that hour. */
-export function edgeHours(sales: SaleHour[], clock: ClockSpan[], wages: Map<number, number>, hours: { weekday: number; isOpen: boolean; openMin: number; closeMin: number }[], from: string, to: string, skip: Set<string>): EdgeRow[] {
+export function edgeHours(sales: SaleHour[], clock: ClockSpan[], wages: Wages, hours: { weekday: number; isOpen: boolean; openMin: number; closeMin: number }[], from: string, to: string, skip: Set<string>): EdgeRow[] {
   const s = sales.filter((x) => x.date >= from && x.date <= to && !skip.has(x.date))
   const c = clock.filter((x) => x.date >= from && x.date <= to && !skip.has(x.date))
   const salesAt = new Map<string, number>()
@@ -143,7 +143,7 @@ export function edgeHours(sales: SaleHour[], clock: ClockSpan[], wages: Map<numb
   for (const x of c)
     for (let h = Math.floor(x.inMin / 60); h * 60 < x.outMin; h++) {
       const m = Math.max(0, Math.min((h + 1) * 60, x.outMin) - Math.max(h * 60, x.inMin))
-      if (m) laborAt.set(`${x.date}|${h}`, (laborAt.get(`${x.date}|${h}`) ?? 0) + (m / 60) * (wages.get(x.userId) ?? 0))
+      if (m) laborAt.set(`${x.date}|${h}`, (laborAt.get(`${x.date}|${h}`) ?? 0) + (m / 60) * (wages.get(x.userId, x.date) ?? 0))
     }
   const clockDays = new Set(c.map((x) => x.date))
   const dates = [...new Set(s.map((x) => x.date))].filter((d) => clockDays.has(d))

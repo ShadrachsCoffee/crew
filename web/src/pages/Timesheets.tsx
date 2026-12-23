@@ -114,7 +114,15 @@ export function TimesheetsPage() {
                   <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                     {!r.approved && !r.needsFix && r.workedMinutes > 0 && !open && <input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.has(r.userId)} onChange={() => toggle(r.userId)} className="h-4 w-4 cursor-pointer accent-[var(--accent)]" />}
                   </td>
-                  <td className="px-2 py-2.5 text-[14px] font-medium">{r.name}</td>
+                  <td className="px-2 py-2.5 text-[14px] font-medium">
+                    {r.name}
+                    {r.visitingFrom && <div className="text-[11.5px] font-normal text-muted">Helping from {r.visitingFrom}</div>}
+                    {r.elsewhere.map((o) => (
+                      <div key={o.storeId} className="text-[11.5px] font-normal text-muted">
+                        +{fmtDuration(o.minutes)} at {o.store}
+                      </div>
+                    ))}
+                  </td>
                   {r.byDay.map((b) => (
                     <td key={b.date} className="hidden px-2 py-2.5 text-right tabular-nums sm:table-cell">
                       <div className={cx('text-[13px]', b.workedMinutes === 0 && 'text-faint')}>{b.workedMinutes ? fmtHours(b.workedMinutes) : '–'}</div>
@@ -141,11 +149,11 @@ export function TimesheetsPage() {
       </div>
       <p className="mt-2 text-[12px] text-faint">
         <span className="sm:hidden">Tap a name to see each day. </span>
-        Top number is hours worked; smaller number is hours scheduled. Unpaid breaks are not counted. Overtime starts after {d.overtimeThreshold / 60} hours.
+        Top number is hours worked; smaller number is hours scheduled. Unpaid breaks are not counted. Overtime starts after {d.overtimeThreshold / 60} hours, counting hours at every shop.
         {d.admin.length > 0 && ' Admin time is the manager’s work away from the shop: the regional approves it on the Admin time page, and approved hours are added on the payroll report.'}
       </p>
 
-      {person && <PunchEditor userId={person.userId} week={week} row={d.rows.find((r) => r.userId === person.userId) ?? null} admin={d.admin.find((x) => x.userId === person.userId)} days={d.days} timezone={d.timezone} onClose={() => setPerson(null)} onReopen={(id) => approve.mutate({ userIds: [id], reopen: true }, { onSuccess: () => toast('Week reopened for edits.') })} />}
+      {person && <PunchEditor storeId={store.id} userId={person.userId} week={week} row={d.rows.find((r) => r.userId === person.userId) ?? null} admin={d.admin.find((x) => x.userId === person.userId)} days={d.days} timezone={d.timezone} onClose={() => setPerson(null)} onReopen={(id) => approve.mutate({ userIds: [id], reopen: true }, { onSuccess: () => toast('Week reopened for edits.') })} />}
     </div>
   )
 }
@@ -165,8 +173,8 @@ function AdminLine({ a }: { a?: TS['admin'][number] }) {
 // Punch editor: every add / change / delete needs a reason (audit-logged).
 // ---------------------------------------------------------------------------
 
-function PunchEditor({ userId, week, row, admin, days, timezone, onClose, onReopen }: { userId: number; week: string; row: TimesheetRow | null; admin?: TS['admin'][number]; days: string[]; timezone: string; onClose: () => void; onReopen: (id: number) => void }) {
-  const q = useApi<{ name: string; punches: Punch[] }>(`/timesheets/punches?userId=${userId}&week=${week}`)
+function PunchEditor({ storeId, userId, week, row, admin, days, timezone, onClose, onReopen }: { storeId: number; userId: number; week: string; row: TimesheetRow | null; admin?: TS['admin'][number]; days: string[]; timezone: string; onClose: () => void; onReopen: (id: number) => void }) {
+  const q = useApi<{ name: string; punches: Punch[] }>(`/timesheets/punches?storeId=${storeId}&userId=${userId}&week=${week}`)
   const [edit, setEdit] = useState<Partial<Punch> & { mode: 'add' | 'edit' | 'delete' } | null>(null)
   const locked = !!row?.approved
   return (
@@ -236,14 +244,14 @@ function PunchEditor({ userId, week, row, admin, days, timezone, onClose, onReop
               </Button>
             </div>
           )}
-          {edit && <PunchForm userId={userId} days={days} init={edit} timezone={timezone} onDone={() => setEdit(null)} />}
+          {edit && <PunchForm storeId={storeId} userId={userId} days={days} init={edit} timezone={timezone} onDone={() => setEdit(null)} />}
         </div>
       )}
     </Modal>
   )
 }
 
-function PunchForm({ userId, days, init, onDone }: { userId: number; days: string[]; init: Partial<Punch> & { mode: 'add' | 'edit' | 'delete' }; timezone: string; onDone: () => void }) {
+function PunchForm({ storeId, userId, days, init, onDone }: { storeId: number; userId: number; days: string[]; init: Partial<Punch> & { mode: 'add' | 'edit' | 'delete' }; timezone: string; onDone: () => void }) {
   const [type, setType] = useState<PunchType>(init.type ?? 'clock_out')
   const [date, setDate] = useState(init.date ?? days[0])
   const [time, setTime] = useState(toTimeInput(init.minutes ?? 14 * 60))
@@ -251,7 +259,7 @@ function PunchForm({ userId, days, init, onDone }: { userId: number; days: strin
   const [reason, setReason] = useState('')
   const save = useAction(() => {
     const body = { type, date, minutes: fromTimeInput(time), breakPaid: paid, reason }
-    if (init.mode === 'add') return api('/timesheets/punches', { body: { userId, ...body } })
+    if (init.mode === 'add') return api('/timesheets/punches', { body: { storeId, userId, ...body } })
     if (init.mode === 'edit') return api(`/timesheets/punches/${init.id}`, { method: 'PATCH', body })
     return api(`/timesheets/punches/${init.id}?reason=${encodeURIComponent(reason)}`, { method: 'DELETE' })
   })

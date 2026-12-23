@@ -3,7 +3,7 @@
 // timecards, published shifts and wages. Regional managers (their shops) and admins only; wages stay off printouts
 // for anyone else. Recommendations come from rules, not AI, always with their numbers.
 import { addDays, mondayOf, utcToZoned } from './dates'
-import type { ClockSpan } from './storeData'
+import type { ClockSpan, Wages } from './storeData'
 import type { ReportRec } from './reportRecs'
 import { ROLE_LABEL, type Role } from './constants'
 
@@ -44,7 +44,7 @@ export interface Leaks {
 const cost = (min: number, wage: number | undefined) => Math.round((min / 60) * (wage ?? 0))
 
 /** Clocked time beyond the schedule, on days with Touchpoint timecards. Scheduled hours count only on those days. */
-export function leaks(clock: ClockSpan[], shifts: LocalShift[], wages: Map<number, number>, from: string, to: string): Leaks {
+export function leaks(clock: ClockSpan[], shifts: LocalShift[], wages: Wages, from: string, to: string): Leaks {
   const c = clock.filter((x) => x.date >= from && x.date <= to)
   const days = new Set(c.map((x) => x.date))
   const sh = shifts.filter((s) => s.date >= from && s.date <= to && days.has(s.date))
@@ -56,7 +56,7 @@ export function leaks(clock: ClockSpan[], shifts: LocalShift[], wages: Map<numbe
   let early = 0
   let late = 0
   let unscheduled = 0
-  const per = new Map<number, number>()
+  const per = new Map<number, { minutes: number; cents: number }>()
   for (const [k, spans] of byDay) {
     const userId = spans[0].userId
     const mine = shiftsBy.get(k)
@@ -75,9 +75,10 @@ export function leaks(clock: ClockSpan[], shifts: LocalShift[], wages: Map<numbe
       late += l
       extra = e + l
     }
-    if (extra) per.set(userId, (per.get(userId) ?? 0) + extra)
+    const p = per.get(userId) ?? { minutes: 0, cents: 0 }
+    if (extra) per.set(userId, { minutes: p.minutes + extra, cents: p.cents + (extra / 60) * (wages.get(userId, spans[0].date) ?? 0) })
   }
-  const people = [...per].map(([userId, minutes]) => ({ userId, minutes, cents: cost(minutes, wages.get(userId)) })).sort((a, b) => b.minutes - a.minutes)
+  const people = [...per].map(([userId, p]) => ({ userId, minutes: p.minutes, cents: Math.round(p.cents) })).sort((a, b) => b.minutes - a.minutes)
   return {
     scheduledMin: sh.reduce((a, s) => a + (s.endMin - s.startMin), 0),
     clockedMin: c.reduce((a, s) => a + (s.outMin - s.inMin), 0),
@@ -97,25 +98,33 @@ export interface Overtime {
   people: { userId: number; weeks: number; minutes: number; cents: number }[]
 }
 
-/** Hours over 40 in a Mon–Sun week, from timecards. Only whole weeks inside the period count. */
-export function overtime(clock: ClockSpan[], wages: Map<number, number>, from: string, to: string): Overtime {
+/** Hours over 40 in a Mon–Sun week, from timecards. Only whole weeks inside the period count. `elsewhere`: the shop's
+ *  people clocked in at other shops, which count toward their 40 (never more overtime here than hours here). */
+export function overtime(clock: ClockSpan[], wages: Wages, from: string, to: string, elsewhere: ClockSpan[] = []): Overtime {
+  const away = new Map<string, number>()
+  for (const s of elsewhere) {
+    const k = `${s.userId}|${mondayOf(s.date)}`
+    away.set(k, (away.get(k) ?? 0) + (s.outMin - s.inMin))
+  }
   const week = new Map<string, number>()
   for (const s of clock) {
     if (s.date < from || s.date > to) continue
     const k = `${s.userId}|${mondayOf(s.date)}`
     week.set(k, (week.get(k) ?? 0) + (s.outMin - s.inMin))
   }
-  const per = new Map<number, { weeks: number; minutes: number }>()
+  const per = new Map<number, { weeks: number; minutes: number; cents: number }>()
   for (const [k, min] of week) {
     const [u, w] = k.split('|')
     if (w < from || addDays(w, 6) > addDays(to, 1)) continue // only weeks wholly in the period (Sunday is closed)
-    if (min <= WEEK_OT_MIN) continue
-    const p = per.get(Number(u)) ?? { weeks: 0, minutes: 0 }
+    const ot = Math.min(min, min + (away.get(k) ?? 0) - WEEK_OT_MIN)
+    if (ot <= 0) continue
+    const p = per.get(Number(u)) ?? { weeks: 0, minutes: 0, cents: 0 }
     p.weeks++
-    p.minutes += min - WEEK_OT_MIN
+    p.minutes += ot
+    p.cents += cost(ot, wages.get(Number(u), addDays(w, 5))) * OT_RATE
     per.set(Number(u), p)
   }
-  const people = [...per].map(([userId, p]) => ({ userId, ...p, cents: Math.round(cost(p.minutes, wages.get(userId)) * OT_RATE) })).sort((a, b) => b.minutes - a.minutes)
+  const people = [...per].map(([userId, p]) => ({ userId, ...p, cents: Math.round(p.cents) })).sort((a, b) => b.minutes - a.minutes)
   return { minutes: people.reduce((a, p) => a + p.minutes, 0), cents: people.reduce((a, p) => a + p.cents, 0), people }
 }
 
