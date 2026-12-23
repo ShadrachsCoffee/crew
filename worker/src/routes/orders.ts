@@ -5,18 +5,20 @@ import { allStores, audit, body, displayName, fail, intParam, myManagedStoreIds,
 import { reportPeriods } from '../lib/reportPeriods'
 import { orderRecs } from '../../../shared/reportRecs'
 import { sendEmail } from '../lib/email'
-import { pickListPdf, toBase64, type PickList } from '../lib/pickListPdf'
+import { pickListPdf, pickListsPdf, toBase64, type PickList } from '../lib/pickListPdf'
 import { calendarDays, sendAlerts } from './calendar'
+import { hqStore } from './hq'
 import { addDays, fmtDate, isValidDate, todayIn, weekdayIndex } from '../../../shared/dates'
 
 const fmtDay = (d: string) => fmtDate(d, true)
 import { canOverseeStore } from '../../../shared/rules'
-import { canPlaceOrders, deliveryAdjust, describeDeliveryChange, deliveryDatesBetween, deliveryOptions, isDeliveryDay, MAX_ORDER_QTY, type DeliveryAdjust, type LineChange, ORDER_NOTE_MAX, orderChanges, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail, type OrderSettings } from '../../../shared/orders'
+import { canPlaceOrders, canSeeWarehouse, orderRoute, deliveryAdjust, describeDeliveryChange, deliveryDatesBetween, deliveryOptions, isDeliveryDay, MAX_ORDER_QTY, type DeliveryAdjust, type LineChange, ORDER_NOTE_MAX, orderChanges, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail, type OrderSettings } from '../../../shared/orders'
 
 /**
  * Warehouse orders (docs/orders.md). Only a shop's Store Manager and Assistant Managers place or change its orders.
  * Regional Managers see the order report for their stores; Admins keep the product list (add, retire) and can view
- * every order. Orders go straight to the warehouse (decided by Dustin, Dec 15, 2026).
+ * every order, as can the Headquarters people they pick (view and print; Dustin, Dec 23, 2026). Orders go straight to
+ * the warehouse (decided by Dustin, Dec 15, 2026).
  */
 export const orderRoutes = new Hono<AppEnv>()
 
@@ -62,6 +64,30 @@ async function loadAdjust(db: DB): Promise<DeliveryAdjust> {
 export async function loadOrderSettings(db: DB): Promise<OrderSettings> {
   const row = await db.query.settings.findFirst({ where: eq(schema.settings.key, 'orders') })
   return orderSettings(row?.value)
+}
+
+/** People at Headquarters who can be picked to see the orders (admins see them anyway). */
+async function hqPeople(db: DB) {
+  const hq = await hqStore(db)
+  if (!hq) return []
+  const rows = await db.select().from(schema.users).where(and(eq(schema.users.storeId, hq.id), eq(schema.users.active, true), inArray(schema.users.access, ['crew', 'regional'])))
+  return rows.sort((a, b) => a.firstName.localeCompare(b.firstName)).map((u) => ({ id: u.id, name: displayName(u) }))
+}
+
+const emailReady = (env: Env, s: OrderSettings) => s.emails.length > 0 && !!env.RESEND_API_KEY && !!env.EMAIL_FROM
+
+/** How orders reach the warehouse right now: email, the Warehouse page, or neither yet. */
+async function routeNow(env: Env, db: DB, s: OrderSettings) {
+  return orderRoute(emailReady(env, s), (await hqPeople(db)).filter((p) => s.warehouseUserIds.includes(p.id)).length)
+}
+
+/** Admins, and the Headquarters people they picked: may this person open the Warehouse page? */
+export async function seesWarehouse(db: DB, user: CurrentUser, s?: OrderSettings): Promise<boolean> {
+  return canSeeWarehouse(user, s ?? (await loadOrderSettings(db)), (await hqStore(db))?.id ?? null)
+}
+
+async function requireWarehouse(db: DB, user: CurrentUser, s: OrderSettings) {
+  if (!(await seesWarehouse(db, user, s))) fail(403, 'An admin chooses who sees the warehouse orders.')
 }
 
 async function withItems(db: DB, list: Order[]) {
@@ -136,10 +162,10 @@ async function pickListFor(db: DB, o: Order, store: { name: string }, p?: { sent
   }
 }
 
-/** The order (sent or delivered) for the shop that placed it, or for an Admin. */
-async function viewableOrder(db: DB, user: CurrentUser, id: number) {
+/** The order (sent or delivered) for the shop that placed it, or for an Admin; to print, also for whoever sees the Warehouse page. */
+async function viewableOrder(db: DB, user: CurrentUser, id: number, printing = false) {
   const order = (await db.query.orders.findFirst({ where: eq(schema.orders.id, id) })) ?? fail(404, 'Order not found.')
-  if (user.access !== 'admin') await requireOrderStore(db, user, order.storeId)
+  if (user.access !== 'admin' && !(printing && (await seesWarehouse(db, user)))) await requireOrderStore(db, user, order.storeId)
   if (order.status === 'draft') fail(422, 'Send the order first.')
   return { order, store: (await allStores(db)).find((x) => x.id === order.storeId)! }
 }
@@ -163,9 +189,15 @@ orderRoutes.get('/', async (c) => {
     deliveries: await storeDeliveries(db, store, s),
     draft: draft ? (await withItems(db, [draft]))[0] : null,
     recent: await withItems(db, sent),
-    emailReady: s.emails.length > 0,
+    route: await routeNow(c.env, db, s),
   })
 })
+
+/** What the shop hears after sending: with the Warehouse page in use, no email set up isn't a problem to show. */
+async function sentAnswer(env: Env, db: DB, s: OrderSettings, status: 'sent' | 'not_configured' | 'failed', mail: { subject: string; body: string }) {
+  const reached = status === 'sent' || (status === 'not_configured' && (await routeNow(env, db, s)) === 'page')
+  return { reached, emailStatus: status, email: reached ? null : mail }
+}
 
 /** Check the lines of an order against the active product list. */
 export async function parseItems(db: DB, items: unknown) {
@@ -232,7 +264,7 @@ orderRoutes.post('/:id/send', async (c) => {
   await db.update(schema.orders).set({ status: 'sent', sentBy: user.id, sentAt: now, deadlineAt, late }).where(eq(schema.orders.id, order.id))
   const { result, mail } = await emailPickList(c.env, db, order, store, { sentBy, sentAt: now })
   await audit(db, user, { action: 'send', entity: 'order', entityId: order.id, storeId: store.id, after: { deliveryDate: order.deliveryDate, late, items: items.length, email: result.status } })
-  return c.json({ ok: true, late, emailStatus: result.status, email: result.status === 'sent' ? null : mail })
+  return c.json({ ok: true, late, ...(await sentAnswer(c.env, db, s, result.status, mail)) })
 })
 
 /** Change a sent order: as often as needed until its deadline. The warehouse gets an "Updated order" email. */
@@ -258,13 +290,13 @@ orderRoutes.put('/:id{[0-9]+}', async (c) => {
   const changedBy = displayName((await usersByIds(db, [user.id]))[0])
   const { result, mail } = await emailPickList(c.env, db, order, store, { sentBy: changedBy, sentAt: now, changes, noteChanged })
   await audit(db, user, { action: 'change', entity: 'order', entityId: order.id, storeId: store.id, before: { note: order.note, items: before.map((i) => ({ productId: i.productId, quantity: i.quantity })) }, after: { note, items: rows.map((i) => ({ productId: i.productId, quantity: i.quantity })), email: result.status } })
-  return c.json({ ok: true, changes: changes.length, emailStatus: result.status, email: result.status === 'sent' ? null : mail })
+  return c.json({ ok: true, changes: changes.length, ...(await sentAnswer(c.env, db, await loadOrderSettings(db), result.status, mail)) })
 })
 
-/** The printable pick list (PDF) for an order: the shop that placed it, or an Admin. */
+/** The printable pick list (PDF) for an order: the shop that placed it, an Admin, or whoever sees the Warehouse page. */
 orderRoutes.get('/:id{[0-9]+}/pdf', async (c) => {
   const db = c.get('db')
-  const { order, store } = await viewableOrder(db, c.get('user'), intParam(c.req.param('id'), 'order'))
+  const { order, store } = await viewableOrder(db, c.get('user'), intParam(c.req.param('id'), 'order'), true)
   const bytes = await pickListPdf(await pickListFor(db, order, store), store.timezone)
   return new Response(bytes, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${pickListFilename(store.name, order.deliveryDate, order.id)}"`, 'Cache-Control': 'no-store' } })
 })
@@ -299,7 +331,7 @@ orderRoutes.get('/products', async (c) => {
   requireAccess(c.get('user'), 'admin')
   const db = c.get('db')
   const [products, s, stores] = await Promise.all([db.select().from(schema.products).orderBy(asc(schema.products.sortOrder), asc(schema.products.name)), loadOrderSettings(db), allStores(db)])
-  return c.json({ products, settings: s, stores: stores.filter((x) => x.kind === 'store').map((x) => ({ id: x.id, name: x.name, email: x.email })), emailReady: !!(c.env.RESEND_API_KEY && c.env.EMAIL_FROM) })
+  return c.json({ products, settings: s, stores: stores.filter((x) => x.kind === 'store').map((x) => ({ id: x.id, name: x.name, email: x.email })), people: await hqPeople(db), emailReady: !!(c.env.RESEND_API_KEY && c.env.EMAIL_FROM) })
 })
 
 function parseProduct(b: Record<string, unknown>) {
@@ -346,7 +378,7 @@ orderRoutes.put('/settings', async (c) => {
   const user = c.get('user')
   requireAccess(user, 'admin')
   const db = c.get('db')
-  const b = await body<{ emails?: string[]; storeIdsOff?: number[] }>(c)
+  const b = await body<{ emails?: string[]; storeIdsOff?: number[]; warehouseUserIds?: number[] }>(c)
   const before = await loadOrderSettings(db)
   const after = { ...before }
   if (b.emails !== undefined) {
@@ -359,6 +391,13 @@ orderRoutes.put('/settings', async (c) => {
     const ids = new Set((await allStores(db)).filter((x) => x.kind === 'store').map((x) => x.id))
     if (!Array.isArray(b.storeIdsOff) || b.storeIdsOff.some((x) => !ids.has(x))) fail(422, 'Unknown store.')
     after.storeIdsOff = [...new Set(b.storeIdsOff)].sort((x, y) => x - y)
+  }
+  if (b.warehouseUserIds !== undefined) {
+    const ids = new Set((await hqPeople(db)).map((x) => x.id))
+    if (!Array.isArray(b.warehouseUserIds)) fail(422, 'Pick people at Headquarters.')
+    // Someone picked earlier who has since left Headquarters just drops off.
+    if (b.warehouseUserIds.some((x) => !ids.has(x) && !before.warehouseUserIds.includes(x))) fail(422, 'Pick people at Headquarters.')
+    after.warehouseUserIds = [...new Set(b.warehouseUserIds.filter((x) => ids.has(x)))].sort((x, y) => x - y)
   }
   await db.insert(schema.settings).values({ key: 'orders', value: after }).onConflictDoUpdate({ target: schema.settings.key, set: { value: after } })
   await audit(db, user, { action: 'update', entity: 'settings', entityId: 'orders', before, after })
@@ -419,18 +458,39 @@ orderRoutes.get('/report', async (c) => {
   return c.json({ weeks, from, to, compare: p.compare ?? null, names: p.names, recs: orderRecs(rows, p.compare ? p.names : undefined), rows, settings: { deliveryWeekdays: s.deliveryWeekdays, deadlineDaysBefore: s.deadlineDaysBefore, deadlineMinutes: s.deadlineMinutes } })
 })
 
-// ---- Warehouse (Admins, view only): every shop's order for a delivery and the combined pick list ----
+// ---- Warehouse (Admins and the Headquarters people they pick, view and print only): every shop's order for a delivery and the combined pick list ----
+
+/** Every order for one delivery in one PDF, each shop on its own page. */
+orderRoutes.get('/warehouse/pdf', async (c) => {
+  const db = c.get('db')
+  await requireWarehouse(db, c.get('user'), await loadOrderSettings(db))
+  const date = c.req.query('date') ?? ''
+  if (!isValidDate(date)) fail(422, 'Pick a delivery day.')
+  const stores = new Map((await allStores(db)).map((x) => [x.id, x]))
+  const list = await db.select().from(schema.orders).where(and(eq(schema.orders.deliveryDate, date), inArray(schema.orders.status, ['sent', 'delivered']))).orderBy(asc(schema.orders.sentAt))
+  if (!list.length) fail(404, 'No orders for that delivery.')
+  const picks: PickList[] = []
+  for (const o of list) picks.push(await pickListFor(db, o, stores.get(o.storeId)!))
+  const bytes = await pickListsPdf(picks, `Pick lists - ${fmtDay(date)}`, TZ)
+  return new Response(bytes, { headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="pick-lists-${date}.pdf"`, 'Cache-Control': 'no-store' } })
+})
 
 orderRoutes.get('/warehouse', async (c) => {
   const db = c.get('db')
-  requireAccess(c.get('user'), 'admin')
   const s = await loadOrderSettings(db)
+  await requireWarehouse(db, c.get('user'), s)
+  const route = await routeNow(c.env, db, s)
   const today = todayIn(TZ)
   const adj = await loadAdjust(db)
-  const dates = deliveryDatesBetween(addDays(today, -21), addDays(today, 14), s, adj)
+  const stores = (await allStores(db)).filter((x) => x.kind === 'store' && !s.storeIdsOff.includes(x.id))
+  const from = addDays(today, -21)
+  const to = addDays(today, 14)
+  const closed = new Map(await Promise.all(stores.map(async (st) => [st.id, await closedDeliveryDays(db, st.id, from, to, s, adj)] as const)))
+  const ordered = new Set((await db.selectDistinct({ d: schema.orders.deliveryDate }).from(schema.orders).where(and(gte(schema.orders.deliveryDate, from), inArray(schema.orders.status, ['sent', 'delivered'])))).map((r) => r.d))
+  // A day every shop is closed (Christmas) isn't a delivery, unless an order was already in for it.
+  const dates = deliveryDatesBetween(from, to, s, adj).filter((d) => ordered.has(d) || stores.some((st) => !closed.get(st.id)!.has(d)))
   const q = c.req.query('date')
   const date = q && (isDeliveryDay(q, s, adj) || dates.includes(q)) ? q : (dates.find((d) => d > today) ?? dates[dates.length - 1])
-  const stores = (await allStores(db)).filter((x) => x.kind === 'store' && !s.storeIdsOff.includes(x.id))
   const list = await db.select().from(schema.orders).where(and(eq(schema.orders.deliveryDate, date), inArray(schema.orders.status, ['sent', 'delivered']))).orderBy(asc(schema.orders.sentAt))
   const orders = (await withItems(db, list)).map((o) => ({ ...o, store: stores.find((x) => x.id === o.storeId)?.name ?? '?' }))
   const pick = new Map<number, { productId: number; name: string; unit: string; category: string | null; quantity: number; stores: number }>()
@@ -448,9 +508,11 @@ orderRoutes.get('/warehouse', async (c) => {
     deadlineAt: orderDeadline(date, s, TZ),
     orders,
     pickList: [...pick.values()].sort((a, b) => (sort.get(a.productId) ?? 0) - (sort.get(b.productId) ?? 0)),
-    noOrder: stores.filter((x) => !orders.some((o) => o.storeId === x.id)).map((x) => x.name),
+    noOrder: stores.filter((x) => !closed.get(x.id)!.has(date) && !orders.some((o) => o.storeId === x.id)).map((x) => x.name),
     deliveryNote: adj.notes.get(date) ?? null,
-    emailFailed: orders.filter((o) => o.emailStatus !== 'sent').length,
+    route,
+    // On the page only, an order that was never emailed isn't a problem; one whose email failed is.
+    emailFailed: orders.filter((o) => o.emailStatus === 'failed' || (o.emailStatus !== 'sent' && route !== 'page')).length,
   })
 })
 

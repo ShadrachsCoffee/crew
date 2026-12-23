@@ -10,7 +10,7 @@ import { addDays, mondayOf, todayIn } from '../../../shared/dates'
 import { managerRows, type StatPerson } from '../../../shared/managerStats'
 import { dayParts, laborByHour, register, totals, weekStarts, type DayPart } from '../../../shared/storeData'
 import type { Extras } from '../../../shared/ownerReport'
-import { rangeDays, type DateRange } from '../../../shared/reportRange'
+import { minClockDays, rangeDays, type DateRange } from '../../../shared/reportRange'
 import { leaks, localShifts, overtime } from '../../../shared/labor'
 import { FEW_DEPARTURES, PERIOD_WEEKS, gradeShops, shortHandedPct, type Measures, type ShopInput } from '../../../shared/shopGrades'
 import { weekdayIndex } from '../../../shared/dates'
@@ -20,9 +20,12 @@ type Store = typeof schema.stores.$inferSelect
 
 const pct = (n: number, d: number) => (d ? Math.round((n / d) * 1000) / 10 : null)
 const growth = (now: number, before: number) => (before > 0 ? Math.round((now / before - 1) * 1000) / 10 : null)
-const MIN_DAYS = 12 // two weeks of open days before a Touchpoint number counts
 
 export type { Extras as ShopExtras } from '../../../shared/ownerReport'
+
+/** People as the Manager report counts them: someone deactivated with no last day on record is left out of turnover. */
+export const statPeople = (users: (typeof schema.users.$inferSelect)[]): StatPerson[] =>
+  users.flatMap((u) => (u.storeId == null ? [] : [{ id: u.id, name: '', storeId: u.storeId, role: u.role, access: u.access, hireDate: u.hireDate, leftDate: u.active ? null : u.leftDate, leftReason: u.active ? null : u.leftReason }]))
 
 /** Grades over a period, compared with another (the trend arrow). Usual: the last 13 whole Mon–Sat weeks against the
  *  13 before them. Reports can pick any period of a year or less (Dec 17, 2026). */
@@ -41,7 +44,7 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
   // Things only known today (overdue items, people stalled, the bench) count only when the period is recent.
   const live = to >= addDays(today, -14)
   // Short periods need fewer days before a number counts: 12 open days, or about three quarters of a shorter period.
-  const minDays = Math.min(MIN_DAYS, Math.max(3, Math.round(((rangeDays({ from, to }) * 6) / 7) * 0.75)))
+  const minDays = minClockDays({ from, to })
   const minShifts = Math.min(20, minDays * 2)
   const periodWeeks = Math.max(1, Math.min(53, Math.ceil(rangeDays({ from, to }) / 7)))
   const ids = stores.map((s) => s.id)
@@ -51,7 +54,7 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
   const yearFrom = addDays(lo, -364)
   const H = schema.touchpointHourlySales
   const C = schema.touchpointCashierDays
-  const [daySales, dayOrders, facts, users, changes, training, autos, schedLate, payLate, lateOrders, mismatches, orderSettings] = await Promise.all([
+  const [daySales, dayOrders, facts, users, changes, training, autos, schedLate, payLate, lateOrders, mismatches, orderSettings, firstOrders] = await Promise.all([
     db
       .select({ storeId: H.storeId, date: H.businessDate, cents: sql<number>`sum(${H.salesCents})` })
       .from(H)
@@ -75,10 +78,11 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
       .where(and(inArray(schema.orders.storeId, ids), eq(schema.orders.late, true), gte(schema.orders.deliveryDate, lo))),
     db.select({ toStoreId: schema.transfers.toStoreId, fromStoreId: schema.transfers.fromStoreId }).from(schema.transfers).where(eq(schema.transfers.status, 'mismatch')),
     loadOrderSettings(db),
+    db.select({ storeId: schema.orders.storeId, first: sql<string>`min(${schema.orders.deliveryDate})` }).from(schema.orders).where(inArray(schema.orders.storeId, ids)).groupBy(schema.orders.storeId),
   ])
 
   // People: the Manager report's By store numbers, for the 12 months to each period's end.
-  const people: StatPerson[] = users.map((u) => ({ id: u.id, name: '', storeId: u.storeId!, role: u.role, access: u.access, hireDate: u.hireDate, leftDate: u.active ? null : u.leftDate, leftReason: u.active ? null : u.leftReason }))
+  const people = statPeople(users)
   const roleChanges = changes.map((x) => ({ userId: x.userId, fromRole: x.fromRole, toRole: x.toRole, date: x.date }))
   const train = training.map((x) => ({ userId: x.userId, kind: x.kind, item: x.item, result: x.result, date: x.date }))
   const byStore = (end: string) =>
@@ -193,7 +197,10 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
         if (shifts30 >= 20) m.missedClockOutPct = pct(f.missedClockOuts, shifts30)
       }
       // Manager follow-through (counts in the period; answer times and overdue items are only known today)
-      if (!f.newToCrew) {
+      // Only for a period the shop used Crew: from its start, or for its last 4 weeks. Nothing late on record from
+      // before that isn't a perfect score.
+      const usedSince = (first: string | null | undefined) => first != null && first <= (a > addDays(b, -27) ? a : addDays(b, -27))
+      if (!f.newToCrew && usedSince(f.crewSince)) {
         m.lateSchedules = schedLate.filter((x) => x.storeId === store.id && x.weekStart >= a && x.weekStart <= b).length
         m.latePayroll = payLate.filter((x) => x.storeId === store.id && x.payday >= a && x.payday <= addDays(b, 6)).length
         if (live) {
@@ -202,7 +209,7 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
           m.overdueItems = f.reviewsOverdue + f.raiseChecksOverdue + f.followUpsOverdue
           if (f.lateWaiting != null) m.attendanceWaiting = f.lateWaiting
         }
-        if (!orderSettings.storeIdsOff.includes(store.id)) {
+        if (!orderSettings.storeIdsOff.includes(store.id) && usedSince(firstOrders.find((x) => x.storeId === store.id)?.first)) {
           m.lateOrders = lateOrders.filter((x) => x.storeId === store.id && x.date >= a && x.date <= b).length
           if (live) m.openTransfers = mismatches.filter((x) => x.toStoreId === store.id || x.fromStoreId === store.id).length
         }
@@ -229,7 +236,7 @@ export async function shopGrades(db: DB, stores: Store[], opts: { extras?: boole
         compCents: f.length >= minDays ? f.reduce((s, y) => s + y.compCents, 0) : null,
         discountCents: f.length >= minDays ? f.reduce((s, y) => s + y.discountCents, 0) : null,
         offScheduleCents: x.clockDays >= minDays ? leaks(data.clock, local, data.wages, a, b).extraCents : null,
-        overtimeCents: x.clockDays >= minDays ? overtime(data.clock, data.wages, a, b).cents : null,
+        overtimeCents: x.clockDays >= minDays ? overtime(data.clock, data.wages, a, b, data.elsewhere).cents : null,
         hires: mine.filter((u) => u.hireDate != null && u.hireDate >= a && u.hireDate <= b).length,
         left: mine.filter((u) => !u.active && u.leftDate != null && u.leftDate >= a && u.leftDate <= b).length,
         days: x.days,

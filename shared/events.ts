@@ -3,8 +3,8 @@
 // Pure: the API loads hourly sales, timecards, wages, promos and store hours. Rules, not AI.
 import { addDays, weekdayIndex } from './dates'
 import { WEEKDAYS } from './constants'
-import type { ClockSpan, SaleHour } from './storeData'
-import type { ReportRec } from './reportRecs'
+import type { ClockSpan, SaleHour, Wages } from './storeData'
+import { topReportRecs, type ReportRec } from './reportRecs'
 
 export const TYPICAL_WEEKS = 4 // a typical day: the same weekday, the 4 weeks before (skipping other events)
 export const LOOK_BACK_WEEKS = 8
@@ -19,11 +19,11 @@ export interface DayNumbers {
 }
 
 /** Sales, labor cost (timecards × wage), orders and scheduled shifts per date. */
-export function byDate(sales: SaleHour[], clock: ClockSpan[], wages: Map<number, number>, orders: { date: string; orders: number }[], shifts: { date: string }[]): Map<string, DayNumbers> {
+export function byDate(sales: SaleHour[], clock: ClockSpan[], wages: Wages, orders: { date: string; orders: number }[], shifts: { date: string }[]): Map<string, DayNumbers> {
   const out = new Map<string, DayNumbers>()
   const get = (d: string) => out.get(d) ?? (out.set(d, { salesCents: 0, laborCents: 0, orders: 0, shifts: 0 }), out.get(d)!)
   for (const s of sales) get(s.date).salesCents += s.cents
-  for (const c of clock) get(c.date).laborCents += Math.round(((c.outMin - c.inMin) / 60) * (wages.get(c.userId) ?? 0))
+  for (const c of clock) get(c.date).laborCents += Math.round(((c.outMin - c.inMin) / 60) * (wages.get(c.userId, c.date) ?? 0))
   for (const o of orders) get(o.date).orders += o.orders
   for (const s of shifts) get(s.date).shifts++
   return out
@@ -134,7 +134,7 @@ export interface EdgeRow {
 }
 
 /** Each weekday's first and last open hour: average sales against average labor cost in that hour. */
-export function edgeHours(sales: SaleHour[], clock: ClockSpan[], wages: Map<number, number>, hours: { weekday: number; isOpen: boolean; openMin: number; closeMin: number }[], from: string, to: string, skip: Set<string>): EdgeRow[] {
+export function edgeHours(sales: SaleHour[], clock: ClockSpan[], wages: Wages, hours: { weekday: number; isOpen: boolean; openMin: number; closeMin: number }[], from: string, to: string, skip: Set<string>): EdgeRow[] {
   const s = sales.filter((x) => x.date >= from && x.date <= to && !skip.has(x.date))
   const c = clock.filter((x) => x.date >= from && x.date <= to && !skip.has(x.date))
   const salesAt = new Map<string, number>()
@@ -143,7 +143,7 @@ export function edgeHours(sales: SaleHour[], clock: ClockSpan[], wages: Map<numb
   for (const x of c)
     for (let h = Math.floor(x.inMin / 60); h * 60 < x.outMin; h++) {
       const m = Math.max(0, Math.min((h + 1) * 60, x.outMin) - Math.max(h * 60, x.inMin))
-      if (m) laborAt.set(`${x.date}|${h}`, (laborAt.get(`${x.date}|${h}`) ?? 0) + (m / 60) * (wages.get(x.userId) ?? 0))
+      if (m) laborAt.set(`${x.date}|${h}`, (laborAt.get(`${x.date}|${h}`) ?? 0) + (m / 60) * (wages.get(x.userId, x.date) ?? 0))
     }
   const clockDays = new Set(c.map((x) => x.date))
   const dates = [...new Set(s.map((x) => x.date))].filter((d) => clockDays.has(d))
@@ -177,17 +177,17 @@ export function eventsRecs(shops: EventsShop[]): ReportRec[] {
       const r = p.result
       if (r.changePct == null || r.dates === 0) continue
       if (r.changePct < 3)
-        out.push({ store: s.store, priority: 2 + Math.max(0, -r.changePct) / 20, text: `"${p.name}" sold ${money(r.salesCents)}, ${r.changePct < 0 ? `${Math.abs(r.changePct)}% under` : `only ${r.changePct}% over`} a typical day (${money(r.typicalCents ?? 0)}). Ask the manager how it was promoted at the window and on signs before running it again.` })
+        out.push({ key: `promo:${p.name}`, store: s.store, priority: 2 + Math.max(0, -r.changePct) / 20, text: `"${p.name}" sold ${money(r.salesCents)}, ${r.changePct < 0 ? `${Math.abs(r.changePct)}% under` : `only ${r.changePct}% over`} a typical day (${money(r.typicalCents ?? 0)}). Ask the manager how it was promoted at the window and on signs before running it again.` })
       else if (r.laborPct != null && r.typicalLaborPct != null && r.laborPct - r.typicalLaborPct >= 5)
-        out.push({ store: s.store, priority: 1.5, text: `"${p.name}" lifted sales ${r.changePct}%, but labor was ${r.laborPct}% of sales against ${r.typicalLaborPct}% on a typical day: more people were on than the extra sales needed.` })
+        out.push({ key: `promoLabor:${p.name}`, store: s.store, priority: 1.5, text: `"${p.name}" lifted sales ${r.changePct}%, but labor was ${r.laborPct}% of sales against ${r.typicalLaborPct}% on a typical day: more people were on than the extra sales needed.` })
     }
     for (const e of s.edges)
       for (const [kind, h] of [['opening', e.open], ['closing', e.close]] as const) {
         if (!h || h.avgSalesCents <= 0) continue
         const ratio = h.avgLaborCents / h.avgSalesCents
         if (ratio >= EDGE_LABOR_SHARE)
-          out.push({ store: s.store, priority: 1 + ratio, text: `The ${kind} hour on ${WEEKDAYS[e.weekday]} (${hourLabel(h.hour)}) sells ${money(h.avgSalesCents)} on average against ${money(h.avgLaborCents)} of labor (${Math.round(ratio * 100)}%, ${h.days} days). Fewer people then, or ${kind === 'opening' ? 'opening later' : 'closing earlier'} that day, would save money.` })
+          out.push({ key: kind, store: s.store, priority: 1 + ratio, text: `The ${kind} hour on ${WEEKDAYS[e.weekday]} (${hourLabel(h.hour)}) sells ${money(h.avgSalesCents)} on average against ${money(h.avgLaborCents)} of labor (${Math.round(ratio * 100)}%, ${h.days} days). Fewer people then, or ${kind === 'opening' ? 'opening later' : 'closing earlier'} that day, would save money.` })
       }
   }
-  return out.sort((a, b) => b.priority - a.priority).slice(0, 3)
+  return topReportRecs(out)
 }

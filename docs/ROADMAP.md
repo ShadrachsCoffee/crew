@@ -26,7 +26,14 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 
 ### 1. This branch
 - [x] Pushed `dustin-1221` and merged it (PR #18, Dec 21; Robby's update is the PR description) (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording, HQ payroll). Migrations 0029 and 0030 applied by the deploy
-- [ ] Push `dustin-1221b` and merge it (the HQ guide, day notes as "What I worked on", profiles with a photo and bio). Migration 0031 applies with the deploy
+- [x] Pushed `dustin-1221b` and merged it (PR #19, Dec 21; Robby's update is the PR description): the HQ guide, day notes as "What I worked on", profiles with a photo and bio, clearing People to thank. Migration 0031 applied by the deploy
+
+- [ ] `dustin-1223` (not pushed yet): fixes from reviewing the regional and owner reports (Dec 23). Migration 0032
+  - [x] Hours at another shop count there, with one overtime total; past labor uses the wage at the time
+  - [x] Grades need 4 of 5 areas; changes compare like with like; nothing scored before a shop used Crew
+  - [x] One way of counting turnover, new hires lost and enough days for labor %; partial weeks left out
+  - [x] Headquarters people an admin picks see and print warehouse orders (Print all), so email is optional; no Role for Headquarters people
+  - [x] Worst shops first; the same advice at several shops is one line; comps say "not known yet" instead of $0
 
 ### Go-live plan *(Dustin, Dec 21, 2026)*
 Headquarters first, then one shop for a month, then every shop.
@@ -39,10 +46,16 @@ Headquarters first, then one shop for a month, then every shop.
 - [ ] Everyone signs in on their own phone and adds Crew to their home screen (a sign-in lasts 30 days)
 - [x] One-page guide (`docs/guides/headquarters.md`, Dec 21): sign in, clock in and out (lunch: clock out and back in), day notes, time off, the Tuesday deadline; for Corey, approving and exporting
 - [ ] Keep today's timekeeping as a backup for the two weeks; on Jan 19 Corey compares Crew's export with it (this also settles the payroll export format)
-- [ ] Start Twilio business-texting registration (A2P 10DLC) now: 1–3 weeks; needed for the shop
+- [ ] Twilio business-texting registration (A2P 10DLC), customer profile and brand (Low-Volume Standard): can start any time. Not needed for Headquarters
 
 **Phase 2: one shop for a month** (from about Jan 18)
 - [ ] Pick the shop (Nettleton is already linked to Touchpoint sc003)
+- [ ] **Text consent, before the first shop goes live** (Dustin, Dec 23, 2026). Build it by about Jan 4: the Twilio campaign can't be submitted without it and its review takes about a week
+  - [ ] Crew asks each person to agree to work texts (what they're for, STOP to opt out), and records the answer and when; people who say no aren't texted
+  - [ ] Public privacy policy and terms on shadrachscoffee.com that cover texting (numbers not shared for marketing, how often, message and data rates)
+  - [ ] Texts start with "Crew by Shadrach's Coffee", matching the samples given to Twilio
+  - [ ] Send through the registered Messaging Service (check `worker/src/lib/sms.ts`, which sends from the number only)
+  - [ ] Submit the campaign and add the number to its Messaging Service
 - [ ] Texting approved and `TWILIO_FROM_NUMBER` set (schedule published, time off, swaps)
 - [ ] Touchpoint feed on for that shop: its Touchpoint store picked and people matched (timesheets, attendance and payroll depend on it)
 - [ ] Answers: break rules for its state, under-18s, overtime, paid time off
@@ -202,9 +215,10 @@ Migrations 0013 to 0020 go to the live database with the deploy; the order setti
 - [x] Owner insights (Dec 21, `owner.md` §5): monthly letter, where to drop in, people to thank, who could step in, at risk of leaving, evaluator agreement, yearly targets (the owner sets them), evaluation heat map, pay cost in the letter, bonus payout estimates once amounts are set, and thank-you texts sent from Crew's number (one-way; thanked people leave the list for 30 days). Owner to review
 - [x] Regional manager report (Dec 21, `owner.md` §4): Reports → Regional managers and the top of Leaders, admins and the owner only; shop grade, evaluations, raise and admin-time turnaround, late schedules and payroll, hired and left, bench, with What to do
 
-### On `dustin-1221b` (Dec 21, 2026; not merged yet)
+### Merged to `main` from `dustin-1221b` (PR #19, Dec 21, 2026; migration 0031 applied to crew-live by the deploy)
 - [x] HQ guide (`docs/guides/headquarters.md`) and its printable PDF (kept out of the repo)
 - [x] HQ day notes are a short record of what someone worked on ("+ What I worked on"), not a note to Corey
+- [x] Owner: clear someone off People to thank without thanking them (no reason asked; off for 30 days)
 - [x] Profiles (Dec 21, `profiles.md`): a photo and a bio on My profile; seen by the person, their store manager, regional, admins and the owner; coworkers see photos (not bios) on the schedules; shown on the person page, Team, the leadership bench, raise approvals and raise checks, and the owner's pages. Photos kept small in D1 (`user_photos`, migration 0031), no R2 needed
 
 ---

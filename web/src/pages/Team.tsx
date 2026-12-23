@@ -133,7 +133,7 @@ export function TeamPage() {
 
       {selected && <PersonModal person={selected} onClose={() => setSelected(null)} />}
       {prefsFor && <PreferencesModal userId={prefsFor.id} name={prefsFor.name} initial={avail.data?.preferences[prefsFor.id] ?? null} onClose={() => setPrefsFor(null)} />}
-      {adding && <AddPersonModal onClose={() => setAdding(false)} />}
+      {adding && <AddPersonModal startAtHq={scope === 'admins'} onClose={() => setAdding(false)} />}
     </div>
   )
 }
@@ -183,6 +183,8 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
   const { me } = useApp()
   const canEditPay = me.user.access === 'admin' || me.user.access === 'regional'
   const isAdmin = me.user.access === 'admin'
+  // Headquarters isn't one of the shops, and nobody there has a shop role.
+  const atHq = isAdmin && p.storeId != null && !me.managedStores.some((s) => s.id === p.storeId)
 
   const [firstName, setFirst] = useState(p.firstName)
   const [lastName, setLast] = useState(p.lastName)
@@ -205,7 +207,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
     if (canEditPay) {
       const newRole = role || null
       const newWage = dollarsToCents(wage)
-      if (newRole !== p.role) b.role = newRole
+      if (!atHq && newRole !== p.role) b.role = newRole
       if (newWage !== p.wageCents) b.wageCents = newWage
       if (reason.trim()) b.reason = reason.trim()
     }
@@ -289,18 +291,20 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
 
         {canEditPay && (
           <section className="flex flex-col gap-3 border-t border-line pt-4">
-            <Eyebrow>Role & wage</Eyebrow>
+            <Eyebrow>{atHq ? 'Wage' : 'Role & wage'}</Eyebrow>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Role">
-                <Select value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
-                  <option value="">None</option>
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABEL[r]}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              {!atHq && (
+                <Field label="Role">
+                  <Select value={role} onChange={(e) => setRole(e.target.value as Role | '')}>
+                    <option value="">None</option>
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABEL[r]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
               <Field label="Hourly wage ($)" hint={editPct != null && editPct !== 0 ? `${editPct > 0 ? '+' : ''}${editPct}% from ${fmtMoney(p.wageCents)}` : undefined}>
                 <Input type="number" min={0} step={0.05} value={wage} onChange={(e) => setWage(e.target.value)} />
               </Field>
@@ -414,7 +418,7 @@ export function PersonModal({ person: p, onClose }: { person: Person; onClose: (
 
 // ---------------------------------------------------------------------------
 
-function AddPersonModal({ onClose }: { onClose: () => void }) {
+function AddPersonModal({ startAtHq, onClose }: { startAtHq: boolean; onClose: () => void }) {
   const { me, store } = useApp()
   const isAdmin = me.user.access === 'admin'
   const roles = me.user.access === 'manager' ? ROLES.filter((r) => ['trainee', 'barista', 'animal', 'shift_leader'].includes(r)) : ROLES
@@ -424,17 +428,18 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState<Role>('trainee')
   const [access, setAccess] = useState<Access>('crew')
   const [storeId, setStoreId] = useState<number>(store?.id ?? me.managedStores[0]?.id)
-  // Headquarters (Dec 21, 2026): admins and regional managers always; HQ staff when an admin picks it.
-  const [hqPicked, setHqPicked] = useState(false)
+  // Headquarters (Dec 21, 2026): admins and regional managers always; HQ staff when an admin picks it, or
+  // adds from the Headquarters list. Nobody there has a shop role.
+  const [hqPicked, setHqPicked] = useState(isAdmin && startAtHq)
   const [wage, setWage] = useState('')
-  const [wageTyped, setWageTyped] = useState(false)
+  const [wageTyped, setWageTyped] = useState(isAdmin && startAtHq)
   const roleWages = useRoleWages()
   // New hires start at the role's wage (Settings → Rules) until the manager types their own.
   useEffect(() => {
     if (!wageTyped) setWage(centsToDollars(roleWages[role] ?? null))
   }, [role, roleWages[role], wageTyped])
   const [hireDate, setHire] = useState(localToday())
-  const noStore = access === 'admin' || access === 'regional'
+  const noStore = access === 'owner' || access === 'admin' || access === 'regional'
   const atHq = noStore || (isAdmin && access === 'crew' && hqPicked)
   const add = useAction(() =>
     api('/team', {
@@ -459,7 +464,7 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={add.isPending} disabled={!firstName.trim() || !lastName.trim() || phone.replace(/\D/g, '').length < 10} onClick={() => add.mutate(undefined, { onSuccess: () => (toast(`${firstName} added. Set their PIN next.`), onClose()) })}>
+          <Button variant="primary" loading={add.isPending} disabled={!firstName.trim() || !lastName.trim() || phone.replace(/\D/g, '').length < 10} onClick={() => add.mutate(undefined, { onSuccess: () => (toast(atHq ? `${firstName} added to Headquarters.` : `${firstName} added. Set their PIN next.`), onClose()) })}>
             Add
           </Button>
         </>
@@ -485,7 +490,7 @@ function AddPersonModal({ onClose }: { onClose: () => void }) {
               onChange={(e) => {
                 const a = e.target.value as Access
                 setAccess(a)
-                if (a === 'manager') (setRole('manager'), setHqPicked(false))
+                if (a === 'manager') (setRole('manager'), setHqPicked(false), setWageTyped(false))
               }}
             >
               {ACCESS.map((a) => (

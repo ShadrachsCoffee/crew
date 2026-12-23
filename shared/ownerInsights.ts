@@ -31,7 +31,7 @@ export function dropInList(shops: DropInShop[], today: string, max = 5): { store
       if (since == null) (reasons.push('never evaluated in Crew'), (weight += 3))
       else if (since > 45) (reasons.push(`last evaluated ${since} days ago`), (weight += 3))
       else if (since > 30) (reasons.push(`last evaluated ${since} days ago`), (weight += 2))
-      if (s.score != null && s.score < 70) (reasons.push(`graded ${Math.round(s.score)} of 100`), (weight += 3))
+      if (s.score != null && s.score < 70) (reasons.push(`graded ${Math.floor(s.score)} of 100`), (weight += 3))
       if (s.trend === 'down') (reasons.push('grade falling'), (weight += 1))
       if (s.onesLastVisit > 0) (reasons.push(`${s.onesLastVisit} item${s.onesLastVisit === 1 ? '' : 's'} scored 1 last visit`), (weight += 2))
       if (s.openComplaints > 0) (reasons.push(`${s.openComplaints} complaint${s.openComplaints === 1 ? '' : 's'} not won back`), (weight += Math.min(2, s.openComplaints)))

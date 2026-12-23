@@ -135,7 +135,7 @@ function Body({ d }: { d: Report }) {
           <Tile label="Sales" value={money(sales)} sub={`${salesBefore != null ? `was ${money(salesBefore)}${short} · ` : ''}${growth == null ? 'no year-ago sales yet' : `${signedPct(growth)} growth (average)`}`} />
           <Tile label="Labor (average)" value={pct(mean(shops.map((s) => s.extras?.now.laborPct ?? null)))} sub={`${was((e) => e.before?.laborPct, pct)}${hasBefore ? ' · ' : ''}${money(mean(shops.map((s) => s.extras?.now.splhCents ?? null)))} sales per labor hour`} />
           <Tile label="Average ticket" value={cents(mean(shops.map((s) => s.extras?.now.avgTicketCents ?? null)))} sub={`${was((e) => e.before?.avgTicketCents, cents)}${hasBefore ? ' · ' : ''}On time ${pct(mean(shops.map((s) => s.extras?.now.onTimePct ?? null)))}`} />
-          <Tile label="Money at stake" value={money(m.moneyTotal.laborOverCents + m.moneyTotal.compCents)} sub={`Labor over target ${money(m.moneyTotal.laborOverCents)} · comps ${money(m.moneyTotal.compCents)}`} />
+          <Tile label="Money at stake" value={m.moneyTotal.laborOverCents == null && m.moneyTotal.compCents == null ? '—' : money((m.moneyTotal.laborOverCents ?? 0) + (m.moneyTotal.compCents ?? 0))} sub={`Labor over target ${m.moneyTotal.laborOverCents == null ? 'not known yet' : money(m.moneyTotal.laborOverCents)} · comps ${m.moneyTotal.compCents == null ? 'not known yet' : money(m.moneyTotal.compCents)}`} />
         </div>
         {spread.length > 0 && (
           <p className="mt-2">
@@ -245,13 +245,13 @@ function Body({ d }: { d: Report }) {
             {m.money
               .filter((x) => (x.laborOverCents ?? 0) + (x.compCents ?? 0) > 0)
               .sort((a, b) => (b.laborOverCents ?? 0) + (b.compCents ?? 0) - ((a.laborOverCents ?? 0) + (a.compCents ?? 0)))
-              .map((x) => `${x.store}: labor over ${money(x.laborOverCents)}, comps ${money(x.compCents)}`)}
+              .map((x) => `${x.store}: ${[x.laborOverCents != null && `labor over ${money(x.laborOverCents)}`, x.compCents != null && `comps ${money(x.compCents)}`].filter(Boolean).join(', ')}`)}
           </List>
           <List title="Watch list" empty="No grades falling and no sales drops of 5% or more.">
             {m.watch.map((w) => `${w.store}: ${w.why}`)}
           </List>
-          <List title="Learn from (best in each area)" empty="Pick two or more shops to compare.">
-            {m.learnFrom.map((x) => `${AREA_LABEL[x.area]}: ${x.store} (${x.letter ?? '—'}, ${Math.round(x.score)})`)}
+          <List title="Learn from (best in each area)" empty={shops.length > 1 ? 'No shop is at a B or better in any area yet.' : 'Pick two or more shops to compare.'}>
+            {m.learnFrom.map((x) => `${AREA_LABEL[x.area]}: ${x.store} (${x.letter ?? '—'}, ${Math.floor(x.score)})`)}
           </List>
           <List title="Leadership bench (as of today)" empty="Nobody marked ready yet.">
             {[...m.bench.map((b) => `${b.store}: ${b.people.map((p) => `${p.name} (${ROLE_LABEL[p.role as Role] ?? p.role})`).join(', ')}`), ...(m.noBench.length ? [`No one ready at ${m.noBench.length} shop${m.noBench.length === 1 ? '' : 's'}: ${m.noBench.join(', ')}`] : [])]}
@@ -283,7 +283,7 @@ const COMPARE: [string, string, (v: number | null) => string][] = [
 ]
 
 function letterScore(a: ShopGrade['areas'][number] | undefined) {
-  return a?.letter ? `${a.letter} (${Math.round(a.score ?? 0)})` : '—'
+  return a?.letter ? `${a.letter} (${Math.floor(a.score ?? 0)})` : '—'
 }
 
 function Grade({ s }: { s: ShopGrade }) {

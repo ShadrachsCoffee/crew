@@ -1035,6 +1035,19 @@ export const touchpointCashierDays = sqliteTable(
 )
 
 /** The last feed run per store, shown on the Touchpoint data page. */
+/** Someone's Touchpoint employee ID at a shop other than the one on their Crew profile (helping out there, or before or
+ *  after a move), so their hours there count. users.touchpointEmployeeId stays the first one matched. */
+export const touchpointLinks = sqliteTable(
+  'touchpoint_links',
+  {
+    storeId: integer('store_id').notNull().references(() => stores.id),
+    employeeId: text('employee_id').notNull(),
+    userId: integer('user_id').notNull().references(() => users.id),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.employeeId] })],
+)
+
 export const touchpointFeedState = sqliteTable('touchpoint_feed_state', {
   storeId: integer('store_id')
     .primaryKey()

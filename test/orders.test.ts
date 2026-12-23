@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { zonedToUtc } from '../shared/dates'
 import { pickListPdf } from '../worker/src/lib/pickListPdf'
-import { DEFAULT_ORDER_SETTINGS as S, canPlaceOrders, deliveryAdjust, deliveryDatesBetween, describeDeliveryChange, describeChange, deliveryOptions, fmtDeadline, orderChanges, splitEmails, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail } from '../shared/orders'
+import { DEFAULT_ORDER_SETTINGS as S, canSeeWarehouse, orderRoute, canPlaceOrders, deliveryAdjust, deliveryDatesBetween, describeDeliveryChange, describeChange, deliveryOptions, fmtDeadline, orderChanges, splitEmails, orderDeadline, orderEmail, orderSettings, orderStats, pastDeliveries, validEmail } from '../shared/orders'
 
 const TZ = 'America/Chicago'
 const at = (date: string, h: number, m = 0) => zonedToUtc(date, h * 60 + m, TZ)
@@ -124,5 +124,31 @@ describe('delivery-day changes and who can order (Dustin, Dec 15, 2026)', () => 
   it('builds a printable pick list PDF', async () => {
     const bytes = await pickListPdf({ orderId: 1, storeName: 'Caraway Road', deliveryDate: '2026-12-22', sentBy: 'Ethan M', sentAt: Date.UTC(2026, 11, 21, 15), late: true, deadlineAt: Date.UTC(2026, 11, 21, 18), note: 'Peppermint → please', lines: [{ name: 'Colombian', unit: '14 oz bag', category: '14 oz bags', quantity: 6 }] }, TZ)
     expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
+  })
+})
+
+describe('who sees the warehouse orders (Dec 23, 2026)', () => {
+  const HQ = 16
+  const s = orderSettings({ warehouseUserIds: [6, 6, 'x', 2] })
+  const p = (over: object) => ({ id: 6, access: 'crew', storeId: HQ as number | null, ...over })
+  it('cleans the saved list', () => {
+    expect(s.warehouseUserIds).toEqual([2, 6])
+    expect(orderSettings({}).warehouseUserIds).toEqual([])
+  })
+  it('is admins and the Headquarters people picked, not the owner', () => {
+    expect(canSeeWarehouse(p({}), s, HQ)).toBe(true)
+    expect(canSeeWarehouse(p({ id: 7 }), s, HQ)).toBe(false)
+    expect(canSeeWarehouse(p({ id: 1, access: 'admin' }), s, HQ)).toBe(true)
+    expect(canSeeWarehouse(p({ id: 1, access: 'admin', owner: true }), s, HQ)).toBe(false)
+  })
+  it('ends when they leave or move to a shop', () => {
+    expect(canSeeWarehouse(p({ storeId: 3 }), s, HQ)).toBe(false)
+    expect(canSeeWarehouse(p({ active: false }), s, HQ)).toBe(false)
+    expect(canSeeWarehouse(p({ storeId: null }), s, null)).toBe(false)
+  })
+  it('knows how orders reach the warehouse', () => {
+    expect(orderRoute(true, 1)).toBe('email')
+    expect(orderRoute(false, 1)).toBe('page')
+    expect(orderRoute(false, 0)).toBe('none')
   })
 })

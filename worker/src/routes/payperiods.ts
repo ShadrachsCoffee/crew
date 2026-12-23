@@ -6,7 +6,7 @@ import { notify } from '../lib/sms'
 import type { Settings } from '../../../shared/constants'
 import { fmtDate, fmtMinutesOfDay, isValidDate, todayIn, utcToZoned, zonedToUtc } from '../../../shared/dates'
 import { deadlinePhase, estimatedPay, isPayday, lastEndedPeriod, locationStatus, periodContaining, periodForPayday, type PayPeriod, type PersonWeek } from '../../../shared/payroll'
-import { overtimeMinutes } from '../../../shared/rules'
+import { overtimeMinutes, shareOvertime } from '../../../shared/rules'
 import { buildTimesheet } from './timeclock'
 import { hqStore, hqTimesheet } from './hq'
 import { adminMinutesFor } from './adminTime'
@@ -22,12 +22,17 @@ export interface PersonLine {
   adminWaitingMinutes: number
   totalMinutes: number
   overtimeMinutes: number
+  /** From another shop (null = this shop's team), and other shops they worked at in the period. */
+  visitingFrom: string | null
+  elsewhere: string[]
   wageCents: number | null
   estimatedPayCents: number | null // regular hours at the wage + overtime at time and a half, before deductions
 }
 
 /** Hours for one location across the period, per person and week. */
 export async function locationLines(db: DB, store: Store, p: PayPeriod, settings: Settings) {
+  type Extra = { home: number | null; visitingFrom: string | null; elsewhere: { storeId: number; minutes: number; store: string }[] }
+  const extra = new Map<string, Extra>()
   type Week = PersonWeek & { overtimeMinutes: number; adminMinutes: number; adminWaitingMinutes: number }
   const byUser = new Map<number, { name: string; weeks: Map<string, Week> }>()
   const put = (userId: number, name: string, week: string, w: PersonWeek) => {
@@ -42,7 +47,13 @@ export async function locationLines(db: DB, store: Store, p: PayPeriod, settings
       for (const r of ts.rows) put(r.userId, r.name, week, { workedMinutes: r.sessions.filter((x) => !x.missed).reduce((a, x) => a + x.minutes, 0), approved: !!r.approved, approvedAt: r.approved?.at ?? null, needsFix: r.openCount > 0 })
     } else {
       const ts = await buildTimesheet(db, store, week)
-      for (const r of ts.rows) if (r.active || r.workedMinutes > 0) put(r.userId, r.name, week, { workedMinutes: r.sessions.filter((x) => !x.missed).reduce((a, x) => a + x.workedMinutes, 0), approved: !!r.approved, approvedAt: r.approved?.at ?? null, needsFix: r.needsFix })
+      for (const r of ts.rows) if ((r.active && !r.visitingFrom) || r.workedMinutes > 0 || r.needsFix) {
+        extra.set(`${r.userId}:${week}`, { home: r.homeStoreId, visitingFrom: r.visitingFrom, elsewhere: r.elsewhere })
+        put(r.userId, r.name, week, { workedMinutes: r.sessions.filter((x) => !x.missed).reduce((a, x) => a + x.workedMinutes, 0), approved: !!r.approved, approvedAt: r.approved?.at ?? null, needsFix: r.needsFix })
+        const x = extra.get(`${r.userId}:${week}`)!
+        const w = byUser.get(r.userId)!.weeks.get(week)!
+        w.overtimeMinutes = shareOvertime([{ storeId: store.id, minutes: w.workedMinutes }, ...x.elsewhere], x.home, store.id, settings)
+      }
     }
   }
   // Store managers' approved admin time (docs/manager-admin-time.md) is added to their in-shop hours.
@@ -50,11 +61,15 @@ export async function locationLines(db: DB, store: Store, p: PayPeriod, settings
     const admin = await adminMinutesFor(db, [...byUser.keys()], p.weeks)
     for (const [userId, e] of byUser)
       for (const [week, w] of e.weeks) {
+        // Admin time is paid at the manager's own shop only.
+        if (extra.get(`${userId}:${week}`)?.visitingFrom) continue
         const a = admin.approved.get(`${userId}:${week}`) ?? 0
         w.adminMinutes = a
         w.adminWaitingMinutes = admin.waiting.get(`${userId}:${week}`) ?? 0
         w.workedMinutes += a
-        w.overtimeMinutes = settings.adminTime.countsTowardOvertime ? overtimeMinutes(w.workedMinutes, settings) : overtimeMinutes(w.workedMinutes - a, settings)
+        const x = extra.get(`${userId}:${week}`)
+        const counted = settings.adminTime.countsTowardOvertime ? w.workedMinutes : w.workedMinutes - a
+        w.overtimeMinutes = shareOvertime([{ storeId: store.id, minutes: counted }, ...(x?.elsewhere ?? [])], x?.home ?? store.id, store.id, settings)
       }
   }
   const wages = new Map((await usersByIds(db, [...byUser.keys()])).map((u) => [u.id, u.wageCents]))
@@ -67,7 +82,8 @@ export async function locationLines(db: DB, store: Store, p: PayPeriod, settings
       const totalMinutes = weeks.reduce((a, w) => a + w.workedMinutes, 0)
       const ot = weeks.reduce((a, w) => a + w.overtimeMinutes, 0)
       const wageCents = wages.get(userId) ?? null
-      return { userId, name: e.name, weeks, adminMinutes: weeks.reduce((a, w) => a + w.adminMinutes, 0), adminWaitingMinutes: weeks.reduce((a, w) => a + w.adminWaitingMinutes, 0), totalMinutes, overtimeMinutes: ot, wageCents, estimatedPayCents: estimatedPay(totalMinutes, ot, wageCents) }
+      const visits = p.weeks.map((w) => extra.get(`${userId}:${w}`))
+      return { userId, name: e.name, visitingFrom: visits.find((v) => v?.visitingFrom)?.visitingFrom ?? null, elsewhere: [...new Set(visits.flatMap((v) => (v?.elsewhere ?? []).map((o) => o.store)))], weeks, adminMinutes: weeks.reduce((a, w) => a + w.adminMinutes, 0), adminWaitingMinutes: weeks.reduce((a, w) => a + w.adminWaitingMinutes, 0), totalMinutes, overtimeMinutes: ot, wageCents, estimatedPayCents: estimatedPay(totalMinutes, ot, wageCents) }
     })
     .filter((l) => l.totalMinutes > 0 || l.adminWaitingMinutes > 0 || l.weeks.some((w) => w.needsFix))
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -150,6 +166,9 @@ payPeriodRoutes.get('/report', async (c) => {
   const p = periodParam(c.req.query('payday'), settings, tz)
   const current = lastEndedPeriod(todayIn(tz), settings.payroll)
   const locations = await periodReport(db, p, stores, settings)
+  // Store managers see wages for their own team, not for someone helping from another shop.
+  if (c.get('user').access === 'manager')
+    for (const l of locations) for (const r of l.people) if (r.visitingFrom) (r.wageCents = null), (l.estimatedPayCents -= r.estimatedPayCents ?? 0), (r.estimatedPayCents = null)
   return c.json({
     period: p,
     deadlineAt: deadlineMs(p, tz),
@@ -177,13 +196,13 @@ payPeriodRoutes.get('/report.csv', async (c) => {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const lines = [
-    ['Location', 'Location Status', 'Employee ID', 'Name', ...p.weeks.flatMap((w) => [`Week of ${w} Hours`, `Week of ${w} Approved`]), 'Regular Hours', 'Overtime Hours', 'Total Hours', 'Admin Hours (included)', 'Admin Hours Awaiting Approval', 'Hourly Wage', 'Estimated Gross Pay', 'Missing Clock-out'].join(','),
+    ['Location', 'Location Status', 'Employee ID', 'Name', ...p.weeks.flatMap((w) => [`Week of ${w} Hours`, `Week of ${w} Approved`]), 'Regular Hours', 'Overtime Hours', 'Total Hours', 'Admin Hours (included)', 'Admin Hours Awaiting Approval', 'Hourly Wage', 'Estimated Gross Pay', 'Missing Clock-out', 'Home Shop (if helping)', 'Also Worked At'].join(','),
   ]
   for (const l of locations) {
     const st = l.finalized ? (l.late ? 'Finalized late' : 'Finalized') : l.late ? 'Late' : 'Open'
     for (const r of l.people)
       lines.push(
-        [l.name, st, r.userId, r.name, ...r.weeks.flatMap((w) => [h(w.workedMinutes), w.approved ? 'Yes' : 'No']), h(r.totalMinutes - r.overtimeMinutes), h(r.overtimeMinutes), h(r.totalMinutes), r.adminMinutes ? h(r.adminMinutes) : '', r.adminWaitingMinutes ? h(r.adminWaitingMinutes) : '', money(r.wageCents), money(r.estimatedPayCents), r.weeks.some((w) => w.needsFix) ? 'Yes' : '']
+        [l.name, st, r.userId, r.name, ...r.weeks.flatMap((w) => [h(w.workedMinutes), w.approved ? 'Yes' : 'No']), h(r.totalMinutes - r.overtimeMinutes), h(r.overtimeMinutes), h(r.totalMinutes), r.adminMinutes ? h(r.adminMinutes) : '', r.adminWaitingMinutes ? h(r.adminWaitingMinutes) : '', money(r.wageCents), money(r.estimatedPayCents), r.weeks.some((w) => w.needsFix) ? 'Yes' : '', r.visitingFrom ?? '', r.elsewhere.join('; ')]
           .map(cell)
           .join(','),
       )

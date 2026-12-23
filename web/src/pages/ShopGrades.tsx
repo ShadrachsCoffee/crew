@@ -62,7 +62,7 @@ function AreaDetail({ a }: { a: AreaResult }) {
         <LetterBadge letter={a.letter} />
         <span className="font-medium">{AREA_LABEL[a.area]}</span>
         <span className="text-[12px] text-muted">
-          {a.weight}% of the grade{a.score != null ? ` · ${Math.round(a.score)} of 100` : ' · not enough data yet'}
+          {a.weight}% of the grade{a.score != null ? ` · ${Math.floor(a.score)} of 100` : ' · not enough data yet'}
         </span>
       </div>
       <table className="w-full text-left text-[12.5px]">
@@ -123,7 +123,7 @@ export function GradesPanel({ className, storeIds = [], query }: { className?: s
                     ) : (
                       <>
                         <td className="px-3 py-2 text-center">
-                          <button className="inline-flex items-center gap-1.5" onClick={() => toggle(s.storeId, null)} title={s.score != null ? `${Math.round(s.score)} of 100. Show everything` : undefined}>
+                          <button className="inline-flex items-center gap-1.5" onClick={() => toggle(s.storeId, null)} title={s.score != null ? `${Math.floor(s.score)} of 100. Show everything` : undefined}>
                             <LetterBadge letter={s.letter} size="md" />
                             <Trend t={s.trend} />
                           </button>
@@ -158,7 +158,7 @@ export function GradesPanel({ className, storeIds = [], query }: { className?: s
         </table>
       </div>
       <p className="border-t border-line px-3 py-2.5 text-[11.5px] text-faint">
-        Last 13 weeks (turnover: 12 months). A 90+, B 80+, C 70+, D 60+. Sales count as growth against the shop's own history; other numbers against a target or the other shops. Numbers without enough data are left out. Arrows compare with the 13 weeks before. Click a letter to see why. How grades work is on Reports → Shops.
+        Last 13 weeks (turnover: 12 months). A 90+, B 80+, C 70+, D 60+. Sales count as growth against the shop's own history; other numbers against a target or the other shops. Numbers without enough data are left out; a letter needs at least 4 of the 5 areas. Arrows compare with the 13 weeks before, on the numbers both have. Click a letter to see why. How grades work is on Reports → Shops.
       </p>
     </Panel>
   )
@@ -178,7 +178,7 @@ export function HowGradesWork() {
     <Panel title="How grades work" actions={<Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>}>
       <p className="text-[13.5px] text-muted">
         Each shop gets a score out of 100 for the last 13 weeks (turnover: 12 months): A 90+, B 80+, C 70+, D 60+, F below. Each area is the average of its numbers; the overall grade weighs the areas
-        {t ? ` (${AREAS.map((a) => `${AREA_SHORT[a]} ${t.weights[a]}%`).join(', ')})` : ''}. Numbers without enough data are left out and their weight is shared out. Some numbers have a target; others are ranked
+        {t ? ` (${AREAS.map((a) => `${AREA_SHORT[a]} ${t.weights[a]}%`).join(', ')})` : ''}. Numbers without enough data are left out and their weight is shared out; a shop needs at least 4 of the 5 areas to get a letter. Some numbers have a target; others are ranked
         against the other shops (100 in the top tenth, 0 in the bottom tenth). An arrow means the overall score moved {t?.trendPoints ?? 3}+ points from the 13 weeks before. Shops in their first 4 weeks show New. Admins set the weights and targets.
       </p>
       {open && t && (
@@ -208,8 +208,8 @@ export function GradeBreakdown({ shop }: { shop: ShopGrade }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] text-muted">
-        {shop.score != null ? `${Math.round(shop.score)} of 100 over the last 13 weeks` : 'Not enough data yet'}
-        {shop.prevScore != null ? ` · ${Math.round(shop.prevScore)} the 13 weeks before` : ''}. How grades work is on Reports → Shops.
+        {shop.score != null ? `${Math.floor(shop.score)} of 100 over the last 13 weeks` : 'Not enough data yet'}
+        {shop.change != null ? ` · ${Math.abs(shop.change) < 1 ? 'about the same as' : `${shop.change > 0 ? 'up' : 'down'} ${Math.abs(Math.round(shop.change))} points from`} the 13 weeks before` : ''}. How grades work is on Reports → Shops.
       </p>
       <div className="grid gap-3 lg:grid-cols-2">
         {shop.areas.map((a) => (

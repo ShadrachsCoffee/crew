@@ -237,6 +237,8 @@ teamRoutes.patch('/:id', async (c) => {
     }
   }
 
+  const hq = await hqStore(db)
+  if (b.role != null && b.role !== u.role && hq && (b.storeId ?? u.storeId) === hq.id) fail(422, "People at Headquarters don't have a shop role.")
   const payChange = b.role !== undefined && b.role !== u.role || b.wageCents !== undefined && b.wageCents !== u.wageCents
   if (payChange) {
     const sid = u.storeId
@@ -274,7 +276,6 @@ teamRoutes.patch('/:id', async (c) => {
       await closeRaiseCheck(db, u, user, 'raised', b.reason?.trim() || 'Role or wage changed.')
     }
   }
-  const hq = await hqStore(db)
   if (b.access !== undefined && b.access !== u.access) {
     if (user.access !== 'admin') fail(403, 'Only admins change access levels.')
     if (!ACCESS.includes(b.access)) fail(422, 'Unknown access level.')

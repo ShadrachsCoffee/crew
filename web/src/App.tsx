@@ -162,7 +162,7 @@ function Authed() {
           {ctx.isOverseer && <Route path="/orders/report">{() => <Redirect to="/reports/orders" replace />}</Route>}
           {ctx.me.hq.approver && <Route path="/payroll-report" component={() => <PayrollReportPage />} />}
           {ctx.me.user.access === 'admin' && <Route path="/orders/products" component={ProductsPage} />}
-          {ctx.me.user.access === 'admin' && <Route path="/orders/warehouse" component={WarehousePage} />}
+          {ctx.me.warehouse && <Route path="/orders/warehouse" component={WarehousePage} />}
           {ctx.me.user.access === 'admin' && <Route path="/transfers/pricing" component={TransferPricingPage} />}
           {ctx.me.orderStoreIds.length > 0 && <Route path="/orders" component={PlaceOrderPage} />}
           {ctx.me.orderStoreIds.length > 0 && <Route path="/transfers" component={TransfersPage} />}
@@ -292,6 +292,7 @@ function useNav(): { sections: { title?: string; picker?: boolean; items: NavIte
       title: 'Headquarters',
       items: [
         ...(me.hq.member ? [{ href: '/hq', label: 'My week', icon: 'clock', mobile: true }, { href: '/hq/time-off', label: 'Time off', icon: 'plane', mobile: true }, { href: '/my/profile', label: 'My profile', icon: 'user' }] : []),
+        ...(me.warehouse && me.user.access !== 'admin' ? [{ href: '/orders/warehouse', label: 'Warehouse orders', icon: 'package', mobile: !isOverseer }] : []),
         ...(me.hq.canSeeTimesheets ? [{ href: '/hq/timesheets', label: 'HQ timesheets', icon: 'file' }] : []),
         ...(me.hq.approver && !isOverseer ? [{ href: '/payroll-report', label: 'Payroll report', icon: 'download' }] : []),
       ],

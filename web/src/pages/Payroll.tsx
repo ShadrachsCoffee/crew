@@ -21,6 +21,8 @@ interface PersonLine {
   adminWaitingMinutes: number
   totalMinutes: number
   overtimeMinutes: number
+  visitingFrom: string | null
+  elsewhere: string[]
   wageCents: number | null
   estimatedPayCents: number | null
 }
@@ -166,7 +168,11 @@ export function PayrollReportPage({ storeIds = [] }: { storeIds?: number[] }) {
                         <tbody>
                           {l.people.map((r) => (
                             <tr key={r.userId} className="border-t border-line">
-                              <td className="py-1.5">{r.name}</td>
+                              <td className="py-1.5">
+                                {r.name}
+                                {r.visitingFrom && <div className="text-[11.5px] text-muted">helping from {r.visitingFrom}</div>}
+                                {r.elsewhere.length > 0 && <div className="text-[11.5px] text-muted">also at {r.elsewhere.join(', ')}</div>}
+                              </td>
                               {r.weeks.map((w) => (
                                 <td key={w.weekStart} className={cx('py-1.5 text-right', w.needsFix && 'text-accent')}>
                                   {w.workedMinutes ? fmtDuration(w.workedMinutes) : '—'}

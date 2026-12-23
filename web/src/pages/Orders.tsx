@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { fmtDate, fmtMoney, fmtTimeIn, utcToZoned } from '../../../shared/dates'
-import { describeChange, fmtDeadline, fmtLateBy, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption } from '../../../shared/orders'
+import { describeChange, fmtDeadline, fmtLateBy, MAX_ORDER_QTY, orderChanges, splitEmails, type DeliveryOption, type OrderRoute } from '../../../shared/orders'
 import { useApp } from '../App'
 import { TransferReport } from './Transfers'
 import { RecsPanel, Was, type ReportDatesValue } from './ReportDates'
@@ -41,7 +41,7 @@ interface OrderPage {
   deliveries: DeliveryOption[]
   draft: OrderOut | null
   recent: OrderOut[]
-  emailReady: boolean
+  route: OrderRoute
 }
 
 const when = (ms: number, tz: string) => `${fmtDate(utcToZoned(ms, tz).date, true)}, ${fmtTimeIn(ms, tz, true)}`
@@ -49,22 +49,27 @@ const when = (ms: number, tz: string) => `${fmtDate(utcToZoned(ms, tz).date, tru
 /** Open the printable pick list (PDF) in a new tab. */
 const pdfHref = (id: number) => `/api/orders/${id}/pdf`
 
-/** Did the pick list reach the warehouse? With Resend for the shop that placed it and for Admins. */
-function EmailState({ o, tz }: { o: OrderOut; tz: string }) {
+/** Did the order reach the warehouse (by email, or on the Warehouse page)? Resend is for the shop that placed it and Admins. */
+function EmailState({ o, tz, route, canResend = true }: { o: OrderOut; tz: string; route: OrderRoute; canResend?: boolean }) {
+  const onPage = route === 'page' && o.emailStatus !== 'sent' && o.emailStatus !== 'failed'
   const resend = useAction(() => api(`/orders/${o.id}/resend`, { method: 'POST' }))
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
       {o.emailStatus === 'sent' ? (
         <span className="text-muted">Emailed to the warehouse{o.emailSentAt ? ` ${when(o.emailSentAt, tz)}` : ''}</span>
+      ) : onPage ? (
+        canResend && <span className="text-muted">Headquarters sees it on the Warehouse page.</span>
       ) : (
         <span className="font-medium text-accent">{o.emailStatus === 'failed' ? `The email didn’t go${o.emailError ? ` (${o.emailError})` : ''}.` : 'Not emailed: email isn’t set up yet.'}</span>
       )}
       <a href={pdfHref(o.id)} target="_blank" rel="noreferrer" className="text-accent hover:underline" onClick={(e) => e.stopPropagation()}>
         Print pick list
       </a>
-      <Button size="sm" variant="ghost" loading={resend.isPending} onClick={(e) => (e.stopPropagation(), resend.mutate(undefined, { onSuccess: () => toast('Pick list emailed again.') }))}>
-        {o.emailStatus === 'sent' ? 'Email again' : 'Resend email'}
-      </Button>
+      {canResend && !onPage && (
+        <Button size="sm" variant="ghost" loading={resend.isPending} onClick={(e) => (e.stopPropagation(), resend.mutate(undefined, { onSuccess: () => toast('Pick list emailed again.') }))}>
+          {o.emailStatus === 'sent' ? 'Email again' : 'Resend email'}
+        </Button>
+      )}
       <ErrorNote error={resend.error} />
     </div>
   )
@@ -120,9 +125,9 @@ function OrderBuilder({ d, editing, onEdit, onEmail }: { d: OrderPage; editing?:
   const save = useAction(() => api<{ draft: OrderOut | null }>('/orders/draft', { method: 'PUT', body: { storeId: d.store.id, deliveryDate: delivery, note, items } }))
   const send = useAction(async () => {
     const r = await api<{ draft: OrderOut | null }>('/orders/draft', { method: 'PUT', body: { storeId: d.store.id, deliveryDate: delivery, note, items } })
-    return api<{ late: boolean; emailStatus: string; email: { subject: string; body: string } | null }>(`/orders/${r.draft!.id}/send`, { method: 'POST' })
+    return api<{ late: boolean; reached: boolean; emailStatus: string; email: { subject: string; body: string } | null }>(`/orders/${r.draft!.id}/send`, { method: 'POST' })
   })
-  const change = useAction(() => api<{ emailStatus: string; email: { subject: string; body: string } | null }>(`/orders/${editing!.id}`, { method: 'PUT', body: { note, items } }))
+  const change = useAction(() => api<{ reached: boolean; emailStatus: string; email: { subject: string; body: string } | null }>(`/orders/${editing!.id}`, { method: 'PUT', body: { note, items } }))
   const lineOf = (i: { productId: number; quantity: number }) => {
     const p = d.products.find((x) => x.id === i.productId) ?? editing?.items.find((x) => x.productId === i.productId)
     return { productId: i.productId, quantity: i.quantity, name: p?.name ?? '?', unit: p?.unit ?? '', category: p?.category ?? null }
@@ -165,9 +170,9 @@ function OrderBuilder({ d, editing, onEdit, onEmail }: { d: OrderPage; editing?:
           ) : undefined
         }
       />
-      {!d.emailReady && (
+      {d.route === 'none' && (
         <div className="mb-3 border border-line bg-surface px-3 py-2 text-[13px] text-muted">
-          The warehouse email isn't set up yet, so orders are saved and marked sent but no email goes out. An admin sets it under Orders → Products.
+          The warehouse doesn't get orders from Crew yet: they're saved and marked sent, but nobody is told. An admin picks who sees them under Orders → Products.
         </div>
       )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -274,7 +279,7 @@ function OrderBuilder({ d, editing, onEdit, onEmail }: { d: OrderPage; editing?:
                   change.mutate(undefined, {
                     onSuccess: (r) => {
                       setConfirm(false)
-                      toast(r.emailStatus === 'sent' ? 'Updated order sent to the warehouse.' : 'Order updated.')
+                      toast(r.reached ? 'Updated order sent to the warehouse.' : 'Order updated.')
                       if (r.email) onEmail(r.email)
                       onEdit(null)
                     },
@@ -314,7 +319,7 @@ function OrderBuilder({ d, editing, onEdit, onEmail }: { d: OrderPage; editing?:
                   send.mutate(undefined, {
                     onSuccess: (r) => {
                       setConfirm(false)
-                      toast(r.emailStatus === 'sent' ? 'Order sent to the warehouse.' : 'Order saved as sent.')
+                      toast(r.reached ? 'Order sent to the warehouse.' : 'Order saved as sent.')
                       if (r.email) onEmail(r.email)
                     },
                   })
@@ -363,7 +368,7 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                   {fmtDate(o.deliveryDate, true)}
                   {o.late && <Pill status="accent">Late</Pill>}
                   {o.status === 'delivered' ? <Pill status="success">Delivered</Pill> : <Pill status="info">Sent</Pill>}
-                  {o.emailStatus !== 'sent' && <Pill status="warning">Not emailed</Pill>}
+                  {(o.emailStatus === 'failed' || (o.emailStatus !== 'sent' && d.route !== 'page')) && <Pill status="warning">Not emailed</Pill>}
                 </span>
               }
               meta={`${o.items.length} item${o.items.length === 1 ? '' : 's'} · ${o.sentBy} · ${when(o.sentAt!, d.store.timezone)}${o.changedAt ? ` · changed ${when(o.changedAt, d.store.timezone)}` : ''}`}
@@ -384,7 +389,7 @@ function RecentOrders({ d, onEdit }: { d: OrderPage; onEdit: (id: number) => voi
                     </div>
                   ))}
                   {o.note && <div className="text-muted">Note: {o.note}</div>}
-                  <EmailState o={o} tz={d.store.timezone} />
+                  <EmailState o={o} tz={d.store.timezone} route={d.route} />
                   {o.status === 'delivered' && <div className="text-faint">Delivered {fmtDate(o.deliveryDate, true)}</div>}
                 </div>
               )}
@@ -411,11 +416,12 @@ interface Product {
 }
 
 export function ProductsPage() {
-  const q = useApi<{ products: Product[]; settings: { emails: string[]; storeIdsOff: number[] }; stores: { id: number; name: string; email: string | null }[]; emailReady: boolean }>('/orders/products')
+  const q = useApi<{ products: Product[]; settings: { emails: string[]; storeIdsOff: number[]; warehouseUserIds: number[] }; people: { id: number; name: string }[]; stores: { id: number; name: string; email: string | null }[]; emailReady: boolean }>('/orders/products')
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
   const [email, setEmail] = useState<string | null>(null)
   const saveEmail = useAction(() => api('/orders/settings', { method: 'PUT', body: { emails: splitEmails(email ?? '') } }))
   const saveOff = useAction((storeIdsOff: number[]) => api('/orders/settings', { method: 'PUT', body: { storeIdsOff } }))
+  const saveViewers = useAction((warehouseUserIds: number[]) => api('/orders/settings', { method: 'PUT', body: { warehouseUserIds } }))
   if (!q.data) return <Loading />
   const d = q.data
   const cats = [...new Set(d.products.map((p) => p.category ?? 'Other'))]
@@ -430,10 +436,23 @@ export function ProductsPage() {
           </Button>
         }
       />
-      <Panel title="Warehouse email" className="mb-4">
+      <Panel title="Who sees the orders" className="mb-4">
+        <p className="mb-2 text-[12.5px] text-muted">People at Headquarters who can open the Warehouse page, see every shop’s order and print the pick lists. They can’t change anything. Admins always can.</p>
+        {d.people.length ? (
+          <div className="flex flex-col gap-1.5">
+            {d.people.map((p) => (
+              <Checkbox key={p.id} checked={d.settings.warehouseUserIds.includes(p.id)} onChange={(on) => saveViewers.mutate(on ? [...d.settings.warehouseUserIds, p.id] : d.settings.warehouseUserIds.filter((x) => x !== p.id), { onSuccess: () => toast(on ? `${p.name} can see and print orders.` : `${p.name} no longer sees orders.`) })} label={p.name} />
+            ))}
+          </div>
+        ) : (
+          <div className="text-[13px] text-muted">Nobody at Headquarters besides admins yet. Add them in Team → Headquarters.</div>
+        )}
+        <ErrorNote error={saveViewers.error} />
+      </Panel>
+      <Panel title="Warehouse email (optional)" className="mb-4">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-[16rem] flex-1">
-            <Field label="Orders are emailed to" hint={`Separate addresses with commas (up to 5).${d.emailReady ? '' : ' Email sending also needs RESEND_API_KEY and EMAIL_FROM set as Wrangler secrets. Until then orders are saved but not emailed.'}`}>
+            <Field label="Orders are emailed to" hint={`Separate addresses with commas (up to 5).${d.emailReady ? '' : ' Nothing is emailed until the email service is set up (RESEND_API_KEY and EMAIL_FROM); orders still show on the Warehouse page.'}`}>
               <Input placeholder="order@…, you@…" value={email ?? d.settings.emails.join(', ')} onChange={(e) => setEmail(e.target.value)} />
             </Field>
           </div>
@@ -697,7 +716,7 @@ export function OrderReportPage({ storeIds = [], dates }: { storeIds?: number[];
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Warehouse (Admins, view only): every shop's order for one delivery and the pick list
+// Warehouse (Admins and the Headquarters people they pick; view and print only): every shop's order for one delivery and the pick list
 // ---------------------------------------------------------------------------
 
 interface WarehouseOrder extends OrderOut {
@@ -706,8 +725,10 @@ interface WarehouseOrder extends OrderOut {
 }
 
 export function WarehousePage() {
+  const { me } = useApp()
+  const isAdmin = me.user.access === 'admin'
   const [date, setDate] = useState<string | null>(null)
-  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[]; deliveryNote: string | null; emailFailed: number }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
+  const q = useApi<{ date: string; dates: string[]; deadlineAt: number; orders: WarehouseOrder[]; pickList: (Line & { stores: number })[]; noOrder: string[]; deliveryNote: string | null; emailFailed: number; route: OrderRoute }>(`/orders/warehouse${date ? `?date=${date}` : ''}`)
   const tz = 'America/Chicago'
   if (!q.data) return <Loading />
   const d = q.data
@@ -718,18 +739,25 @@ export function WarehousePage() {
         title="Warehouse"
         subtitle={`Orders for ${fmtDate(d.date, true)} · due ${fmtDeadline(d.deadlineAt, tz)}`}
         actions={
-          <Select aria-label="Delivery" className="w-44" value={d.date} onChange={(e) => setDate(e.target.value)}>
-            {d.dates.map((x) => (
-              <option key={x} value={x}>
-                {fmtDate(x, true)}
-              </option>
-            ))}
-          </Select>
+          <>
+            <Select aria-label="Delivery" className="w-44" value={d.date} onChange={(e) => setDate(e.target.value)}>
+              {d.dates.map((x) => (
+                <option key={x} value={x}>
+                  {fmtDate(x, true)}
+                </option>
+              ))}
+            </Select>
+            {d.orders.length > 0 && (
+              <Button variant="primary" icon="print" onClick={() => window.open(`/api/orders/warehouse/pdf?date=${d.date}`, '_blank', 'noreferrer')}>
+                Print all
+              </Button>
+            )}
+          </>
         }
       />
       {d.emailFailed > 0 && (
         <div className="mb-3 rounded-[10px] border border-accent px-3 py-2 text-[13px] font-medium text-accent">
-          {d.emailFailed} pick list{d.emailFailed === 1 ? '' : 's'} for this delivery didn’t reach the warehouse by email. Resend {d.emailFailed === 1 ? 'it' : 'them'} below, or print from here.
+          {d.emailFailed} pick list{d.emailFailed === 1 ? '' : 's'} for this delivery didn’t reach the warehouse by email. {isAdmin ? `Resend ${d.emailFailed === 1 ? 'it' : 'them'} below, or print from here.` : 'Print from here.'}
         </div>
       )}
       <div className="mb-3 text-[13px] text-muted">
@@ -764,17 +792,17 @@ export function WarehousePage() {
           </Panel>
           <div className="flex flex-col gap-3">
             {d.orders.map((o) => (
-              <WarehouseOrderPanel key={o.id} o={o} tz={tz} />
+              <WarehouseOrderPanel key={o.id} o={o} tz={tz} route={d.route} canResend={isAdmin} />
             ))}
           </div>
         </div>
       )}
-      <DeliveryDaysPanel />
+      {isAdmin && <DeliveryDaysPanel />}
     </div>
   )
 }
 
-function WarehouseOrderPanel({ o, tz }: { o: WarehouseOrder; tz: string }) {
+function WarehouseOrderPanel({ o, tz, route, canResend }: { o: WarehouseOrder; tz: string; route: OrderRoute; canResend: boolean }) {
   return (
     <Panel
       title={
@@ -802,7 +830,7 @@ function WarehouseOrderPanel({ o, tz }: { o: WarehouseOrder; tz: string }) {
       </div>
       {o.note && <div className="mt-2 text-[12.5px] text-muted">Note: {o.note}</div>}
       <div className="mt-2 border-t border-line pt-2">
-        <EmailState o={o} tz={tz} />
+        <EmailState o={o} tz={tz} route={route} canResend={canResend} />
       </div>
     </Panel>
   )

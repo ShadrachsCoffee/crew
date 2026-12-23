@@ -152,56 +152,31 @@ function useShopRows(gradesQuery = '') {
 }
 type ShopRow = ReturnType<typeof useShopRows>['rows'][number]
 
-/** Rules, not opinions (like the Owner report): what's worth a look, always with its number. Up to 5. */
+/** Rules, not opinions (like the Owner report): what's worth a look, always with its number. The lowest grades first;
+ *  the same thing at several shops is one line, so nothing pushes a worse shop off the list. */
 function worthALook(rows: ShopRow[], evals: EvalSummary[]): { text: string; status: Status; href: string }[] {
   const out: { text: string; status: Status; href: string; w: number }[] = []
+  const names = (xs: { store: string }[]) => xs.map((x) => x.store).join(', ')
+  const low = rows.filter((r) => !r.grade.isNew && (r.grade.letter === 'D' || r.grade.letter === 'F')).sort((a, b) => (a.grade.score ?? 0) - (b.grade.score ?? 0))
+  low.slice(0, 3).forEach((r, i) =>
+    out.push({ text: `${r.store} is graded ${r.grade.letter} (${Math.floor(r.grade.score ?? 0)} of 100)`, status: 'accent', href: `/owner/shops/${r.storeId}`, w: 6 - i / 10 }),
+  )
+  const rest = low.slice(3)
+  if (rest.length) out.push({ text: `Also graded D or F: ${rest.map((r) => `${r.store} (${r.grade.letter})`).join(', ')}`, status: 'accent', href: '/owner/shops', w: 5.5 })
   for (const r of rows) {
     const g = r.grade
-    if (!g.isNew && (g.letter === 'D' || g.letter === 'F'))
-      out.push({
-        text: `${r.store} is graded ${g.letter} (${Math.round(g.score ?? 0)} of 100)`,
-        status: 'accent',
-        href: `/owner/shops/${r.storeId}`,
-        w: 5,
-      })
-    else if (!g.isNew && g.trend === 'down' && g.score != null && g.prevScore != null && g.prevScore - g.score >= 5)
-      out.push({
-        text: `${r.store}'s grade fell ${Math.round(g.prevScore - g.score)} points (${Math.round(g.prevScore)} → ${Math.round(g.score)})`,
-        status: 'warning',
-        href: `/owner/shops/${r.storeId}`,
-        w: 4,
-      })
-    if (!r.lastEval)
-      out.push({
-        text: `${r.store} has no shop evaluation yet`,
-        status: 'warning',
-        href: `/owner/shops/${r.storeId}`,
-        w: 2,
-      })
-    else if (daysSince(r.lastEval.date) > 45)
-      out.push({
-        text: `${r.store} last evaluated ${daysSince(r.lastEval.date)} days ago`,
-        status: 'warning',
-        href: `/owner/shops/${r.storeId}`,
-        w: 3,
-      })
+    if (!low.includes(r) && !g.isNew && g.change != null && g.change <= -5)
+      out.push({ text: `${r.store}'s grade fell ${Math.abs(Math.round(g.change))} points, to ${g.letter} (${Math.floor(g.score ?? 0)} of 100)`, status: 'warning', href: `/owner/shops/${r.storeId}`, w: 4 - g.change / 100 })
     if (r.bonus && r.bonus.openComplaints > 0)
-      out.push({
-        text: `${r.store}: ${r.bonus.openComplaints} customer complaint${r.bonus.openComplaints === 1 ? '' : 's'} not won back yet`,
-        status: 'warning',
-        href: `/bonus/${r.storeId}`,
-        w: 3,
-      })
+      out.push({ text: `${r.store}: ${r.bonus.openComplaints} customer complaint${r.bonus.openComplaints === 1 ? '' : 's'} not won back yet`, status: 'warning', href: `/bonus/${r.storeId}`, w: 3.5 })
   }
-  const lowEvals = evals.filter((e) => daysSince(e.visitDate) <= 31 && e.ones > 0)
-  for (const e of lowEvals)
-    out.push({
-      text: `${e.store}: ${e.ones} item${e.ones === 1 ? '' : 's'} scored 1 on the ${fmtDate(e.visitDate, true)} evaluation`,
-      status: 'accent',
-      href: `/evaluations/${e.id}`,
-      w: 4,
-    })
-  return out.sort((a, b) => b.w - a.w).slice(0, 5)
+  const never = rows.filter((r) => !r.lastEval)
+  if (never.length) out.push({ text: never.length === 1 ? `${never[0].store} has no shop evaluation yet` : `${never.length} shops have no shop evaluation yet${never.length <= 4 ? `: ${names(never)}` : ''}`, status: 'warning', href: never.length === 1 ? `/owner/shops/${never[0].storeId}` : '/evaluations', w: 2 })
+  const old = rows.filter((r) => r.lastEval && daysSince(r.lastEval.date) > 45).sort((a, b) => daysSince(b.lastEval!.date) - daysSince(a.lastEval!.date))
+  if (old.length) out.push({ text: `${old[0].store} last evaluated ${daysSince(old[0].lastEval!.date)} days ago${old.length > 1 ? `; also over 45 days: ${names(old.slice(1))}` : ''}`, status: 'warning', href: `/owner/shops/${old[0].storeId}`, w: 3 })
+  for (const e of evals.filter((x) => daysSince(x.visitDate) <= 31 && x.ones > 0))
+    out.push({ text: `${e.store}: ${e.ones} item${e.ones === 1 ? '' : 's'} scored 1 on the ${fmtDate(e.visitDate, true)} evaluation`, status: 'accent', href: `/evaluations/${e.id}`, w: 4 + e.ones / 100 })
+  return out.sort((a, b) => b.w - a.w).slice(0, 7)
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +341,7 @@ function ShopsTable({ rows }: { rows: ShopRow[] }) {
                     {r.grade.isNew ? (
                       <span className="text-[12px] text-muted">New</span>
                     ) : (
-                      <span className="inline-flex items-center gap-1" title={r.grade.score != null ? `${Math.round(r.grade.score)} of 100` : undefined}>
+                      <span className="inline-flex items-center gap-1" title={r.grade.score != null ? `${Math.floor(r.grade.score)} of 100` : undefined}>
                         <LetterBadge letter={r.grade.letter} />
                         <Trend t={r.grade.trend} />
                       </span>
@@ -392,7 +367,7 @@ function ShopsTable({ rows }: { rows: ShopRow[] }) {
                       <span className="text-faint">none yet</span>
                     )}
                   </td>
-                  <td className="px-3 py-2.5 text-[13px] text-muted">{weakest ? `${AREA_LABEL[weakest.area]} (${Math.round(weakest.score ?? 0)})` : '—'}</td>
+                  <td className="px-3 py-2.5 text-[13px] text-muted">{weakest ? `${AREA_LABEL[weakest.area]} (${Math.floor(weakest.score ?? 0)})` : '—'}</td>
                 </tr>
               )
             })}
@@ -480,7 +455,7 @@ export function OwnerShopPage({ params }: { params: { id: string } }) {
         }
       />
       <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
-        <Panel title={grade?.letter ? `Grade ${grade.letter}${grade.score != null ? ` · ${Math.round(grade.score)} of 100` : ''}` : 'Grade'}>
+        <Panel title={grade?.letter ? `Grade ${grade.letter}${grade.score != null ? ` · ${Math.floor(grade.score)} of 100` : ''}` : 'Grade'}>
           {grades.isLoading ? (
             <Loading />
           ) : grade && !grade.isNew ? (
@@ -1154,7 +1129,7 @@ function TargetsModal({ d, onClose }: { d: TargetsData; onClose: () => void }) {
 
 interface LetterData {
   month: string
-  shops: { storeId: number; store: string; salesCents: number; lastYearCents: number | null; laborPct: number | null; grade: { score: number | null; letter: string | null; prev: number | null } | null; evaluated: boolean }[]
+  shops: { storeId: number; store: string; salesCents: number; lastYearCents: number | null; laborPct: number | null; grade: { score: number | null; letter: string | null; change: number | null } | null; evaluated: boolean }[]
   standings: Standing[]
   evaluations: { done: number; shops: number; ones: number }
   people: { hired: number; left: number; leftEarly: number; promotions: { name: string; store: string; from: Role; to: Role }[]; raises: number; raiseYearCents: number; bench: number }
@@ -1173,7 +1148,7 @@ export function OwnerLetterPage() {
   const nextMonth = addDays(`${month}-28`, 7).slice(0, 7)
   const sales = d?.shops.reduce((t, s) => t + s.salesCents, 0) ?? 0
   const ly = d?.shops.every((s) => s.lastYearCents) ? d.shops.reduce((t, s) => t + (s.lastYearCents ?? 0), 0) : null
-  const moved = (d?.shops ?? []).filter((s) => s.grade?.score != null && s.grade.prev != null && Math.abs(s.grade.score - s.grade.prev) >= 5).sort((a, b) => (b.grade!.score! - b.grade!.prev!) - (a.grade!.score! - a.grade!.prev!))
+  const moved = (d?.shops ?? []).filter((s) => s.grade?.score != null && s.grade.change != null && Math.abs(s.grade.change) >= 5).sort((a, b) => a.grade!.change! - b.grade!.change!)
   const winner = d?.standings.find((t) => t.winner)
   const notEvaluated = (d?.shops ?? []).filter((s) => !s.evaluated)
   const labor = (d?.shops ?? []).filter((s) => s.laborPct != null)
@@ -1229,12 +1204,12 @@ export function OwnerLetterPage() {
               <ul className="ml-5 list-disc">
                 {moved.slice(0, 6).map((s) => (
                   <li key={s.storeId}>
-                    {s.store}: {Math.round(s.grade!.prev!)} → <b>{Math.round(s.grade!.score!)}</b> ({s.grade!.letter}), {s.grade!.score! > s.grade!.prev! ? 'up' : 'down'} {Math.abs(Math.round(s.grade!.score! - s.grade!.prev!))} points
+                    {s.store}: {s.grade!.change! > 0 ? 'up' : 'down'} {Math.abs(Math.round(s.grade!.change!))} points, to <b>{s.grade!.letter}</b> ({Math.floor(s.grade!.score!)} of 100)
                   </li>
                 ))}
               </ul>
             ) : (
-              <p>No shop's grade moved 5 points or more from the month before.</p>
+              <p>{d.shops.some((s) => s.grade?.change != null) ? "No shop's grade moved 5 points or more from the month before." : "There isn't enough data yet to compare grades with the month before."}</p>
             )}
           </section>
           <section>
@@ -1257,7 +1232,7 @@ export function OwnerLetterPage() {
             <h2 className="mb-1 text-[15px] font-semibold">People</h2>
             <p>
               <b>{d.people.hired}</b> hired and <b>{d.people.left}</b> left{d.people.leftEarly ? `, ${d.people.leftEarly} of them within 90 days of starting` : ''}. {d.people.bench} {d.people.bench === 1 ? 'person is' : 'people are'} on the leadership bench, ready for the next role.
-              {d.people.raises ? ` ${d.people.raises} raise${d.people.raises === 1 ? ' was' : 's were'} approved, adding about ${dollars(d.people.raiseYearCents)} a year in pay (at 30 hours a week).` : ''}
+              {d.people.raises ? ` ${d.people.raises} raise${d.people.raises === 1 ? '' : 's'} (promotions included) add about ${dollars(d.people.raiseYearCents)} a year in pay at each person's usual hours.` : ''}
             </p>
             {d.people.promotions.length > 0 && (
               <ul className="ml-5 mt-1 list-disc">

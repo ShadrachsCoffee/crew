@@ -367,6 +367,20 @@ export function overtimeMinutes(weekMinutes: number, settings: Settings): number
   return Math.max(0, weekMinutes - settings.scheduling.weeklyOvertimeMinutes)
 }
 
+/**
+ * Someone who worked at more than one shop in a week: overtime counts all their hours together, and each shop's
+ * payroll gets a share so the shares add up. The home shop's hours take it first, then the others in order.
+ */
+export function shareOvertime(hours: { storeId: number; minutes: number }[], homeStoreId: number | null, storeId: number, settings: Settings): number {
+  let left = overtimeMinutes(hours.reduce((a, h) => a + h.minutes, 0), settings)
+  for (const h of [...hours].sort((a, b) => Number(b.storeId === homeStoreId) - Number(a.storeId === homeStoreId) || a.storeId - b.storeId)) {
+    const take = Math.min(left, h.minutes)
+    if (h.storeId === storeId) return take
+    left -= take
+  }
+  return 0
+}
+
 export function isValidPin(pin: unknown): pin is string {
   return typeof pin === 'string' && /^\d{4,6}$/.test(pin)
 }

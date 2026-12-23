@@ -25,9 +25,9 @@ Usually the last **13 whole Mon–Sat weeks**, the same as shop grades, compared
 4. **Comparison** (2 to 6 shops picked): the shops side by side by area and key number, with the average of all the viewer's shops.
 5. **Each shop:** its grade by area, what's going well (its best numbers), and **up to 3 recommendations**, each with the numbers behind it.
 6. **For upper management:**
-   - **Money at stake:** labor dollars over target and comp dollars, per shop and in total.
+   - **Money at stake:** labor dollars over target and comp dollars, per shop and in total. Says "not known yet" when there's no comp or timecard data, never $0.
    - **Watch list:** shops whose grade fell, or whose sales fell 5%+ from the first 4 weeks to the last 4.
-   - **Learn from:** the best shop in each area, to ask what it does.
+   - **Learn from:** the best shop in each area, to ask what it does. Only shops at an A or B in that area.
    - **Leadership bench:** people marked ready for the next role, by shop, and shops with nobody on the bench.
    - **Over capacity:** rush hours where Hot Bar or Middle has more drink work than the station caps allow (more people won't help; a layout or equipment question).
    - **Weakest day part:** each shop's least efficient part of the week (sales per labor hour by day and Open / Mid / Close).
@@ -40,7 +40,7 @@ A **Download CSV** gives one row per shop with every number, for a spreadsheet.
 
 Written by Crew from rules, not by AI, so they are the same every time and nothing leaves Crew. Each one:
 - comes from a number that scored low (under 70 of 100) or a trend going the wrong way,
-- says the number, the shop's target or the average of the other shops, and one concrete next step that uses what Crew already has (auto-schedule's labor target, Station workload, attendance, the training tracker, raise checks…),
+- says the number, the shop's target or the average of the other shops (leaving this one out), and one concrete next step that uses what Crew already has (auto-schedule's labor target, Station workload, attendance, the training tracker, raise checks…),
 - is ranked by the area's weight and how far behind the number is. Up to 3 per shop; the top 3 across all picked shops lead the report, one per kind, naming the other shops that share it ("also Oxford, Hilltop").
 - is skipped when a number graded against the other shops is within 5% of their average (or 1 point for percentages): a tight spread can score low without anything being wrong.
 

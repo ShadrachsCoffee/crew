@@ -460,14 +460,27 @@ touchpointRoutes.post('/feed/match', async (c) => {
   const employeeId = typeof b.employeeId === 'string' ? b.employeeId.trim() : ''
   if (!employeeId) fail(422, 'Pick a Touchpoint employee.')
   const userId = intParam(String(b.userId), 'person')
-  const [person] = await db.select().from(schema.users).where(and(eq(schema.users.id, userId), eq(schema.users.storeId, store.id)))
-  if (!person) fail(404, 'That person isn\'t on this shop\'s team.')
+  const [person] = await db.select().from(schema.users).where(eq(schema.users.id, userId))
+  if (!person) fail(404, 'Person not found.')
+  const here = person.storeId === store.id
+  // Someone from another shop: only the exact-name suggestion, checked again here, so nobody's hours go to a stranger.
+  if (!here) {
+    const problem = feedProblem(c.env)
+    if (problem) fail(422, problem)
+    const u = (await unmatchedEmployees(db, c.env.TP_DB!, store, todayIn(store.timezone))).find((x) => x.employeeId === employeeId)
+    if (u?.suggested?.id !== userId) fail(404, 'That person isn\'t on this shop\'s team.')
+  }
+  // Someone who already has an ID from another shop keeps it and gets a link here, so their hours at both count.
+  const byLink = !here || (person.touchpointEmployeeId != null && store.touchpointServiceId != null && !person.touchpointEmployeeId.startsWith(`${store.touchpointServiceId}~`))
   await db.batch([
-    db.update(schema.users).set({ touchpointEmployeeId: null }).where(and(eq(schema.users.storeId, store.id), eq(schema.users.touchpointEmployeeId, employeeId))),
-    db.update(schema.users).set({ touchpointEmployeeId: employeeId }).where(eq(schema.users.id, userId)),
+    db.update(schema.users).set({ touchpointEmployeeId: null }).where(eq(schema.users.touchpointEmployeeId, employeeId)),
+    db.delete(schema.touchpointLinks).where(and(eq(schema.touchpointLinks.storeId, store.id), eq(schema.touchpointLinks.employeeId, employeeId))),
+    byLink
+      ? db.insert(schema.touchpointLinks).values({ storeId: store.id, employeeId, userId, createdAt: Date.now() })
+      : db.update(schema.users).set({ touchpointEmployeeId: employeeId }).where(eq(schema.users.id, userId)),
     // Read every day again so their earlier shifts come in.
     db.delete(schema.touchpointFeedDays).where(eq(schema.touchpointFeedDays.storeId, store.id)),
-    db.insert(schema.auditLog).values(auditRow(user, { action: 'touchpoint.feed_match', entity: 'user', entityId: userId, storeId: store.id, before: { touchpointEmployeeId: person.touchpointEmployeeId }, after: { touchpointEmployeeId: employeeId } })),
+    db.insert(schema.auditLog).values(auditRow(user, { action: 'touchpoint.feed_match', entity: 'user', entityId: userId, storeId: store.id, before: { touchpointEmployeeId: person.touchpointEmployeeId }, after: { touchpointEmployeeId: employeeId, fromOtherShop: !here } })),
   ])
   const problem = feedProblem(c.env)
   if (!problem && store.touchpointServiceId) await syncStoreFeed(c.env, db, store, { actorId: user.id })

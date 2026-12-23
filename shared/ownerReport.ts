@@ -226,20 +226,21 @@ export function shopRecs(g: ShopGrade & { store: string }, e: Extras | undefined
 
 const hourText = (h: number) => `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`
 
-/** A shop's best numbers (scoring 90+), up to 2, as short lines. */
+/** A shop's best numbers, up to 2, as short lines: at or past the target (shown), or in the top tenth of the shops. */
 export function strengths(g: ShopGrade): string[] {
   return g.areas
-    .flatMap((a) => a.measures.filter((m) => m.score != null && m.score >= 90 && m.value != null).map((m) => ({ m, w: a.weight })))
+    .flatMap((a) => a.measures.filter((m) => m.score != null && m.value != null && m.score >= (MEASURES.find((x) => x.key === m.key)?.band ? 100 : 90)).map((m) => ({ m, w: a.weight })))
     .sort((a, b) => b.w - a.w || (b.m.score ?? 0) - (a.m.score ?? 0))
     .slice(0, 2)
-    .map(({ m }) => `${m.label}: ${m.unit === 'cents' ? cents(m.value) : m.unit === 'pct' ? `${m.value}%` : m.unit === 'secs' ? `${m.value} s` : m.unit === 'days' ? `${m.value} days` : m.value}`)
+    .map(({ m }) => `${m.label}: ${m.unit === 'cents' ? cents(m.value) : m.unit === 'pct' ? `${m.value}%` : m.unit === 'secs' ? `${m.value} s` : m.unit === 'days' ? `${m.value} days` : m.value}${m.basis.startsWith('Full marks') ? ` (target ${m.basis.slice(11).split(' · ')[0].replace(/^at /, '')})` : ''}`)
 }
 
 // ---- For upper management ----
 
 export interface Management {
   money: { storeId: number; store: string; laborOverCents: number | null; compCents: number | null }[]
-  moneyTotal: { laborOverCents: number; compCents: number }
+  /** Null when no shop has the number (no timecards, or no comp data from the feed). */
+  moneyTotal: { laborOverCents: number | null; compCents: number | null }
   watch: { storeId: number; store: string; why: string }[]
   learnFrom: { area: Area; storeId: number; store: string; letter: Letter | null; score: number }[]
   bench: { storeId: number; store: string; people: { name: string; role: string }[] }[]
@@ -248,12 +249,14 @@ export interface Management {
   weakestPart: { storeId: number; store: string; text: string }[]
 }
 
+const sumOf = (xs: (number | null)[]) => (xs.some((x) => x != null) ? xs.reduce<number>((a, x) => a + (x ?? 0), 0) : null)
+
 export function management(grades: (ShopGrade & { store: string })[], extras: Map<number, Extras>, names: PeriodNames = USUAL_NAMES): Management {
   const money = grades.map((g) => ({ storeId: g.storeId, store: g.store, laborOverCents: extras.get(g.storeId)?.laborOverCents ?? null, compCents: extras.get(g.storeId)?.now.compCents ?? null }))
   const watch: Management['watch'] = []
   for (const g of grades) {
     const e = extras.get(g.storeId)
-    if (g.trend === 'down') watch.push({ storeId: g.storeId, store: g.store, why: `Grade fell to ${g.letter ?? '—'} (${g.prevScore} → ${g.score})` })
+    if (g.trend === 'down') watch.push({ storeId: g.storeId, store: g.store, why: `Grade is ${g.letter ?? '—'}, down ${Math.abs(Math.round(g.change ?? 0))} points` })
     const s = e ? trendsOf(e).find((x) => x.key === 'salesCents') : null
     if (s?.change != null && s.change <= -WATCH_SALES_DROP) watch.push({ storeId: g.storeId, store: g.store, why: `Weekly sales down ${Math.abs(s.change)}% (${e?.before ? `vs ${names.before.includes('–') ? 'the earlier period' : names.before}` : 'first 4 weeks vs last 4'})` })
   }
@@ -264,13 +267,14 @@ export function management(grades: (ShopGrade & { store: string })[], extras: Ma
         .map((g) => ({ g, a: g.areas.find((a) => a.area === area) }))
         .filter((x) => x.a?.score != null && !x.g.isNew)
         .sort((x, y) => (y.a!.score ?? 0) - (x.a!.score ?? 0))[0]
-      return best ? { area, storeId: best.g.storeId, store: best.g.store, letter: best.a!.letter, score: best.a!.score! } : null
+      // Only a shop doing well is worth copying: best of a weak lot isn't.
+      return best && (best.a!.letter === 'A' || best.a!.letter === 'B') ? { area, storeId: best.g.storeId, store: best.g.store, letter: best.a!.letter as Letter | null, score: best.a!.score! } : null
     })
     .filter((x): x is Management['learnFrom'][number] => !!x && grades.length > 1)
   const bench = grades.map((g) => ({ storeId: g.storeId, store: g.store, people: extras.get(g.storeId)?.bench ?? [] })).filter((b) => b.people.length)
   return {
     money,
-    moneyTotal: { laborOverCents: money.reduce((a, m) => a + (m.laborOverCents ?? 0), 0), compCents: money.reduce((a, m) => a + (m.compCents ?? 0), 0) },
+    moneyTotal: { laborOverCents: sumOf(money.map((m) => m.laborOverCents)), compCents: sumOf(money.map((m) => m.compCents)) },
     watch,
     learnFrom,
     bench,

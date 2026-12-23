@@ -24,7 +24,7 @@ Every check gets one of: **✓ On track / ! Watch / ✕ Behind / – No data**. 
 ## 2. Page layout
 
 1. **Stores side by side:** for each store, an on-track bar (11/14), sales for the last 4 weeks (with week-over-week change), sales per labor hour (with change), labor cost %, % published on time (+ "N overdue" tag), build time, time-off response time, late clock-ins in the last 4 weeks, and a **Details** button.
-2. **Needs attention:** up to 10 items across all stores, Behind first, e.g. "#102 Riverside: time-off requests waiting 3+ days — 2", each with **Open**.
+2. **Needs attention:** up to 10 items across all stores, Behind first, the shops with the most behind first and one from each shop before a second, e.g. "#102 Riverside: time-off requests waiting 3+ days — 2", each with **Open**.
 3. **Selected store details:** the manager's name and "N of M checks on track," then the sections below.
 4. **Copy summary:** copies a plain-text summary of every store, plus the Behind items, to paste into an email or text. *(Dec 17, 2026: the "Summary to paste" box under the report was removed; the button copies the same text, and if the browser won't copy, a window shows the text to select.)*
 
@@ -67,7 +67,7 @@ Also a **week-by-week table** for the last 6 weeks: edits, build time, and publi
 |---|---|---|---|
 | Missed clock-outs (30 days) | 0 | 1 | 2+ |
 | Punches added or edited after the fact (30 days), % of all punches | ≤ 2% | ≤ 5% | more |
-| Hours worked vs scheduled (last full week) | within 5% | within 10% | more |
+| Hours worked vs scheduled (last week, only days with timecards, 3 or more) | within 5% | within 10% | more |
 
 These come from the Touchpoint Timecard Audit Log import (store staff clock in on Touchpoint), the same as in the prototype.
 

@@ -33,7 +33,7 @@ import { laborPct } from '../../../shared/sales'
 import { totals } from '../../../shared/storeData'
 import { autoRules } from '../../../shared/autoSchedule'
 import { adminWeek } from './adminTime'
-import { orderStoreIds } from './orders'
+import { seesWarehouse, orderStoreIds } from './orders'
 import { transferIssues, transfersToPrice, transfersWaiting } from './transfers'
 import { evalsDueCount } from './evaluations'
 import { openComplaintsCount } from './bonus'
@@ -73,6 +73,8 @@ meRoutes.get('/', async (c) => {
     adminTime: !atHq && me.active && me.storeId != null && me.role != null && settings.adminTime.roles.includes(me.role),
     // Warehouse orders (docs/orders.md): stores this person can order for, including an Assistant Manager's own.
     orderStoreIds: user.owner ? [] : await orderStoreIds(db, user),
+    // Sees and prints every shop's warehouse orders: admins and the Headquarters people they pick.
+    warehouse: await seesWarehouse(db, user),
     // Covering for the store manager today (docs/covering.md).
     covering: user.coverStoreId ? await coveringInfo(db, user.id, user.coverStoreId, stores) : null,
     // Nav counts: transfers this shop has to confirm; "doesn't match" transfers for a regional or admin to sort out.

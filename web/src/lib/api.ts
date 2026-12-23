@@ -75,6 +75,7 @@ export interface Me {
   swapsWaiting: number
   transferIssues: number
   transfersToPrice: number // Admins: transfers to price
+  warehouse: boolean // sees and prints every shop's warehouse orders
   orderStoreIds: number[] // stores this person can order for (docs/orders.md)
   covering: { store: Store; toDate: string } | null // an Assistant Manager covering for the store manager today (docs/covering.md)
   authMode: 'demo' | 'twilio'
@@ -207,6 +208,8 @@ export interface TimesheetRow {
   scheduledMinutes: number
   workedMinutes: number
   overtimeMinutes: number
+  visitingFrom: string | null
+  elsewhere: { storeId: number; minutes: number; store: string }[]
   byDay: { date: string; scheduledMinutes: number; workedMinutes: number }[]
   sessions: Session[]
   orphanPunches: number

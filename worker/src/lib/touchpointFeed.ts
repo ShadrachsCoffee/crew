@@ -5,14 +5,14 @@
 // Shared tables read: tp_timecards, tp_employees, sync_state, stores, orders, order_lines, order_line_options
 // (the contract is in shadrachs-insights CLAUDE.md §4a).
 import { cashierDays, RING_MAX_SECS, RING_MIN_SECS, type CashierDrinkRow, type CashierOrderRow } from '../../../shared/storeData'
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm'
 import * as schema from '../db/schema'
-import { auditRow, loadSettings, type DB, type Env } from './core'
+import { auditRow, displayName, loadSettings, type DB, type Env } from './core'
 import { checkAttendance } from './attendance'
 import { syncAutoFollowUps } from './followups'
 import { addDays, todayIn, zonedToUtc } from '../../../shared/dates'
 import { analyzeOptionGroups, groupsFrom, hourlyMixes, NEW_MENU_GROUP_NAMES } from '../../../shared/touchpointReports'
-import { feedDates, feedShifts, hashOf, matchEmployees, type FeedEmployee, type FeedTimecard } from '../../../shared/touchpointFeed'
+import { feedDates, feedShifts, hashOf, matchEmployees, suggestFromOtherShops, type FeedEmployee, type FeedTimecard } from '../../../shared/touchpointFeed'
 
 type Stmt = Parameters<DB['batch']>[0][number]
 type Store = typeof schema.stores.$inferSelect
@@ -40,6 +40,15 @@ export async function sourceEmployees(tp: D1Database, serviceId: string) {
   )
 }
 
+/** Touchpoint IDs already matched to someone, whichever shop they're at now: links, then IDs on people's profiles. */
+async function knownIds(db: DB, store: Store): Promise<Map<string, number>> {
+  const [links, people] = await Promise.all([
+    db.select().from(schema.touchpointLinks).where(eq(schema.touchpointLinks.storeId, store.id)),
+    db.select({ id: schema.users.id, tp: schema.users.touchpointEmployeeId }).from(schema.users).where(isNotNull(schema.users.touchpointEmployeeId)),
+  ])
+  return new Map([...people.map((p) => [p.tp!, p.id] as const), ...links.map((l) => [l.employeeId, l.userId] as const)])
+}
+
 /** Touchpoint employees with timecards in the last 8 weeks that aren't matched to anyone in Crew. */
 export async function unmatchedEmployees(db: DB, tp: D1Database, store: Store, today: string) {
   const ids = (await all<{ employee_id: string; n: number; last: string; role: string | null }>(
@@ -49,12 +58,19 @@ export async function unmatchedEmployees(db: DB, tp: D1Database, store: Store, t
     addDays(today, -56),
   ))
   const employees = await sourceEmployees(tp, store.touchpointServiceId!)
-  const people = await db.select().from(schema.users).where(eq(schema.users.storeId, store.id))
-  const m = matchEmployees(ids.map((x) => x.employee_id), employees, people)
+  const everyone = await db.select().from(schema.users)
+  const people = everyone.filter((u) => u.storeId === store.id)
+  const others = everyone.filter((u) => u.storeId !== store.id && u.storeId != null)
+  const shop = new Map((await db.select({ id: schema.stores.id, name: schema.stores.name }).from(schema.stores)).map((s) => [s.id, s.name]))
+  const m = matchEmployees(ids.map((x) => x.employee_id), employees, people, await knownIds(db, store))
   const byId = new Map(employees.map((e) => [e.employeeId, e]))
   return ids
     .filter((x) => m.unmatched.includes(x.employee_id))
-    .map((x) => ({ employeeId: x.employee_id, name: [byId.get(x.employee_id)?.firstName, byId.get(x.employee_id)?.lastName].filter(Boolean).join(' ') || 'Unknown employee', role: x.role, timecards: x.n, lastDate: x.last }))
+    .map((x) => {
+      const name = [byId.get(x.employee_id)?.firstName, byId.get(x.employee_id)?.lastName].filter(Boolean).join(' ')
+      const hit = others.find((u) => u.id === suggestFromOtherShops(name, others))
+      return { employeeId: x.employee_id, name: name || 'Unknown employee', role: x.role, timecards: x.n, lastDate: x.last, suggested: hit ? { id: hit.id, name: displayName(hit), store: shop.get(hit.storeId!) ?? '' } : null }
+    })
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -85,7 +101,7 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
     const from = dates[dates.length - 1]
     const to = dates[0]
 
-    const [cards, employees, sales, options, people, settings, cashierOrders, cashierDrinks, hourOptions, comps] = await Promise.all([
+    const [cards, employees, sales, options, people, settings, cashierOrders, cashierDrinks, hourOptions, comps, known] = await Promise.all([
       all<{ timecard_id: string; employee_id: string | null; role: string | null; business_date: string; clock_in_ts: number; clock_out_ts: number | null }>(
         tp,
         'SELECT timecard_id, employee_id, role, business_date, clock_in_ts, clock_out_ts FROM tp_timecards WHERE service_id = ? AND business_date BETWEEN ? AND ?',
@@ -166,13 +182,20 @@ export async function syncStoreFeed(env: Env, db: DB, store: Store, opts: { acto
         from,
         to,
       ),
+      knownIds(db, store),
     ])
 
     const feedCards: FeedTimecard[] = cards.map((c) => ({ timecardId: String(c.timecard_id), employeeId: c.employee_id, role: c.role, businessDate: c.business_date, clockIn: c.clock_in_ts, clockOut: c.clock_out_ts }))
-    const m = matchEmployees(feedCards.map((c) => c.employeeId).filter((x): x is string => !!x), employees, people)
+    const m = matchEmployees(feedCards.map((c) => c.employeeId).filter((x): x is string => !!x), employees, people, known)
     result.unmatched = m.unmatched.length
     const stateByDate = new Map(done.map((d) => [d.date, d]))
-    const stmts: Stmt[] = m.learned.map((l) => db.update(schema.users).set({ touchpointEmployeeId: l.employeeId }).where(and(eq(schema.users.id, l.userId), eq(schema.users.storeId, store.id))))
+    // Remember name matches. Someone who already has an ID from another shop keeps it (their hours there still count)
+    // and gets a link for this one.
+    const stmts: Stmt[] = m.learned.map((l) =>
+      people.find((p) => p.id === l.userId)?.touchpointEmployeeId
+        ? db.insert(schema.touchpointLinks).values({ storeId: store.id, employeeId: l.employeeId, userId: l.userId, createdAt: now }).onConflictDoNothing()
+        : db.update(schema.users).set({ touchpointEmployeeId: l.employeeId }).where(and(eq(schema.users.id, l.userId), eq(schema.users.storeId, store.id))),
+    )
 
     let importId: number | null = null
     const ensureImport = async () => {

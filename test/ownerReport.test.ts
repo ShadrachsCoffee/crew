@@ -23,7 +23,7 @@ const grade = (storeId: number, store: string, measures: { key: string; value: n
   isNew: false,
   score: 70,
   letter: 'C',
-  prevScore: 70,
+  change: 0,
   trend: null,
   areas: (['people', 'sales', 'cost', 'reliability', 'followThrough'] as const).map((area) => ({
     area,
@@ -89,16 +89,26 @@ describe('recommendations', () => {
 
 describe('for upper management', () => {
   it('adds up money at stake, the watch list, learn-from and the bench', () => {
-    const a = grade(1, 'A', [{ key: 'onTimePct', value: 99, score: 100, area: 'reliability' }], { trend: 'down', prevScore: 80, score: 70, letter: 'C' })
+    const a = grade(1, 'A', [{ key: 'onTimePct', value: 99, score: 100, area: 'reliability' }], { trend: 'down', change: -10, score: 70, letter: 'C' })
     const b = grade(2, 'B', [{ key: 'onTimePct', value: 90, score: 60, area: 'reliability' }])
     b.areas.find((x) => x.area === 'reliability')!.score = 60
-    a.areas.find((x) => x.area === 'reliability')!.score = 100
+    Object.assign(a.areas.find((x) => x.area === 'reliability')!, { score: 100, letter: 'A' })
     const m = management([a, b], new Map([[1, extras({ bench: [{ name: 'Avery Murphy', role: 'assistant_manager' }] })], [2, extras({ laborOverCents: 0, now: { ...extras().now, compCents: null } })]]))
     expect(m.moneyTotal).toEqual({ laborOverCents: 39_000_00, compCents: 50_000_00 })
-    expect(m.watch[0]).toMatchObject({ store: 'A' })
+    expect(m.watch[0]).toMatchObject({ store: 'A', why: 'Grade is C, down 10 points' })
+    expect(m.learnFrom).toHaveLength(1) // the other areas' best is a C: nothing to copy
     expect(m.learnFrom.find((x) => x.area === 'reliability')?.store).toBe('A')
     expect(m.bench[0].people[0].name).toBe('Avery Murphy')
     expect(m.noBench).toEqual(['B'])
     expect(m.weakestPart[0].text).toContain('Tue closes')
+  })
+  it("says it doesn't know comps rather than $0", () => {
+    const m = management([grade(1, 'A', [])], new Map([[1, extras({ laborOverCents: 0, now: { ...extras().now, compCents: null } })]]))
+    expect(m.moneyTotal).toEqual({ laborOverCents: 0, compCents: null })
+  })
+  it('calls a number a strength only when it meets its target, and shows the target', () => {
+    const g = grade(1, 'A', [{ key: 'turnoverPct', value: 61, score: 98.9, area: 'people' }, { key: 'onTimePct', value: 98, score: 100, area: 'reliability' }])
+    for (const a of g.areas) for (const m of a.measures) m.basis = 'Full marks 97% or more · failing 85%'
+    expect(strengths(g)).toEqual(['onTimePct: 98% (target 97% or more)'])
   })
 })

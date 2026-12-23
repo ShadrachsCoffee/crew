@@ -39,12 +39,20 @@ const MUTED = rgb(0.42, 0.42, 0.42)
 const LINE = rgb(0.8, 0.8, 0.8)
 const RED = rgb(0.72, 0.16, 0.16)
 
-export async function pickListPdf(p: PickList, tz: string): Promise<Uint8Array> {
+export const pickListPdf = (p: PickList, tz: string) => pickListsPdf([p], `Pick list - ${p.storeName} - ${fmtDate(p.deliveryDate, true)}`, tz)
+
+/** Several orders in one PDF, each starting on its own page (Print all on the Warehouse page). */
+export async function pickListsPdf(list: PickList[], title: string, tz: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
-  doc.setTitle(safe(`Pick list - ${p.storeName} - ${fmtDate(p.deliveryDate, true)}`))
+  doc.setTitle(safe(title))
   doc.setCreator('Crew')
   const font = await doc.embedFont(StandardFonts.Helvetica)
   const bold = await doc.embedFont(StandardFonts.HelveticaBold)
+  for (const p of list) drawPickList(doc, font, bold, p, tz)
+  return doc.save()
+}
+
+function drawPickList(doc: PDFDocument, font: PDFFont, bold: PDFFont, p: PickList, tz: string) {
   let page = doc.addPage([W, H])
   let y = H - M
   let pageNo = 1
@@ -159,7 +167,6 @@ export async function pickListPdf(p: PickList, tz: string): Promise<Uint8Array> 
     page.drawText(label, { x, y: y - 11, size: 8, font, color: MUTED })
   })
   footer()
-  return doc.save()
 }
 
 /** Base64 for an email attachment (Workers have btoa but no Buffer). */

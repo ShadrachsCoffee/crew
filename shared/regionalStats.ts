@@ -4,8 +4,13 @@
 import { addDays } from './dates'
 import type { DateRange } from './reportRange'
 
+/** The first whole month of shop evaluations in Crew (built Dec 21, 2026): earlier months weren't due. */
+export const EVALUATIONS_SINCE = '2027-01'
+
 export interface RegionalInput {
   shopIds: number[]
+  /** Whether a shop was due an evaluation in a month (always, when left out): not before it was on Crew. */
+  evaluationDue?: (storeId: number, month: string) => boolean
   /** Each shop's grade for the period (null when not graded yet). */
   shopScores: (number | null)[]
   /** Shop evaluations at their shops (any date; only the counted months are used). */
@@ -76,9 +81,10 @@ export function regionalRow(i: RegionalInput, range: DateRange, today: string, n
   const scores = i.shopScores.filter((s): s is number => s != null)
   const months = monthsIn(range, today)
   // One evaluation per shop per month counts; a second visit the same month doesn't make up for a missed one.
-  const counted = i.evaluations.filter((e) => months.includes(e.visitDate.slice(0, 7)))
+  const isDue = i.evaluationDue ?? (() => true)
+  const counted = i.evaluations.filter((e) => months.includes(e.visitDate.slice(0, 7)) && isDue(e.storeId, e.visitDate.slice(0, 7)))
   const done = new Set(counted.map((e) => `${e.storeId}:${e.visitDate.slice(0, 7)}`)).size
-  const expected = i.shopIds.length * months.length
+  const expected = i.shopIds.reduce((t, id) => t + months.filter((m) => isDue(id, m)).length, 0)
   const decided = i.raises.filter((r) => r.decidedAt != null)
   const waiting = i.raises.filter((r) => r.status === 'pending')
   // Admin time: days from the end of the week (its Sunday) to approval.

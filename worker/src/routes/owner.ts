@@ -12,7 +12,11 @@ import { averageRating } from '../../../shared/teamRecords'
 import { checkThankYou, thankYouText, evaluatorPairs, normalizeTargets, riskLevel, riskSignals, succession, targetsFor, targetStatus, thanksReasons } from '../../../shared/ownerInsights'
 import { shopFacts } from '../lib/insights'
 import { notify } from '../lib/sms'
-import { shopGrades } from '../lib/shopGrades'
+import { shopGrades, statPeople } from '../lib/shopGrades'
+import { payChanges } from '../lib/laborReport'
+import { raiseCost, weeklyMinutesOf } from '../../../shared/labor'
+import { EARLY_LEAVER_DAYS, storeTurnover } from '../../../shared/managerStats'
+import { minClockDays } from '../../../shared/reportRange'
 import { loadShopData } from '../lib/storeData'
 import { totals } from '../../../shared/storeData'
 import { monthRange, normalizeBonusSettings, bonusTeams, teamStandings } from '../../../shared/bonus'
@@ -203,14 +207,11 @@ ownerRoutes.get('/targets', async (c) => {
       const [now, before] = from <= to ? await Promise.all([loadShopData(db, store, from, to), loadShopData(db, store, lastFrom, lastTo)]) : [null, null]
       const t = now ? totals(now.sales, now.cashiers, now.clock, now.wages, from, to) : null
       const b = before ? totals(before.sales, before.cashiers, before.clock, before.wages, lastFrom, lastTo) : null
-      const days = Math.max(1, daysBetween(from, to) + 1)
-      const team = users.filter((u) => u.storeId === store.id && u.role != null && (u.active || (u.leftDate && u.leftDate >= from)))
-      const left = team.filter((u) => u.leftDate && u.leftDate >= from && u.leftDate <= to).length
-      const avgTeam = Math.max(1, team.length - left / 2)
+      const rate = from <= to ? storeTurnover(statPeople(users), store.id, from, to) : null
       const actual = {
         salesGrowthPct: t && b && b.salesCents > 0 && t.salesCents > 0 ? Math.round(((t.salesCents - b.salesCents) / b.salesCents) * 1000) / 10 : null,
-        laborPct: t?.laborPct ?? null,
-        turnoverPct: Math.round(((left / avgTeam) * (365 / days)) * 1000) / 10,
+        laborPct: t && t.clockDays >= minClockDays({ from, to }) ? t.laborPct : null,
+        turnoverPct: rate == null ? null : Math.round(rate * 1000) / 10,
       }
       const goal = targetsFor(targets, store.id)
       return { storeId: store.id, store: store.name, actual, target: goal, own: targets.byStore[String(store.id)] ?? {}, status: targetStatus(actual, goal) }
@@ -250,7 +251,7 @@ ownerRoutes.get('/letter', async (c) => {
     shopGrades(db, stores, { range: { from, to }, compare: prev }),
     db.select().from(schema.shopEvaluations).where(and(gte(schema.shopEvaluations.visitDate, from), lte(schema.shopEvaluations.visitDate, to))),
     db.select().from(schema.roleChanges).where(and(gte(schema.roleChanges.date, from), lte(schema.roleChanges.date, to))),
-    db.select().from(schema.raiseRequests).where(and(gte(schema.raiseRequests.decidedAt, zonedToUtc(from, 0, TZ)), lte(schema.raiseRequests.decidedAt, zonedToUtc(addDays(to, 1), 0, TZ)), eq(schema.raiseRequests.status, 'approved'))),
+    payChanges(db, stores, { from, to }),
   ])
   const shops = await Promise.all(
     stores.map(async (store) => {
@@ -263,8 +264,9 @@ ownerRoutes.get('/letter', async (c) => {
         store: store.name,
         salesCents: t.salesCents,
         lastYearCents: b.salesCents || null,
-        laborPct: t.laborPct,
-        grade: g && !g.isNew ? { score: g.score, letter: g.letter, prev: g.prevScore } : null,
+        laborPct: t.clockDays >= minClockDays({ from, to }) ? t.laborPct : null,
+        grade: g && !g.isNew ? { score: g.score, letter: g.letter, change: g.change } : null,
+        weekly: [...weeklyMinutesOf(now.clock, from, to, new Map(now.people.map((u) => [u.id, u.hireDate])), now.elsewhere)].map(([id, w]) => [id, w.avg] as const),
         evaluated: evals.some((e) => e.storeId === store.id),
       }
     }),
@@ -286,21 +288,21 @@ ownerRoutes.get('/letter', async (c) => {
   const shopIds = new Set(stores.map((s2) => s2.id))
   const left = users.filter((u) => u.leftDate && u.leftDate >= from && u.leftDate <= to && u.storeId != null && shopIds.has(u.storeId))
   const hired = users.filter((u) => u.hireDate && u.hireDate >= from && u.hireDate <= to && u.storeId != null && shopIds.has(u.storeId))
-  // Raises: what the month's approved raises add to pay in a year (at 30 hours a week, an estimate).
-  const raiseYearCents = raises.reduce((t, r) => t + Math.max(0, (r.toWageCents ?? 0) - (r.fromWageCents ?? 0)) * 30 * 52, 0)
+  // Raises and promotions with a raise, and what they add in a year: the Labor report's count and math.
+  const raised = raiseCost(raises, new Map(shops.flatMap((x) => x.weekly)))
   const bench = users.filter((u) => u.active && u.benchRole != null && u.benchRole === u.role && u.storeId != null && shopIds.has(u.storeId)).length
   return c.json({
     month,
-    shops,
+    shops: shops.map(({ weekly: _weekly, ...x }) => x),
     standings: standings.map((t) => ({ ...t, shops: t.shops.map((x) => ({ ...x, store: storeName(x.storeId) })) })),
     evaluations: { done: new Set(evals.map((e) => e.storeId)).size, shops: stores.length, ones: evals.reduce((t, e) => t + Object.values(e.scores ?? {}).filter((v) => v === 1).length, 0) },
     people: {
       hired: hired.length,
       left: left.length,
-      leftEarly: left.filter((u) => u.hireDate && daysBetween(u.hireDate, u.leftDate!) < 90).length,
+      leftEarly: left.filter((u) => u.hireDate && daysBetween(u.hireDate, u.leftDate!) <= EARLY_LEAVER_DAYS).length,
       promotions,
-      raises: raises.length,
-      raiseYearCents,
+      raises: raised.count,
+      raiseYearCents: raised.yearlyCents,
       bench,
     },
   })

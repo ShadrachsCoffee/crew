@@ -24,7 +24,7 @@ interface Feed {
   state: { lastRunAt: number; lastChangedAt: number | null; lastError: string | null; sourceSyncedAt: number | null; sourceFullDay: string | null } | null
   days: FeedDay[]
   sources: { serviceId: string; name: string; usedBy: string | null; syncedAt: number | null }[]
-  unmatched: { employeeId: string; name: string; role: string | null; timecards: number; lastDate: string }[]
+  unmatched: { employeeId: string; name: string; role: string | null; timecards: number; lastDate: string; suggested: { id: number; name: string; store: string } | null }[]
   people: { id: number; name: string; touchpointEmployeeId: string | null }[]
 }
 
@@ -141,19 +141,24 @@ export function FeedPanel({ storeId, storeName }: { storeId: number; storeName: 
               {f.unmatched.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <Eyebrow>Not matched to anyone in Crew</Eyebrow>
-                  <p className="text-sm text-muted">Their Touchpoint shifts aren't counted until they're matched. Most people match by name automatically.</p>
+                  <p className="text-sm text-muted">Their Touchpoint shifts aren't counted, or paid, until they're matched. Most people match by name automatically. Someone helping from another shop is suggested here: check it's really them, then choose Match.</p>
                   {f.unmatched.map((u) => (
                     <Row key={u.employeeId} title={u.name} meta={`${u.role ?? 'No role'} · ${plural(u.timecards, 'timecard')} in 8 weeks, last ${fmtDate(u.lastDate, true)}`}>
                       <div className="flex items-center gap-2 px-3 py-2">
-                        <Select value={picked[u.employeeId] ?? ''} onChange={(e) => setPicked({ ...picked, [u.employeeId]: e.target.value })} className="w-48 shrink-0" aria-label={`Crew person for ${u.name}`}>
+                        <Select value={picked[u.employeeId] ?? (u.suggested ? String(u.suggested.id) : '')} onChange={(e) => setPicked({ ...picked, [u.employeeId]: e.target.value })} className="w-48 shrink-0" aria-label={`Crew person for ${u.name}`}>
                           <option value="">Pick a person</option>
+                          {u.suggested && (
+                            <option value={u.suggested.id}>
+                              {u.suggested.name} (from {u.suggested.store})
+                            </option>
+                          )}
                           {f.people.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name}
                             </option>
                           ))}
                         </Select>
-                        <Button size="sm" disabled={!picked[u.employeeId]} loading={match.isPending && match.variables?.employeeId === u.employeeId} onClick={() => match.mutate({ employeeId: u.employeeId, userId: Number(picked[u.employeeId]) }, { onSuccess: () => toast(`Matched ${u.name}.`) })}>
+                        <Button size="sm" disabled={!(picked[u.employeeId] ?? u.suggested?.id)} loading={match.isPending && match.variables?.employeeId === u.employeeId} onClick={() => match.mutate({ employeeId: u.employeeId, userId: Number(picked[u.employeeId] ?? u.suggested?.id) }, { onSuccess: () => toast(`Matched ${u.name}.`) })}>
                           Match
                         </Button>
                       </div>

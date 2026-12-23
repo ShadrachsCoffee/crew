@@ -13,9 +13,24 @@ export interface OrderSettings {
   deadlineDaysBefore: number // 1: the day before delivery...
   deadlineMinutes: number // ...at 12:00 PM store time
   storeIdsOff: number[] // shops that don't order from the warehouse (franchises such as Conway; decided by Dustin, Dec 15, 2026)
+  warehouseUserIds: number[] // Headquarters people who see and print the shops' orders (Dustin, Dec 23, 2026); admins always do
 }
 
-export const DEFAULT_ORDER_SETTINGS: OrderSettings = { emails: [], deliveryWeekdays: [1, 4], deadlineDaysBefore: 1, deadlineMinutes: 12 * 60, storeIdsOff: [] }
+/** How orders reach the warehouse: by email, on the Warehouse page (someone at Headquarters is assigned), or not yet. */
+export type OrderRoute = 'email' | 'page' | 'none'
+
+export const orderRoute = (emailReady: boolean, viewers: number): OrderRoute => (emailReady ? 'email' : viewers > 0 ? 'page' : 'none')
+
+/**
+ * Who can open the Warehouse page: admins (not the owner), and the people at Headquarters an admin picked. Someone
+ * who leaves or moves to a shop loses it without anyone having to untick them.
+ */
+export function canSeeWarehouse(p: { id: number; access: string; storeId: number | null; owner?: boolean; active?: boolean }, s: OrderSettings, hqId: number | null): boolean {
+  if (p.owner || p.access === 'owner' || p.active === false) return false
+  return p.access === 'admin' || (hqId != null && p.storeId === hqId && s.warehouseUserIds.includes(p.id))
+}
+
+export const DEFAULT_ORDER_SETTINGS: OrderSettings = { emails: [], deliveryWeekdays: [1, 4], deadlineDaysBefore: 1, deadlineMinutes: 12 * 60, storeIdsOff: [], warehouseUserIds: [] }
 
 export function orderSettings(v: unknown): OrderSettings {
   const o = (v && typeof v === 'object' ? v : {}) as Partial<OrderSettings>
@@ -26,6 +41,7 @@ export function orderSettings(v: unknown): OrderSettings {
     deadlineDaysBefore: Number.isInteger(o.deadlineDaysBefore) && o.deadlineDaysBefore! >= 0 && o.deadlineDaysBefore! <= 6 ? o.deadlineDaysBefore! : d.deadlineDaysBefore,
     deadlineMinutes: Number.isInteger(o.deadlineMinutes) && o.deadlineMinutes! >= 0 && o.deadlineMinutes! < 24 * 60 ? o.deadlineMinutes! : d.deadlineMinutes,
     storeIdsOff: Array.isArray(o.storeIdsOff) ? [...new Set(o.storeIdsOff.filter((x) => Number.isInteger(x)))].sort((a, b) => a - b) : d.storeIdsOff,
+    warehouseUserIds: Array.isArray(o.warehouseUserIds) ? [...new Set(o.warehouseUserIds.filter((x) => Number.isInteger(x)))].sort((a, b) => a - b) : d.warehouseUserIds,
   }
 }
 
