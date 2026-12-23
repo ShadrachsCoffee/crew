@@ -32,6 +32,7 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
   - [x] Hours at another shop count there, with one overtime total; past labor uses the wage at the time
   - [x] Grades need 4 of 5 areas; changes compare like with like; nothing scored before a shop used Crew
   - [x] One way of counting turnover, new hires lost and enough days for labor %; partial weeks left out
+  - [x] Headquarters people an admin picks see and print warehouse orders (Print all), so email is optional; no Role for Headquarters people
   - [x] Worst shops first; the same advice at several shops is one line; comps say "not known yet" instead of $0
 
 ### Go-live plan *(Dustin, Dec 21, 2026)*
