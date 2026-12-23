@@ -120,7 +120,7 @@ export function DatesPanel({ choice, onChange, note, paper }: { choice: DatesCho
 }
 
 /** "What to do": up to 3 recommendations written from rules (shared/reportRecs.ts), always with their numbers. */
-export function RecsPanel({ recs, period }: { recs: { store: string; text: string }[]; period: string }) {
+export function RecsPanel({ recs, period }: { recs: { store: string; text: string; alsoAt?: string[] }[]; period: string }) {
   return (
     <div className="mb-4 rounded-xl border border-line bg-surface p-4 break-inside-avoid">
       <div className="mb-1.5 text-[14px] font-semibold">What to do</div>
@@ -129,6 +129,7 @@ export function RecsPanel({ recs, period }: { recs: { store: string; text: strin
           {recs.map((r, i) => (
             <li key={i}>
               <b>{r.store}:</b> {r.text}
+              {r.alsoAt?.length ? <span className="text-muted"> Also at {r.alsoAt.join(', ')}.</span> : null}
             </li>
           ))}
         </ol>

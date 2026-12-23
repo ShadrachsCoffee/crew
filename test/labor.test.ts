@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { laborRecs, leaks, overtime, payByRole, raiseCost, shortOfWanted, type LaborShop } from '../shared/labor'
+import { laborRecs, leaks, overtime, payByRole, raiseCost, shortOfWanted, wholeWeeks, type LaborShop } from '../shared/labor'
 import { totals, wagesOverTime, type ClockSpan } from '../shared/storeData'
+import { addDays } from '../shared/dates'
 import { shareOvertime } from '../shared/rules'
 import { DEFAULT_SETTINGS } from '../shared/constants'
 
@@ -77,7 +78,9 @@ describe('wages at the time', () => {
 
 describe('hours against what people want', () => {
   it('lists people under 75% of their wanted hours', () => {
-    const clock = [span(1, '2026-12-07', 360, 600), span(1, '2026-12-14', 360, 600), span(2, '2026-12-07', 0, 1200), span(2, '2026-12-14', 0, 1200)]
+const mon = ['2026-12-07', '2026-12-14']
+    // Someone else working every day makes both weeks whole.
+    const clock = [...mon.flatMap((m) => [0, 1, 2, 3, 4].map((i) => span(4, addDays(m, i), 0, 60))), ...mon.flatMap((m) => [span(1, m, 360, 600), span(2, m, 0, 1200)])]
     const r = shortOfWanted(clock, new Map([[1, 1200], [2, 1200], [3, 300]]), new Set([1, 2, 3]), '2026-12-07', '2026-12-19')
     expect(r).toEqual([{ userId: 1, wantedMin: 1200, gotMin: 240 }])
   })
@@ -106,9 +109,16 @@ describe('labor recommendations', () => {
 describe('short of hours, new hires', () => {
   it('counts only weeks since the hire date', () => {
     const c = ['2026-11-30', '2026-12-07', '2026-12-14'].map((d) => ({ userId: 9, date: d, inMin: 360, outMin: 360 + 800 }))
-    const filler = ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'].map((d) => ({ userId: 8, date: d, inMin: 360, outMin: 420 }))
+    const filler = ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'].flatMap((d) => [0, 1, 2, 3, 4].map((i) => ({ userId: 8, date: addDays(d, i), inMin: 360, outMin: 420 })))
     const all = [...c, ...filler]
     expect(shortOfWanted(all, new Map([[9, 900]]), new Set([9]), '2026-11-23', '2026-12-19')).toHaveLength(1)
     expect(shortOfWanted(all, new Map([[9, 900]]), new Set([9]), '2026-11-23', '2026-12-19', new Map([[9, '2026-11-30']]))).toHaveLength(0)
+  })
+  it('leaves out weeks the feed only has part of', () => {
+    const whole = ['2026-12-07', '2026-12-14'].flatMap((d) => [0, 1, 2, 3, 4].map((i) => span(1, addDays(d, i), 360, 600)))
+    const part = [span(1, '2026-12-21', 360, 480), span(1, '2026-12-22', 360, 480)]
+    expect(wholeWeeks([...whole, ...part], '2026-12-07', '2026-12-26')).toEqual(['2026-12-07', '2026-12-14'])
+    // 20 hours a week in the whole weeks: not short, though the 2-day week would drag the average down.
+    expect(shortOfWanted([...whole, ...part], new Map([[1, 1500]]), new Set([1]), '2026-12-07', '2026-12-26')).toEqual([])
   })
 })

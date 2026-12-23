@@ -265,7 +265,7 @@ export function storeChecks(f: StoreFacts, t: ShopReportSettings): Check[] {
     {
       key: 'workedVsScheduled',
       section: 'timecards',
-      label: 'Hours worked vs scheduled (last full week)',
+      label: 'Hours worked vs scheduled (last week, days with timecards)',
       value: f.timecards && workedVsSched != null ? `${Math.round(f.lastWeekWorked! / 60)}h vs ${Math.round(f.lastWeekScheduled! / 60)}h (${pct(workedVsSched, true)})` : '—',
       rating: rateMax(f.timecards && workedVsSched != null ? Math.abs(workedVsSched) : null, t.workedVsScheduledPct),
       attention: `hours worked were ${pct(workedVsSched, true)} vs scheduled last week`,
@@ -309,10 +309,18 @@ export interface AttentionItem {
   link: string
 }
 
-/** Up to `limit` Behind and Watch items across stores, Behind first. */
+/** Up to `limit` Behind and Watch items across stores: Behind first, the shops with the most behind first, one from
+ *  each shop before a second from any, so one shop doesn't fill the list. */
 export function needsAttention(stores: { id: number; name: string; checks: Check[] }[], limit = 10): AttentionItem[] {
-  const items = stores.flatMap((s) => s.checks.filter((c) => c.rating === 'behind' || c.rating === 'watch').map((c) => ({ storeId: s.id, storeName: s.name, rating: c.rating, text: c.attention, link: c.link })))
-  return items.sort((a, b) => (a.rating === b.rating ? 0 : a.rating === 'behind' ? -1 : 1)).slice(0, limit)
+  const items = stores.flatMap((s) => {
+    const behind = s.checks.filter((c) => c.rating === 'behind').length
+    const mine = (rating: 'behind' | 'watch') => s.checks.filter((c) => c.rating === rating).map((c, turn) => ({ item: { storeId: s.id, storeName: s.name, rating, text: c.attention, link: c.link }, turn, behind }))
+    return [...mine('behind'), ...mine('watch')]
+  })
+  return items
+    .sort((a, b) => (a.item.rating === b.item.rating ? 0 : a.item.rating === 'behind' ? -1 : 1) || a.turn - b.turn || b.behind - a.behind)
+    .slice(0, limit)
+    .map((x) => x.item)
 }
 
 /** Plain-text summary to paste into an email or text. */

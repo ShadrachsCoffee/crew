@@ -170,6 +170,12 @@ describe('needs attention and summary', () => {
     ])
   })
 
+  it("doesn't let one shop fill the list: the most behind first, one each before a second", () => {
+    const check = (n: number, rating: 'behind' | 'watch') => Array.from({ length: n }, (_, i) => ({ key: `${rating}${i}`, section: 'tasks', label: '', value: '', rating, attention: `${rating} ${i}`, link: '/' }) as unknown as (typeof good.checks)[number])
+    const items = needsAttention([{ id: 1, name: 'A', checks: check(3, 'behind') }, { id: 2, name: 'B', checks: check(5, 'behind') }, { id: 3, name: 'C', checks: check(1, 'watch') }], 4)
+    expect(items.map((i) => `${i.storeName} ${i.text}`)).toEqual(['B behind 0', 'A behind 0', 'B behind 1', 'A behind 1'])
+  })
+
   it('writes a plain-text summary', () => {
     const text = summaryText([good, bad], 'Nathan Maddox · Dec 10, 2026')
     expect(text).toContain('Caraway Road (Ethan Moore): 20/20 on track')

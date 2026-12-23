@@ -20,6 +20,11 @@ describe('regional manager report', () => {
     ] }, range, '2026-12-21', 0)
     expect(r.evaluations).toEqual({ done: 2, expected: 4, pct: 2 / 4, byThem: 2 })
   })
+  it('expects nothing of a shop before it was on Crew', () => {
+    const r = regionalRow({ ...base, evaluationDue: (id, m) => id === 1 && m >= '2026-11' }, range, '2026-12-21', 0)
+    expect(r.evaluations).toMatchObject({ done: 0, expected: 1 })
+    expect(regionalRow({ ...base, evaluationDue: () => false }, range, '2026-12-21', 0).evaluations.pct).toBeNull()
+  })
   it('averages only graded shops', () => {
     expect(regionalRow(base, range, '2026-12-21', 0).grade).toBe(80)
   })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { managerRows, stepDays, type StatPerson } from '../shared/managerStats'
+import { managerRows, storeTurnover, stepDays, type StatPerson } from '../shared/managerStats'
 import { directPromotionTo, promotionWage } from '../shared/promotions'
 
 describe('store-level promotions', () => {
@@ -51,6 +51,18 @@ describe('growth numbers', () => {
     expect(r.growth.hiresLeftEarly).toBe(1)
     expect(r.growth.stalledTrainees).toBe(1)
     expect(r.growth.stalledBaristas).toBe(2) // P3 and P6; P2 left
+  })
+
+  it("doesn't count a new hire who left before others hired that day could be judged", () => {
+    const people = [P(1, { hireDate: '2026-11-01', leftDate: '2026-11-20' }), P(2, { hireDate: '2026-11-01' })]
+    expect(managerRows(stint, people, [], '2026-09-10', today, today)[0].growth).toMatchObject({ hires: 2, hiresCounted: 0, hiresLeftEarly: 0 })
+  })
+
+  it('counts turnover one way everywhere', () => {
+    const people = [1, 2, 3, 4].map((id) => P(id, {})).concat(P(5, { leftDate: '2026-07-01' }), P(6, { access: 'manager', leftDate: '2026-07-01' }))
+    const [r] = managerRows([{ ...stint[0], userId: 0 }], people, [], '2026-01-01', today, today)
+    expect(storeTurnover(people, 1, '2026-01-01', today)).toBeCloseTo(r.turnover.annualRate!, 6)
+    expect(storeTurnover(people.slice(0, 2), 1, '2026-01-01', today)).toBeNull()
   })
 
   it('training phase times and retakes from the tracker', () => {

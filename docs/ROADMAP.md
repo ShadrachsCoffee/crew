@@ -28,6 +28,12 @@ This file answers three questions: **what's left, what's waiting on whom, and wh
 - [x] Pushed `dustin-1221` and merged it (PR #18, Dec 21; Robby's update is the PR description) (Headquarters, Owner and his insights, Regional manager report, shop evaluations, shop bonus, weekly verse wording, HQ payroll). Migrations 0029 and 0030 applied by the deploy
 - [x] Pushed `dustin-1221b` and merged it (PR #19, Dec 21; Robby's update is the PR description): the HQ guide, day notes as "What I worked on", profiles with a photo and bio, clearing People to thank. Migration 0031 applied by the deploy
 
+- [ ] `dustin-1223` (not pushed yet): fixes from reviewing the regional and owner reports (Dec 23). Migration 0032
+  - [x] Hours at another shop count there, with one overtime total; past labor uses the wage at the time
+  - [x] Grades need 4 of 5 areas; changes compare like with like; nothing scored before a shop used Crew
+  - [x] One way of counting turnover, new hires lost and enough days for labor %; partial weeks left out
+  - [x] Worst shops first; the same advice at several shops is one line; comps say "not known yet" instead of $0
+
 ### Go-live plan *(Dustin, Dec 21, 2026)*
 Headquarters first, then one shop for a month, then every shop.
 

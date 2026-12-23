@@ -107,6 +107,10 @@ export function rangeName(r: DateRange): string {
 /** Days in a period, counting both ends. */
 export const rangeDays = (r: DateRange) => daysBetween(r.from, r.to) + 1
 
+/** Days with timecards a period needs before its labor numbers count: 12 (two weeks), or about three quarters of a
+ *  shorter period's open days, never under 3. The same everywhere labor % is shown for a period. */
+export const minClockDays = (r: DateRange) => Math.min(12, Math.max(3, Math.round(((rangeDays(r) * 6) / 7) * 0.75)))
+
 /** Checks dates sent to the API. Both blank: null (the report's usual period). Throws a plain message otherwise. */
 export function parseRange(from: string | undefined, to: string | undefined, today: string): DateRange | null {
   if (!from && !to) return null

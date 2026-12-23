@@ -4,7 +4,7 @@
 import { addDays, weekdayIndex } from './dates'
 import { WEEKDAYS } from './constants'
 import type { ClockSpan, SaleHour, Wages } from './storeData'
-import type { ReportRec } from './reportRecs'
+import { topReportRecs, type ReportRec } from './reportRecs'
 
 export const TYPICAL_WEEKS = 4 // a typical day: the same weekday, the 4 weeks before (skipping other events)
 export const LOOK_BACK_WEEKS = 8
@@ -177,17 +177,17 @@ export function eventsRecs(shops: EventsShop[]): ReportRec[] {
       const r = p.result
       if (r.changePct == null || r.dates === 0) continue
       if (r.changePct < 3)
-        out.push({ store: s.store, priority: 2 + Math.max(0, -r.changePct) / 20, text: `"${p.name}" sold ${money(r.salesCents)}, ${r.changePct < 0 ? `${Math.abs(r.changePct)}% under` : `only ${r.changePct}% over`} a typical day (${money(r.typicalCents ?? 0)}). Ask the manager how it was promoted at the window and on signs before running it again.` })
+        out.push({ key: `promo:${p.name}`, store: s.store, priority: 2 + Math.max(0, -r.changePct) / 20, text: `"${p.name}" sold ${money(r.salesCents)}, ${r.changePct < 0 ? `${Math.abs(r.changePct)}% under` : `only ${r.changePct}% over`} a typical day (${money(r.typicalCents ?? 0)}). Ask the manager how it was promoted at the window and on signs before running it again.` })
       else if (r.laborPct != null && r.typicalLaborPct != null && r.laborPct - r.typicalLaborPct >= 5)
-        out.push({ store: s.store, priority: 1.5, text: `"${p.name}" lifted sales ${r.changePct}%, but labor was ${r.laborPct}% of sales against ${r.typicalLaborPct}% on a typical day: more people were on than the extra sales needed.` })
+        out.push({ key: `promoLabor:${p.name}`, store: s.store, priority: 1.5, text: `"${p.name}" lifted sales ${r.changePct}%, but labor was ${r.laborPct}% of sales against ${r.typicalLaborPct}% on a typical day: more people were on than the extra sales needed.` })
     }
     for (const e of s.edges)
       for (const [kind, h] of [['opening', e.open], ['closing', e.close]] as const) {
         if (!h || h.avgSalesCents <= 0) continue
         const ratio = h.avgLaborCents / h.avgSalesCents
         if (ratio >= EDGE_LABOR_SHARE)
-          out.push({ store: s.store, priority: 1 + ratio, text: `The ${kind} hour on ${WEEKDAYS[e.weekday]} (${hourLabel(h.hour)}) sells ${money(h.avgSalesCents)} on average against ${money(h.avgLaborCents)} of labor (${Math.round(ratio * 100)}%, ${h.days} days). Fewer people then, or ${kind === 'opening' ? 'opening later' : 'closing earlier'} that day, would save money.` })
+          out.push({ key: kind, store: s.store, priority: 1 + ratio, text: `The ${kind} hour on ${WEEKDAYS[e.weekday]} (${hourLabel(h.hour)}) sells ${money(h.avgSalesCents)} on average against ${money(h.avgLaborCents)} of labor (${Math.round(ratio * 100)}%, ${h.days} days). Fewer people then, or ${kind === 'opening' ? 'opening later' : 'closing earlier'} that day, would save money.` })
       }
   }
-  return out.sort((a, b) => b.priority - a.priority).slice(0, 3)
+  return topReportRecs(out)
 }

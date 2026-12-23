@@ -106,6 +106,15 @@ export function averageHeadcount(people: StatPerson[], storeId: number, from: st
   return samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : 0
 }
 
+/** A shop's turnover over some dates, per year, the one way every report counts it: people who left ÷ the average team
+ *  (the store manager not counted). Null for a team under 3. */
+export function storeTurnover(people: StatPerson[], storeId: number, from: string, to: string): number | null {
+  const team = averageHeadcount(people, storeId, from, to)
+  if (team < 3) return null
+  const left = people.filter((p) => p.storeId === storeId && p.access !== 'manager' && p.leftDate != null && p.leftDate >= from && p.leftDate <= to).length
+  return ((left / team) * 365) / (daysBetween(from, to) + 1)
+}
+
 export interface Leaver {
   personId: number
   name: string
@@ -149,7 +158,7 @@ export interface ManagerRow {
     toAnimalDays: number[]
     leaders: number // promotions to Shift Leader or above
     hires: number
-    hiresCounted: number // hires at least 90 days ago (or already gone)
+    hiresCounted: number // hires at least 90 days ago
     hiresLeftEarly: number // of those, left within 90 days
     phase1MedianDays: number | null // first training shift → Phase I passed
     phase2MedianDays: number | null // Phase I → Ready for Barista
@@ -202,7 +211,9 @@ export function managerRows(stints: ManagerStint[], people: StatPerson[], change
 
     const animals = toAnimal.filter((x) => atStore.has(x.personId) && inRange(x.date))
     const hires = people.filter((p) => p.storeId === s.storeId && p.access !== 'manager' && inRange(p.hireDate))
-    const counted = hires.filter((p) => p.leftDate != null || daysBetween(p.hireDate!, today) >= EARLY_LEAVER_DAYS)
+    // Only people hired at least 90 days ago, whether they stayed or left: counting recent hires only once they've
+    // left would make every short period look terrible.
+    const counted = hires.filter((p) => daysBetween(p.hireDate!, today) >= EARLY_LEAVER_DAYS)
     const tr = training.filter((x) => atStore.has(x.userId))
     const firstShift = (id: number) => tr.filter((x) => x.userId === id && x.kind === 'shift').map((x) => x.date).sort()[0]
     const phase1 = tr.filter((x) => x.kind === 'phase1' && x.result === 'passed' && inRange(x.date))

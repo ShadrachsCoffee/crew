@@ -58,6 +58,8 @@ export const DEFAULT_SHOP_GRADES: ShopGradeSettings = {
 export const PERIOD_WEEKS = 13
 export const MIN_SHOPS_FOR_CHAIN = 3 // chain measures need at least this many shops with the number
 export const FEW_DEPARTURES = 3
+/** A letter needs numbers in at least this many of the five areas (Dec 23, 2026): fewer says too little about a shop. */
+export const MIN_AREAS = 4
 
 export type BandKey = { [K in keyof ShopGradeSettings]: ShopGradeSettings[K] extends Band ? K : never }[keyof ShopGradeSettings]
 export type Unit = 'pct' | 'pts' | 'days' | 'count' | 'cents' | 'secs' | 'num'
@@ -155,7 +157,8 @@ export interface ShopGrade {
   isNew: boolean
   score: number | null
   letter: Letter | null
-  prevScore: number | null
+  /** Points up or down from the compare period, on the numbers both periods have (null = too few to compare). */
+  change: number | null
   trend: 'up' | 'down' | null
   areas: AreaResult[]
 }
@@ -200,9 +203,12 @@ function areasFor(m: Measures, chainValues: (key: string) => number[], t: ShopGr
   })
 }
 
-/** Overall: the areas with a score, combined by their weights (missing areas' weight is shared out). */
+/** Overall: the areas with a score, combined by their weights (missing areas' weight is shared out). Null when fewer
+ *  than MIN_AREAS of the areas that count have a score. */
 export function overall(areas: { weight: number; score: number | null }[]): number | null {
-  const a = areas.filter((x) => x.score != null && x.weight > 0)
+  const counts = areas.filter((x) => x.weight > 0)
+  const a = counts.filter((x) => x.score != null)
+  if (a.length < Math.min(MIN_AREAS, counts.length)) return null
   const w = a.reduce((s, x) => s + x.weight, 0)
   return w ? round(a.reduce((s, x) => s + x.score! * x.weight, 0) / w) : null
 }
@@ -212,14 +218,14 @@ export function gradeShops(shops: ShopInput[], t: ShopGradeSettings = DEFAULT_SH
     shops.filter((s) => !s.isNew).map((s) => s[period][key]).filter((v): v is number => v != null)
   return shops.map((s) => {
     const areas = areasFor(s.now, values('now'), t, s.notes)
-    if (s.isNew) return { storeId: s.storeId, isNew: true, score: null, letter: null, prevScore: null, trend: null, areas }
+    if (s.isNew) return { storeId: s.storeId, isNew: true, score: null, letter: null, change: null, trend: null, areas }
     const score = overall(areas)
     // The trend compares like with like: only measures both periods have.
     const both = (m: Measures, other: Measures): Measures => Object.fromEntries(Object.entries(m).filter(([k, v]) => v != null && other[k] != null))
     const nowBoth = overall(areasFor(both(s.now, s.prev), values('now'), t))
-    const prevScore = overall(areasFor(both(s.prev, s.now), values('prev'), t))
-    const d = nowBoth != null && prevScore != null ? nowBoth - prevScore : null
-    return { storeId: s.storeId, isNew: false, score, letter: letterOf(score), prevScore, trend: d == null || Math.abs(d) < t.trendPoints ? null : d > 0 ? 'up' : 'down', areas }
+    const prevBoth = overall(areasFor(both(s.prev, s.now), values('prev'), t))
+    const d = score != null && nowBoth != null && prevBoth != null ? round(nowBoth - prevBoth) : null
+    return { storeId: s.storeId, isNew: false, score, letter: letterOf(score), change: d, trend: d == null || Math.abs(d) < t.trendPoints ? null : d > 0 ? 'up' : 'down', areas }
   })
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { managerRecs, orderRecs, type ManagerRecRow, type OrderRecRow } from '../shared/reportRecs'
+import { managerRecs, orderRecs, type ManagerRecRow, type OrderRecRow, topReportRecs } from '../shared/reportRecs'
 
 const mrow = (store: string, o: { days?: number | null; grads?: number; rate?: number | null; left?: number; early?: [number, number]; stalled?: [number, number] } = {}): ManagerRecRow => ({
   store,
@@ -61,5 +61,13 @@ describe('follow-through and call-outs', () => {
     const c = callouts(shifts, flags, [])
     expect(worstDay(c.rows)?.weekday).toBe(0)
     expect(c.parts.find((p) => p.part === 'open')?.shifts).toBe(120)
+  })
+})
+
+describe('the same advice at several shops', () => {
+  it('is one line naming the other shops', () => {
+    const r = (store: string, key: string, priority: number) => ({ store, key, priority, text: `${store} ${key}` })
+    const top = topReportRecs([r('A', 'x', 1), r('B', 'x', 3), r('C', 'x', 2), r('A', 'y', 1.5)])
+    expect(top.map((t) => [t.store, t.key, t.alsoAt])).toEqual([['B', 'x', ['C', 'A']], ['A', 'y', undefined]])
   })
 })

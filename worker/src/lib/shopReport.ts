@@ -2,7 +2,7 @@ import { and, count, eq, gte, inArray, isNull, lte, min, or } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { displayName, loadSettings, type DB } from './core'
 import { shiftOut } from '../routes/schedule'
-import { addDays, daysBetween, mondayOf, todayIn, weekDays, zonedToUtc } from '../../../shared/dates'
+import { addDays, daysBetween, mondayOf, todayIn, utcToZoned, weekDays, zonedToUtc } from '../../../shared/dates'
 import { buildSessions, growthSchedule, shiftMinutes, weeklyMinutes } from '../../../shared/rules'
 import { outsideAvailability, type Availability } from '../../../shared/availability'
 import { dayHours, defaultRegular, outsideStoreHours, type RegularDay, type StoreException } from '../../../shared/calendar'
@@ -166,13 +166,16 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
     const myFlags = tpFlags.filter((f) => f.storeId === store.id)
     const myPunches = punches.filter((p) => p.storeId === store.id)
     const timecards = tpImports.some((i) => i.storeId === store.id) || myPunches.some((p) => p.source === 'touchpoint')
+    // Only days with timecards, both sides: a day the feed doesn't have yet isn't hours nobody worked.
     let lastWeekWorked = 0
+    const workedDays = new Set<string>()
     const byUser = new Map<number, typeof myPunches>()
     for (const p of myPunches) byUser.set(p.userId, [...(byUser.get(p.userId) ?? []), p])
     for (const ps of byUser.values()) {
-      for (const s of buildSessions(ps, now).sessions) if (!s.open && s.clockIn >= lastWeekFrom && s.clockIn < lastWeekTo) lastWeekWorked += s.workedMinutes
+      for (const s of buildSessions(ps, now).sessions) if (!s.open && s.clockIn >= lastWeekFrom && s.clockIn < lastWeekTo) ((lastWeekWorked += s.workedMinutes), workedDays.add(utcToZoned(s.clockIn, store.timezone).date))
     }
-    const lastWeekScheduled = weekMinutes(lastWeek)
+    const lastWeekScheduled = myShifts.filter((s) => mondayOf(s.date) === lastWeek && workedDays.has(s.date)).reduce((a, s) => a + shiftMinutes(s), 0)
+    const enoughDays = timecards && workedDays.size >= 3
 
     // Attendance review (docs/attendance.md). The store manager's own flags are reviewed by the regional.
     const myFlags2 = lates.filter((l) => l.storeId === store.id && l.userId !== manager?.id)
@@ -210,8 +213,8 @@ export async function shopReportFacts(db: DB, stores: Store[], now = Date.now())
       missedClockOuts: myFlags.filter((f) => f.kind === 'missed_out').length,
       retroPunches: myFlags.filter((f) => f.kind === 'retro' || f.kind === 'edit').length,
       punches30: punchCounts.find((c) => c.storeId === store.id)?.n ?? 0,
-      lastWeekWorked: timecards ? lastWeekWorked : null,
-      lastWeekScheduled: timecards ? lastWeekScheduled : null,
+      lastWeekWorked: enoughDays ? lastWeekWorked : null,
+      lastWeekScheduled: enoughDays ? lastWeekScheduled : null,
       lateClockIns4w: myFlags2.filter((l) => l.kind === 'late' && l.date >= addDays(today, -28) && l.status !== 'disregarded').length,
       sales: null, // Touchpoint sales import not built yet
       headcount: team.length,

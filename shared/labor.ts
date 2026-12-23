@@ -4,7 +4,7 @@
 // for anyone else. Recommendations come from rules, not AI, always with their numbers.
 import { addDays, mondayOf, utcToZoned } from './dates'
 import type { ClockSpan, Wages } from './storeData'
-import type { ReportRec } from './reportRecs'
+import { topReportRecs, type ReportRec } from './reportRecs'
 import { ROLE_LABEL, type Role } from './constants'
 
 export const GRACE_MIN = 5 // clocking in or out within 5 minutes of the schedule isn't counted
@@ -134,21 +134,47 @@ export interface ShortHours {
   gotMin: number // average a week
 }
 
+/** Whole weeks in the period: Mon–Sat inside it, with timecards on at least 5 days (a holiday is fine). A week the
+ *  feed only has part of would make everyone look short of hours. */
+export function wholeWeeks(clock: ClockSpan[], from: string, to: string): string[] {
+  const days = new Map<string, Set<string>>()
+  for (const s of clock) {
+    const w = mondayOf(s.date)
+    if (w < from || addDays(w, 5) > to) continue
+    days.set(w, (days.get(w) ?? new Set()).add(s.date))
+  }
+  return [...days].filter(([, d]) => d.size >= 5).map(([w]) => w).sort()
+}
+
+/** Average minutes a week per person over whole weeks, counting only weeks after the one they were hired in. */
+export function weeklyMinutesOf(clock: ClockSpan[], from: string, to: string, hired: Map<number, string | null> = new Map(), elsewhere: ClockSpan[] = []): Map<number, { weeks: number; avg: number }> {
+  const weeks = wholeWeeks(clock, from, to)
+  const got = new Map<number, Map<string, number>>()
+  for (const s of [...clock, ...elsewhere]) {
+    const m = got.get(s.userId) ?? new Map<string, number>()
+    m.set(mondayOf(s.date), (m.get(mondayOf(s.date)) ?? 0) + (s.outMin - s.inMin))
+    got.set(s.userId, m)
+  }
+  const out = new Map<number, { weeks: number; avg: number }>()
+  for (const id of new Set([...got.keys(), ...hired.keys()])) {
+    const h = hired.get(id)
+    const mine = h ? weeks.filter((w) => w >= h) : weeks
+    if (mine.length) out.set(id, { weeks: mine.length, avg: mine.reduce((t, w) => t + (got.get(id)?.get(w) ?? 0), 0) / mine.length })
+  }
+  return out
+}
+
 /** People getting well under the weekly hours they asked for (Me → Availability): the ones most likely to leave. */
-export function shortOfWanted(clock: ClockSpan[], wanted: Map<number, number>, active: Set<number>, from: string, to: string, hired: Map<number, string | null> = new Map()): ShortHours[] {
-  const c = clock.filter((x) => x.date >= from && x.date <= to)
-  const allWeeks = [...new Set(c.map((x) => mondayOf(x.date)))]
-  if (allWeeks.length < 2) return []
-  const got = new Map<number, number>()
-  for (const s of c) got.set(s.userId, (got.get(s.userId) ?? 0) + (s.outMin - s.inMin))
+export function shortOfWanted(clock: ClockSpan[], wanted: Map<number, number>, active: Set<number>, from: string, to: string, hired: Map<number, string | null> = new Map(), elsewhere: ClockSpan[] = []): ShortHours[] {
+  const all = wholeWeeks(clock, from, to).length
+  const got = weeklyMinutesOf(clock, from, to, hired, elsewhere)
   const out: ShortHours[] = []
   for (const [userId, w] of wanted) {
     if (!active.has(userId) || w < MIN_WANTED_MIN) continue
-    // Only weeks with timecards since they were hired (the week of the hire date on).
-    const h = hired.get(userId)
-    const weeks = h ? allWeeks.filter((m) => m >= mondayOf(h)).length : allWeeks.length
-    if (weeks < 2) continue
-    const avg = Math.round((got.get(userId) ?? 0) / weeks)
+    // At least 2 whole weeks since they were hired.
+    const g = got.get(userId) ?? { weeks: hired.get(userId) ? 0 : all, avg: 0 }
+    if (g.weeks < 2) continue
+    const avg = Math.round(g.avg)
     if (avg < w * SHORT_OF_WANTED) out.push({ userId, wantedMin: w, gotMin: avg })
   }
   return out.sort((a, b) => a.gotMin / a.wantedMin - b.gotMin / b.wantedMin)
@@ -185,11 +211,14 @@ export interface Raise {
   promotion: boolean
 }
 
+/** Weekly hours assumed for someone with no whole weeks of timecards. */
+export const DEFAULT_WEEKLY_MIN = 30 * 60
+
 /** Raises and promotions with a pay change in the period, and what they add to payroll in a year at each person's
- *  usual weekly hours. */
+ *  usual weekly hours (30 when there are none on record). */
 export function raiseCost(raises: Raise[], weeklyMin: Map<number, number>) {
   const list = raises.filter((r) => r.toCents > r.fromCents)
-  const yearly = list.reduce((a, r) => a + Math.round(((r.toCents - r.fromCents) * (weeklyMin.get(r.userId) ?? 0) * 52) / 60), 0)
+  const yearly = list.reduce((a, r) => a + Math.round(((r.toCents - r.fromCents) * (weeklyMin.get(r.userId) ?? DEFAULT_WEEKLY_MIN) * 52) / 60), 0)
   const pcts = list.filter((r) => r.fromCents > 0).map((r) => (r.toCents / r.fromCents - 1) * 100)
   return { count: list.length, promotions: list.filter((r) => r.promotion).length, avgPct: pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : null, yearlyCents: yearly }
 }
@@ -214,13 +243,13 @@ export function laborRecs(shops: LaborShop[], period: string): ReportRec[] {
     const share = s.laborCostCents ? L.extraCents / s.laborCostCents : 0
     if (L.days >= 3 && L.extraCents >= 100_00 && share >= 0.03) {
       const parts = [L.earlyMin && `${hrs(L.earlyMin)} clocked in early`, L.lateMin && `${hrs(L.lateMin)} clocked out late`, L.unscheduledMin && `${hrs(L.unscheduledMin)} on days nobody was scheduled`].filter(Boolean)
-      out.push({ store: s.store, priority: 2 + share * 20, text: `${money(L.extraCents)} of labor in ${period} wasn't on the schedule (${Math.round(share * 100)}% of labor): ${parts.join(', ')}. Ask the manager to have people clock in at their shift time and clock out when it ends, and to fix the schedule when someone really is needed longer.` })
+      out.push({ key: 'offSchedule', store: s.store, priority: 2 + share * 20, text: `${money(L.extraCents)} of labor in ${period} wasn't on the schedule (${Math.round(share * 100)}% of labor): ${parts.join(', ')}. Ask the manager to have people clock in at their shift time and clock out when it ends, and to fix the schedule when someone really is needed longer.` })
     }
     if (s.overtime.cents >= 50_00)
-      out.push({ store: s.store, priority: 1.5 + s.overtime.cents / 100_000, text: `${hrs(s.overtime.minutes)} of overtime cost about ${money(s.overtime.cents)} (${s.overtime.people.length} ${s.overtime.people.length === 1 ? 'person' : 'people'}). The schedule warns over 40 hours; check who keeps reaching it and spread those hours to people who want more.` })
-    if (s.short >= 3) out.push({ store: s.store, priority: 1 + s.short / 10, text: `${s.short} people are getting under 75% of the hours they asked for. They're the most likely to leave; give them the open hours first.` })
+      out.push({ key: 'overtime', store: s.store, priority: 1.5 + s.overtime.cents / 100_000, text: `${hrs(s.overtime.minutes)} of overtime cost about ${money(s.overtime.cents)} (${s.overtime.people.length} ${s.overtime.people.length === 1 ? 'person' : 'people'}). The schedule warns over 40 hours; check who keeps reaching it and spread those hours to people who want more.` })
+    if (s.short >= 3) out.push({ key: 'short', store: s.store, priority: 1 + s.short / 10, text: `${s.short} people are getting under 75% of the hours they asked for. They're the most likely to leave; give them the open hours first.` })
     const below = s.pay.filter((p) => p.belowRoleWage > 0)
-    if (below.length) out.push({ store: s.store, priority: 1, text: `${below.map((p) => `${p.belowRoleWage} ${ROLE_LABEL[p.role]}${p.belowRoleWage === 1 ? '' : 's'}`).join(', ')} paid under the role wage set in Settings. Bring them up or check the role is right.` })
+    if (below.length) out.push({ key: 'belowWage', store: s.store, priority: 1, text: `${below.map((p) => `${p.belowRoleWage} ${ROLE_LABEL[p.role]}${p.belowRoleWage === 1 ? '' : 's'}`).join(', ')} paid under the role wage set in Settings. Bring them up or check the role is right.` })
   }
-  return out.sort((a, b) => b.priority - a.priority).slice(0, 3)
+  return topReportRecs(out)
 }

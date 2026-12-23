@@ -6,13 +6,26 @@ export interface ReportRec {
   store: string
   text: string
   priority: number
+  /** What it's about: shops with the same key share one line. */
+  key: string
+  /** Other shops with the same recommendation. */
+  alsoAt?: string[]
 }
 
 export const REPORT_RECS = 3
+
+/** The most important recommendations, one line per kind, naming the other shops that share it (as in the Owner report). */
+export function topReportRecs(recs: ReportRec[], n = REPORT_RECS): ReportRec[] {
+  const by = new Map<string, ReportRec[]>()
+  for (const r of [...recs].sort((a, b) => b.priority - a.priority)) by.set(r.key, [...(by.get(r.key) ?? []), r])
+  return [...by.values()].slice(0, n).map(([first, ...rest]) => {
+    const also = [...new Set([...(first.alsoAt ?? []), ...rest.map((r) => r.store)])].filter((x) => x !== first.store)
+    return also.length ? { ...first, alsoAt: also } : first
+  })
+}
 const WORSE = 1.25 // 25% worse than the average across the viewer's shops
 
 const pct = (n: number) => `${Math.round(n * 1000) / 10}%`
-const top = (recs: ReportRec[]) => recs.sort((a, b) => b.priority - a.priority).slice(0, REPORT_RECS)
 
 /** The numbers each By store row of the Manager report carries (shared/managerStats). */
 export interface ManagerRecRow {
@@ -36,22 +49,22 @@ export function managerRecs(rows: ManagerRecRow[], avg: ManagerRecAverages, befo
   for (const r of rows) {
     const t = r.trainee.medianDays
     if (t != null && avg.traineeMedianDays && r.trainee.graduated >= 3 && t > avg.traineeMedianDays * WORSE)
-      out.push({ store: r.store, priority: t / avg.traineeMedianDays, text: `Trainees take ${t} days to reach Barista (${avg.traineeMedianDays} across your shops). Use the training tracker to keep Phase I to 8 shifts and get the tests scheduled.` })
+      out.push({ key: 'trainee', store: r.store, priority: t / avg.traineeMedianDays, text: `Trainees take ${t} days to reach Barista (${avg.traineeMedianDays} across your shops). Use the training tracker to keep Phase I to 8 shifts and get the tests scheduled.` })
     const early = r.growth.hiresCounted >= 3 ? r.growth.hiresLeftEarly / r.growth.hiresCounted : null
     if (early != null && earlyAvg != null && r.growth.hiresLeftEarly >= 2 && early > earlyAvg * WORSE)
-      out.push({ store: r.store, priority: 1 + early / Math.max(earlyAvg, 0.01) / 2, text: `${r.growth.hiresLeftEarly} of ${r.growth.hiresCounted} new hires left within 90 days (${pct(early)}; ${pct(earlyAvg)} across your shops). Look at their first two weeks: a named trainer, the new-hire checklist and steady hours.` })
+      out.push({ key: 'early', store: r.store, priority: 1 + early / Math.max(earlyAvg, 0.01) / 2, text: `${r.growth.hiresLeftEarly} of ${r.growth.hiresCounted} new hires left within 90 days (${pct(early)}; ${pct(earlyAvg)} across your shops). Look at their first two weeks: a named trainer, the new-hire checklist and steady hours.` })
     const rate = r.turnover.annualRate
     if (rate != null && avg.annualRate && r.turnover.avgTeam >= 3 && r.turnover.left >= 2 && rate > avg.annualRate * WORSE)
-      out.push({ store: r.store, priority: rate / avg.annualRate, text: `Turnover is ${pct(rate)} a year (${pct(avg.annualRate)} across your shops). Ask the manager why people leave; the reasons are on each person's page.` })
+      out.push({ key: 'turnover', store: r.store, priority: rate / avg.annualRate, text: `Turnover is ${pct(rate)} a year (${pct(avg.annualRate)} across your shops). Ask the manager why people leave; the reasons are on each person's page.` })
     const stalled = r.growth.stalledTrainees + r.growth.stalledBaristas
     if (stalled >= 3)
-      out.push({ store: r.store, priority: 1 + stalled / 10, text: `${r.growth.stalledTrainees} Trainee${r.growth.stalledTrainees === 1 ? '' : 's'} past 90 days and ${r.growth.stalledBaristas} Barista${r.growth.stalledBaristas === 1 ? '' : 's'} past 6 months. Decide each raise check rather than waiting.` })
+      out.push({ key: 'stalled', store: r.store, priority: 1 + stalled / 10, text: `${r.growth.stalledTrainees} Trainee${r.growth.stalledTrainees === 1 ? '' : 's'} past 90 days and ${r.growth.stalledBaristas} Barista${r.growth.stalledBaristas === 1 ? '' : 's'} past 6 months. Decide each raise check rather than waiting.` })
     const b = before?.rows.find((x) => x.store === r.store)
     const bt = b?.trainee.medianDays
     if (before && t != null && bt != null && r.trainee.graduated >= 3 && (b?.trainee.graduated ?? 0) >= 3 && t > bt * WORSE && !out.some((x) => x.store === r.store && x.text.startsWith('Trainees take')))
-      out.push({ store: r.store, priority: t / bt, text: `Trainees took ${t} days to reach Barista in ${before.names.now}, up from ${bt} in ${before.names.before}. Ask what changed in training: trainers, hours, test scheduling.` })
+      out.push({ key: 'traineeSlower', store: r.store, priority: t / bt, text: `Trainees took ${t} days to reach Barista in ${before.names.now}, up from ${bt} in ${before.names.before}. Ask what changed in training: trainers, hours, test scheduling.` })
   }
-  return top(out)
+  return topReportRecs(out)
 }
 
 /** The numbers each row of the Order report carries (shared/orders orderStats). */
@@ -74,14 +87,14 @@ export function orderRecs(rows: OrderRecRow[], names?: PeriodNames): ReportRec[]
   for (const r of rows) {
     const sent = r.onTime + r.late
     if (r.onTimeRate != null && sent >= 4 && r.onTimeRate < 0.8)
-      out.push({ store: r.store, priority: 2 + (1 - r.onTimeRate) * 4, text: `${r.late} of ${sent} orders were sent late${lateBy(r.avgMinutesLate)}. Orders are due Monday and Thursday at noon; a phone reminder the night before helps.` })
+      out.push({ key: 'orderLate', store: r.store, priority: 2 + (1 - r.onTimeRate) * 4, text: `${r.late} of ${sent} orders were sent late${lateBy(r.avgMinutesLate)}. Orders are due Monday and Thursday at noon; a phone reminder the night before helps.` })
     if (r.none >= 2 && r.deliveries >= 4)
-      out.push({ store: r.store, priority: 1 + r.none / r.deliveries, text: `No order was sent for ${r.none} of ${r.deliveries} deliveries. Check the shop isn't running short or borrowing product from other shops (Transfers below).` })
+      out.push({ key: 'orderNone', store: r.store, priority: 1 + r.none / r.deliveries, text: `No order was sent for ${r.none} of ${r.deliveries} deliveries. Check the shop isn't running short or borrowing product from other shops (Transfers below).` })
     const b = r.before
     if (names && b?.onTimeRate != null && r.onTimeRate != null && b.onTime + b.late >= 4 && sent >= 4 && b.onTimeRate - r.onTimeRate >= 0.15 && !out.some((x) => x.store === r.store && x.text.includes('sent late')))
-      out.push({ store: r.store, priority: 2 + (b.onTimeRate - r.onTimeRate) * 4, text: `On-time orders fell from ${pct(b.onTimeRate)} in ${names.before} to ${pct(r.onTimeRate)} in ${names.now}. Ask who places the orders now and whether the deadline reminder reaches them.` })
+      out.push({ key: 'orderSlower', store: r.store, priority: 2 + (b.onTimeRate - r.onTimeRate) * 4, text: `On-time orders fell from ${pct(b.onTimeRate)} in ${names.before} to ${pct(r.onTimeRate)} in ${names.now}. Ask who places the orders now and whether the deadline reminder reaches them.` })
   }
-  return top(out)
+  return topReportRecs(out)
 }
 
 // ---- Manager follow-through over a period (Managers tab, Dec 17, 2026) ----
@@ -103,9 +116,9 @@ export function followThroughRecs(rows: FollowThrough[]): ReportRec[] {
   for (const r of rows) {
     const checks = r.raiseDecided + r.raiseWaited
     if (r.raiseWaited >= 3 && r.raiseWaited / checks >= 0.6)
-      out.push({ store: r.store, priority: 1.5 + r.raiseWaited / 10, text: `${r.raiseWaited} of ${checks} raise checks were put off with Wait, ${r.raiseDecided} decided. Go through the waiting ones with the manager: who's ready, and what does the rest need?` })
+      out.push({ key: 'waits', store: r.store, priority: 1.5 + r.raiseWaited / 10, text: `${r.raiseWaited} of ${checks} raise checks were put off with Wait, ${r.raiseDecided} decided. Go through the waiting ones with the manager: who's ready, and what does the rest need?` })
     if (r.followUpsDone >= 5 && r.followUpsOnTime / r.followUpsDone < 0.6)
-      out.push({ store: r.store, priority: 1.2, text: `Only ${r.followUpsOnTime} of ${r.followUpsDone} follow-ups were done by their due date. Ask the manager to set aside time each week for check-ins.` })
+      out.push({ key: 'followUps', store: r.store, priority: 1.2, text: `Only ${r.followUpsOnTime} of ${r.followUpsDone} follow-ups were done by their due date. Ask the manager to set aside time each week for check-ins.` })
   }
   return out.sort((a, b) => b.priority - a.priority)
 }

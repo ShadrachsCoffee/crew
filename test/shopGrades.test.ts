@@ -22,27 +22,35 @@ describe('shop grade scoring', () => {
     expect([95, 85, 75, 65, 50, null].map(letterOf)).toEqual(['A', 'B', 'C', 'D', 'F', null])
   })
   it('shares out the weight of areas with no data', () => {
-    expect(overall([{ weight: 30, score: 100 }, { weight: 20, score: null }, { weight: 20, score: 50 }])).toBe(80)
+    const a = (...scores: (number | null)[]) => [30, 20, 20, 15, 15].map((weight, i) => ({ weight, score: scores[i] }))
+    expect(overall(a(100, 50, null, 50, 50))).toBe(68.8)
+    expect(overall(a(100, 50, null, null, 50))).toBeNull() // 3 of 5 areas is too little for a grade
   })
 })
 
 describe('gradeShops', () => {
   const shop = (storeId: number, now: Record<string, number | null>, prev: Record<string, number | null> = now, isNew = false) => ({ storeId, isNew, now, prev })
   it('grades turnover as part of People and leaves out missing numbers', () => {
-    const [g] = gradeShops([shop(1, { turnoverPct: 60, earlyLossPct: null })])
+    const [g] = gradeShops([shop(1, { turnoverPct: 60, earlyLossPct: null, laborOverPts: 0, onTimePct: 97 })])
     const people = g.areas.find((a) => a.area === 'people')!
     expect(people.score).toBe(100)
     expect(people.measures.find((m) => m.key === 'earlyLossPct')!.score).toBeNull()
-    expect(g.letter).toBe('A') // only People has data, so it carries the whole grade
+    expect(g).toMatchObject({ score: null, letter: null, change: null }) // 3 of the 5 areas
+    expect(gradeShops([shop(1, { turnoverPct: 60, laborOverPts: 0, onTimePct: 97, lateSchedules: 0 })])[0].letter).toBe('A')
   })
   it('shows New shops without a grade', () => {
     const [g] = gradeShops([shop(1, { turnoverPct: 200 }, {}, true)])
     expect(g).toMatchObject({ isNew: true, letter: null, trend: null })
   })
   it('compares like with like for the trend arrow', () => {
-    // The earlier period has no Reliability numbers: a weak reliability score now mustn't read as slipping.
-    const [g] = gradeShops([shop(1, { turnoverPct: 60, onTimePct: 85 }, { turnoverPct: 150 })])
-    expect(g.trend).toBe('up')
+    // The earlier period has no late payroll number: a bad one now mustn't read as slipping.
+    const same = { laborOverPts: 0, onTimePct: 97, lateSchedules: 0 }
+    const [g] = gradeShops([shop(1, { ...same, turnoverPct: 60, latePayroll: 2 }, { ...same, turnoverPct: 150 })])
+    expect(g).toMatchObject({ trend: 'up', change: 37.5 })
+  })
+  it("doesn't compare with a period that has too little data", () => {
+    const [g] = gradeShops([shop(1, { turnoverPct: 60, laborOverPts: 0, onTimePct: 97, lateSchedules: 0 }, { turnoverPct: 150 })])
+    expect(g).toMatchObject({ letter: 'A', trend: null, change: null })
   })
   it('uses admin weights', () => {
     const t = { ...DEFAULT_SHOP_GRADES, weights: { people: 0, sales: 0, cost: 0, reliability: 100, followThrough: 0 } }

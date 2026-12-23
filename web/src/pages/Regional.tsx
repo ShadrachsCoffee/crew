@@ -156,7 +156,7 @@ export function RegionalPage() {
                         ) : (
                           <button
                             type="button"
-                            title={grade?.score != null ? `${Math.round(grade.score)} of 100. Show why` : undefined}
+                            title={grade?.score != null ? `${Math.floor(grade.score)} of 100. Show why` : undefined}
                             onClick={(e) => {
                               e.stopPropagation()
                               if (grade?.letter) setGradeOf(s.id)

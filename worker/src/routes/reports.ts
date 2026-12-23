@@ -1,7 +1,7 @@
 // Manager report: trainee time and turnover per Store Manager. Regional managers (their stores) and admins only;
 // store managers don't see it (it's about them).
 import { Hono } from 'hono'
-import { inArray } from 'drizzle-orm'
+import { inArray, min } from 'drizzle-orm'
 import * as schema from '../db/schema'
 import { allStores, displayName, fail, loadSettings, myManagedStoreIds, pickStores, type AppEnv } from '../lib/core'
 import { shopReportFacts } from '../lib/shopReport'
@@ -11,17 +11,17 @@ import { audit } from '../lib/core'
 import { reportPeriods, reportPeriodsOrUsual } from '../lib/reportPeriods'
 import { laborReport } from '../lib/laborReport'
 import { eventsReport } from '../lib/eventsReport'
-import { callouts, followThroughRecs, managerRecs, worstDay, type FollowThrough } from '../../../shared/reportRecs'
+import { callouts, followThroughRecs, managerRecs, topReportRecs, worstDay, type FollowThrough } from '../../../shared/reportRecs'
 import { and, gte, lte, ne, eq } from 'drizzle-orm'
 import { loadShopData } from '../lib/storeData'
 import { localShifts } from '../../../shared/labor'
 import { daysBetween, mondayOf, utcToZoned, weekdayIndex, zonedToUtc } from '../../../shared/dates'
-import { regionalRecs, regionalRow } from '../../../shared/regionalStats'
+import { EVALUATIONS_SINCE, regionalRecs, regionalRow } from '../../../shared/regionalStats'
 import { isPayday } from '../../../shared/payroll'
 import type { DateRange } from '../../../shared/reportRange'
 
 import { needsAttention, score, summaryText } from '../../../shared/shopReport'
-import { averages, managerRows, type StatPerson } from '../../../shared/managerStats'
+import { EARLY_LEAVER_DAYS, averages, managerRows, type StatPerson } from '../../../shared/managerStats'
 import { addDays, fmtDateLong, isValidDate, todayIn } from '../../../shared/dates'
 
 export const reportRoutes = new Hono<AppEnv>()
@@ -134,7 +134,7 @@ reportRoutes.get('/managers', async (c) => {
     to: today,
     names: p.names,
     compare,
-    recs: [...managerRecs(shownStores, averages(rows), compare ? { rows: compare.stores, names: p.names } : undefined), ...followThroughRecs(followThrough.now)].sort((a, b) => b.priority - a.priority).slice(0, 3),
+    recs: topReportRecs([...managerRecs(shownStores, averages(rows), compare ? { rows: compare.stores, names: p.names } : undefined), ...followThroughRecs(followThrough.now)]),
     rows: rows.filter((r) => shown.has(r.storeId)).map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
     stores: byStore.filter((r) => shown.has(r.storeId)).map((r) => ({ ...r, store: storeName.get(r.storeId) ?? '?' })),
     averages: averages(rows),
@@ -191,10 +191,12 @@ reportRoutes.get('/owner', async (c) => {
   const name = new Map(stores.map((s) => [s.id, s.name]))
   const all = g.shops.map((s) => ({ ...s, store: name.get(s.storeId) ?? '?' }))
   const averages = measureAverages(all.filter((s) => !s.isNew))
+  // "Other shops" in a shop's recommendations leaves the shop itself out.
+  const others = (id: number) => measureAverages(all.filter((s) => !s.isNew && s.storeId !== id))
   const chosen = (picked.length ? all.filter((s) => picked.includes(s.storeId)) : all).sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
   const shops = chosen.map((s) => {
     const e = g.extras.get(s.storeId)
-    return { ...s, extras: e ?? null, trends: e ? trendsOf(e) : [], recs: shopRecs(s, e, averages, g.settings, p.names), strengths: strengths(s) }
+    return { ...s, extras: e ?? null, trends: e ? trendsOf(e) : [], recs: shopRecs(s, e, others(s.storeId), g.settings, p.names), strengths: strengths(s) }
   })
   const recs = topRecs(shops.flatMap((s) => s.recs))
   return c.json({
@@ -289,6 +291,9 @@ reportRoutes.get('/regionals', async (c) => {
   const storeIds = new Set(stores.map((s) => s.id))
   const shopsOf = new Map(regionals.map((r) => [r.id, links.filter((l) => l.userId === r.id && storeIds.has(l.storeId)).map((l) => l.storeId)]))
   const covered = stores.filter((s) => [...shopsOf.values()].some((ids) => ids.includes(s.id)))
+  const firstWeeks = new Map((await db.select({ storeId: schema.weeks.storeId, first: min(schema.weeks.weekStart) }).from(schema.weeks).groupBy(schema.weeks.storeId)).map((w) => [w.storeId, w.first]))
+  // Schedules, payroll and evaluations are only expected of a shop once it's on Crew.
+  const onCrew = (storeId: number, date: string) => (firstWeeks.get(storeId) ?? '9999') <= date
   const [grades, evals, raises, adminWeeks, late, payLate, people] = await Promise.all([
     covered.length ? shopGrades(db, covered, { range: p.range, compare: p.compare }) : { shops: [] },
     db.select().from(schema.shopEvaluations).where(gte(schema.shopEvaluations.visitDate, `${(p.compare.from < p.range.from ? p.compare.from : p.range.from).slice(0, 7)}-01`)),
@@ -320,20 +325,21 @@ reportRoutes.get('/regionals', async (c) => {
     return regionalRow(
       {
         shopIds: ids,
+        evaluationDue: (storeId, month) => month >= EVALUATIONS_SINCE && onCrew(storeId, `${month}-01`),
         shopScores: ids.map((id) => {
           const g = grades.shops.find((x) => x.storeId === id)
-          return g == null || g.isNew ? null : current ? g.score : g.prevScore
+          return g == null || g.isNew ? null : current ? g.score : g.score != null && g.change != null ? g.score - g.change : null
         }),
         evaluations: evals.filter((e) => inShops(e.storeId)).map((e) => ({ storeId: e.storeId, visitDate: e.visitDate, byThem: e.evaluatorId === regionalId })),
         raises: raises.filter((x) => inShops(x.storeId) && ((x.decidedAt != null && x.decidedAt >= from && x.decidedAt < to) || (current && x.status === 'pending'))),
         adminWeeks: adminWeeks.filter((w) => w.approvedBy === regionalId && w.approvedAt >= from && w.approvedAt < to),
-        scheduleWeeks: weeks.length * ids.length,
-        schedulesLate: late.filter((n) => inShops(n.storeId) && weeks.includes(n.weekStart)).length,
-        payPeriods: days.length * ids.length,
-        payrollLate: payLate.filter((n) => inShops(n.storeId) && days.includes(n.payday)).length,
+        scheduleWeeks: ids.reduce((t, id) => t + weeks.filter((w) => onCrew(id, w)).length, 0),
+        schedulesLate: late.filter((n) => inShops(n.storeId) && weeks.includes(n.weekStart) && onCrew(n.storeId, n.weekStart)).length,
+        payPeriods: ids.reduce((t, id) => t + days.filter((d) => onCrew(id, d)).length, 0),
+        payrollLate: payLate.filter((n) => inShops(n.storeId) && days.includes(n.payday) && onCrew(n.storeId, n.payday)).length,
         hired: shopPeople.filter((u) => u.hireDate && u.hireDate >= r.from && u.hireDate <= r.to).length,
         left: left.length,
-        leftEarly: left.filter((u) => u.hireDate && daysBetween(u.hireDate, u.leftDate!) < 90).length,
+        leftEarly: left.filter((u) => u.hireDate && daysBetween(u.hireDate, u.leftDate!) <= EARLY_LEAVER_DAYS).length,
         bench: current ? shopPeople.filter((u) => u.active && u.benchRole != null && u.benchRole === u.role).length : 0,
       },
       r,
